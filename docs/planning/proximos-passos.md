@@ -1,6 +1,6 @@
 # Próximos passos
 
-**Posição em 27/11/2026** (pedidos da reunião de testes de 26/11 feitos; ver o [roadmap](roadmap.md)). O trabalho novo vai na `homolog` por enquanto (pedido do Bruno, 25/11). A `development` é a versão do servidor local, que se atualiza sozinha às 22h, e a `homolog` chega a ela por um PR que o Bruno abre. Merge na `main` só com o João. A fonte do que está aberto é o Jira (projeto PF); este documento explica a ordem e o porquê. Decisões de produto continuam em [perguntas-abertas](perguntas-abertas.md), e o que foi construído e como testar está no [roadmap](roadmap.md).
+**Posição em 27/11/2026** (pedidos da reunião de testes de 26/11 feitos; ver o [roadmap](roadmap.md)). Desde 30/11 o trabalho vai na `homolog` e chega à `development` por um PR, com o merge do Bruno ([regra 6](../../AGENTS.md)). A `development` é a versão do servidor local, que se atualiza sozinha às 22h. Merge na `main` só com o João. A fonte do que está aberto é o Jira (projeto PF); este documento explica a ordem e o porquê. Decisões de produto continuam em [perguntas-abertas](perguntas-abertas.md), e o que foi construído e como testar está no [roadmap](roadmap.md).
 
 ## Onde estamos
 
