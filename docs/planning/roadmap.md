@@ -246,6 +246,12 @@ Pedido do Bruno ([registro](../transcricoes/2026-11-30-dre-abrir-a-linha.md)): a
 2. Clique numa linha com o sinal (por exemplo, **(−) Custos dos serviços**): os grupos dela somem e voltam.
 3. **Mostrar as contas** abre tudo de uma vez, e **Esconder as contas** fecha todas as contas.
 
+## Atalho do menu lateral (30/11/2026)
+
+Pedido do Bruno ([registro](../transcricoes/2026-11-30-atalho-do-menu.md)): **Ctrl+B** (⌘B no Mac) recolhe e abre o menu lateral em qualquer tela.
+
+**Como testar** (http://localhost:3010): aperte Ctrl+B duas vezes em qualquer tela; recolha, recarregue e veja que o menu continua recolhido.
+
 ## DRE até o lucro líquido (30/11/2026)
 
 Pedido do Bruno ([registro](../transcricoes/2026-11-30-dre-lucro-liquido.md)): os nomes seguem o modelo de DRE com **Receita bruta**, **Lucro operacional**, **Despesas financeiras**, a linha nova **Imposto de renda e CSLL** e o **Lucro líquido** no fim.
