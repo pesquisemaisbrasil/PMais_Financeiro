@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import logging
 import secrets
 import uuid
@@ -81,8 +83,25 @@ def create_access_token(user_id: int, via_sso: bool = False) -> str:
     )
 
 
-def create_mfa_token(user_id: int) -> str:
-    return _create_token(user_id, MFA_TOKEN_TYPE, timedelta(minutes=MFA_TOKEN_EXPIRE_MINUTES))
+def _password_fingerprint(password_hash: str) -> str:
+    """Marca da senha atual, com a chave do servidor: não revela nada da senha nem do hash."""
+    return hmac.new(SECRET_KEY.encode(), password_hash.encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def create_mfa_token(user: User) -> str:
+    """Token parcial do login (5 minutos). Leva a marca da senha com que foi emitido: se a senha
+    muda (redefinida, ou a inicial trocada), os tokens parciais de antes deixam de valer."""
+    now = datetime.now(UTC)
+    payload = {
+        "sub": str(user.id),
+        "iss": JWT_ISSUER,
+        "aud": JWT_AUDIENCE,
+        "type": MFA_TOKEN_TYPE,
+        "pwd": _password_fingerprint(user.passwordHash),
+        "iat": now,
+        "exp": now + timedelta(minutes=MFA_TOKEN_EXPIRE_MINUTES),
+    }
+    return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
 
 def _decode_token(token: str, token_type: str) -> dict[str, Any] | None:
@@ -223,6 +242,11 @@ def get_password_pending_user(
     user = db.query(User).filter(User.id == int(payload["sub"])).with_for_update().first()
     if user is None or user.status != "active":
         raise denied
+    # emitido com outra senha: quem entrou com a senha esquecida não troca a provisória
+    if not hmac.compare_digest(
+        str(payload.get("pwd", "")), _password_fingerprint(user.passwordHash)
+    ):
+        raise denied
     return user
 
 
@@ -242,6 +266,18 @@ class InitialPasswordDone(Exception):
 
 class SameAsInitialPassword(Exception):
     """A senha nova é igual à inicial."""
+
+
+def reset_password(db: Session, user: User, temporary_password: str) -> None:
+    """Esqueceu a senha: põe uma senha provisória, que só vale até a pessoa criar a dela no próximo
+    login (o mesmo passo da senha inicial), e derruba as sessões abertas. A força da senha já foi
+    conferida. O autenticador e os navegadores liberados ficam como estão."""
+    user.passwordHash = hash_password(temporary_password)
+    user.mustChangePassword = True
+    db.query(RefreshToken).filter(
+        RefreshToken.user_id == user.id, RefreshToken.revoked.is_(False)
+    ).update({RefreshToken.revoked: True}, synchronize_session=False)
+    db.commit()
 
 
 def change_initial_password(db: Session, user: User, new_password: str) -> None:
