@@ -1,11 +1,11 @@
 """DRE (PF-76) e fluxo mensal: o resultado por mês, pelo plano de contas.
 
-Só lê. O **DRE** (Bruno, 27/11/2026; ADR 0030) tem linhas fixas e subtotais (`LINES`): receita
-operacional, impostos, **receita líquida**, custos, **lucro bruto**, despesas com pessoal e
-administrativas, **resultado operacional**, despesas bancárias, outras receitas e **resultado do
-período**. Cada conta entra na linha dela ou, sem linha própria, na do grupo; "fora" não entra no
-resultado e aparece à parte (ativo, empréstimo, aporte). Conta sem linha nenhuma entra no
-resultado numa linha própria, para o dinheiro não sumir.
+Só lê. O **DRE** (Bruno, 27 e 30/11/2026; ADR 0030) tem linhas fixas e subtotais (`LINES`):
+receita bruta, impostos sobre vendas, **receita líquida**, custos, **lucro bruto**, despesas com
+pessoal e administrativas, **lucro operacional**, despesas financeiras, outras receitas, imposto
+de renda e CSLL e **lucro líquido**. Cada conta entra na linha dela ou, sem linha própria, na do
+grupo; "fora" não entra no resultado e aparece à parte (ativo, empréstimo, aporte). Conta sem
+linha nenhuma entra no resultado numa linha própria, para o dinheiro não sumir.
 
 - Competência: a do título; a conta a pagar sem competência usa o mês da emissão.
 - Valor: o principal do título, sem os acréscimos, descontos e impostos retidos.
@@ -28,7 +28,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from core.text import format_date_br
-from core.xlsx import build_xlsx
+from core.xlsx import Percent, build_xlsx
 from models.payable import Payable, PayablePayment
 from models.receivable import Receivable, ReceivablePayment
 from models.reference import (
@@ -49,22 +49,26 @@ NO_GROUP = "Sem grupo"
 KINDS = (("receita", "Receitas"), ("despesa", "Despesas"))
 CENT = Decimal("0.01")
 # o título de cada quadro, na planilha
-BASES = {"competencia": "DRE por competência", "caixa": "Fluxo mensal pelo pagamento"}
+BASES = {
+    "competencia": "DRE por competência, com a % sobre a receita líquida",
+    "caixa": "Fluxo mensal pelo pagamento",
+}
 # as linhas do DRE, na ordem: (chave, nome, sinal com que entra no resultado)
 LINES = (
-    ("receita", "Receita operacional", "+"),
-    ("impostos", "Impostos", "-"),
+    ("receita", "Receita bruta", "+"),
+    ("impostos", "Impostos sobre vendas", "-"),
     ("custos", "Custos dos serviços", "-"),
     ("pessoal", "Despesas com pessoal", "-"),
     ("administrativas", "Despesas administrativas", "-"),
-    ("bancarias", "Despesas bancárias", "-"),
+    ("bancarias", "Despesas financeiras", "-"),
     ("outras_receitas", "Outras receitas", "+"),
+    ("imposto_renda", "Imposto de renda e CSLL", "-"),
 )
 # o subtotal que vem depois de cada uma destas linhas
 SUBTOTALS = {
     "impostos": ("receita_liquida", "Receita líquida"),
     "custos": ("lucro_bruto", "Lucro bruto"),
-    "administrativas": ("resultado_operacional", "Resultado operacional"),
+    "administrativas": ("resultado_operacional", "Lucro operacional"),
 }
 OUTSIDE = "fora"
 UNMAPPED = "sem_linha"
@@ -285,7 +289,7 @@ def statement(db: Session, start: date, end: date, filters: Filters) -> dict[str
             rows.append(subtotal(*SUBTOTALS[key]))
     if members[UNMAPPED]:
         rows.append(line_row(UNMAPPED, "Sem linha do DRE", "±"))
-    rows.append(subtotal("resultado", "Resultado do período", "resultado"))
+    rows.append(subtotal("resultado", "Lucro líquido", "resultado"))
     return {
         "months": [{"month": month, "label": month_name(month)} for month in columns],
         "rows": rows,
@@ -372,6 +376,16 @@ def _sheet_groups(groups: list[dict[str, Any]]) -> list[list[Any]]:
     return rows
 
 
+def _with_shares(line: list[Any], revenue: list[Decimal] | None) -> list[Any]:
+    """Depois de cada valor, a parte dele na receita líquida do mês (ou do total). Fica em branco
+    sem receita líquida positiva, sem valor e no que está fora do resultado (`revenue` vazio)."""
+    cells = [line[0]]
+    for index, value in enumerate(line[1:]):
+        base = revenue[index] if revenue else ZERO
+        cells += [value, Percent(value / base) if base > 0 and value else None]
+    return cells
+
+
 def export_xlsx(
     db: Session, start: date, end: date, filters: Filters, basis: str = "competencia"
 ) -> bytes:
@@ -382,17 +396,23 @@ def export_xlsx(
         for row in data["rows"]:
             rows.append(_sheet_row(row, f"{SIGNS[row['sign']]} {row['label']}"))
             rows += _sheet_groups(row["groups"])
+        net = next(row for row in data["rows"] if row["key"] == "receita_liquida")
+        rows = [_with_shares(line, [*net["values"], net["total"]]) for line in rows]
         outside = data["outside"]
         if outside:
-            rows.append(_sheet_row(outside, "FORA DO RESULTADO (não soma)"))
-            rows += _sheet_groups(outside["groups"])
+            apart = [_sheet_row(outside, "FORA DO RESULTADO (não soma)")]
+            apart += _sheet_groups(outside["groups"])
+            rows += [_with_shares(line, None) for line in apart]
     else:
         data = report(db, start, end, filters)
         for block in data["blocks"]:
             rows.append(_sheet_row(block, block["label"].upper()))
             rows += _sheet_groups(block["lines"])
         rows.append(_sheet_row(data["result"], data["result"]["label"].upper()))
-    headers = ["Linha", *(m["label"] for m in data["months"]), "Total"]
+    columns = [*(m["label"] for m in data["months"]), "Total"]
+    if basis == "competencia":
+        columns = [header for column in columns for header in (column, "%")]
+    headers = ["Linha", *columns]
     title = f"{BASES[basis]} · {format_date_br(start)} a {format_date_br(end)} · " + (
         "filtros: " + ", ".join(names) if names else "filtros: nenhum"
     )
