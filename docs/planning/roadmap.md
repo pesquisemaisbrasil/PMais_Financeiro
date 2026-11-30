@@ -236,6 +236,35 @@ Pedido do Bruno ([registro](../transcricoes/2026-11-27-dre-com-subtotais.md), [A
 2. Embaixo, **Fora do resultado** lista o que não soma.
 3. Em **Cadastros → Plano de contas**, mude a **Linha do DRE** de um grupo ou de uma conta e volte ao DRE.
 
+## DRE: abrir a linha no clique (30/11/2026)
+
+Pedido do Bruno ([registro](../transcricoes/2026-11-30-dre-abrir-a-linha.md)): além de **Mostrar as contas**, cada linha do DRE abre e fecha no clique, como um menu suspenso. A tela continua abrindo com os grupos à mostra.
+
+**Como testar** (http://localhost:3010, **Relatórios → DRE**):
+
+1. Clique num grupo (por exemplo, o de custos): aparecem as contas dele. Clique de novo e elas fecham.
+2. Clique numa linha com o sinal (por exemplo, **(−) Custos dos serviços**): os grupos dela somem e voltam.
+3. **Mostrar as contas** abre tudo de uma vez, e **Esconder as contas** fecha todas as contas.
+
+## DRE até o lucro líquido (30/11/2026)
+
+Pedido do Bruno ([registro](../transcricoes/2026-11-30-dre-lucro-liquido.md)): os nomes seguem o modelo de DRE com **Receita bruta**, **Lucro operacional**, **Despesas financeiras**, a linha nova **Imposto de renda e CSLL** e o **Lucro líquido** no fim.
+
+**Como testar** (http://localhost:3010, **Relatórios → DRE**):
+
+1. Confira os nomes e, no fim, **(−) Imposto de renda e CSLL** e **(=) Lucro líquido**.
+2. Em **Cadastros → Plano de contas**, ligue uma conta à linha **Imposto de renda e CSLL** e volte ao DRE: ela sai depois do lucro operacional.
+
+## DRE em % (30/11/2026)
+
+Pedido do Bruno ([registro](../transcricoes/2026-11-30-dre-em-porcentagem.md)): cada valor do DRE mostra também a **% sobre a receita líquida**, na tela e no Excel.
+
+**Como testar** (http://localhost:3010, **Relatórios → DRE**):
+
+1. Em um mês com receita, a **Receita líquida** mostra 100,0% e as outras linhas, a parte delas.
+2. Um mês sem receita não mostra %.
+3. **Exportar Excel**: depois de cada mês vem a coluna **%**.
+
 ## Como testar
 
 Cada módulo, ao ser entregue, ganha aqui o roteiro manual de teste (como no roadmap do Connect).
