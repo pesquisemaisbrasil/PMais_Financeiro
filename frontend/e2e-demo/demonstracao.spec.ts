@@ -232,6 +232,9 @@ test("a agenda de incentivos e o Início usam as regras de verdade", async ({ pa
   // A agenda saiu do menu em 18/11 e abre só pelo endereço; a demonstração guarda o trabalho e a sessão
   // ao recarregar (o teste "recarregar a página..." abaixo), então o page.goto aqui não perde nada.
   await page.goto(`${BASE}incentivos/`);
+  // no fim do mês, o segundo lançamento (daqui a 3 dias) cai no mês seguinte: a agenda mostra tudo
+  await page.getByRole("combobox", { name: "Visão por período" }).click();
+  await page.getByRole("option", { name: "Tudo" }).click();
   await expect(page.getByText("Incentivos · pesquisa de satisfação")).toBeVisible();
   await expect(page.getByText("Vencem hoje")).toBeVisible();
 });
