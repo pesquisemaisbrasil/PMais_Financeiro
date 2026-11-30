@@ -36,15 +36,19 @@ def plan(db_session: Session, world: dict[str, Any]) -> dict[str, Any]:
     phone = ExpenseCategory(code="3.02", name="Telefonia", group_id=admin.id)
     loan = ExpenseCategory(code="3.99", name="Empréstimo", group_id=admin.id, dreLine="fora")
     iss = ExpenseCategory(code="4.01", name="ISS", group_id=taxes.id)
+    income_tax = ExpenseCategory(
+        code="4.02", name="IRPJ", group_id=taxes.id, dreLine="imposto_renda"
+    )
     loose = ExpenseCategory(code="9.99", name="Diversos")
     other_project = Project(code="1790", title="Outra")
-    db_session.add_all([rent, phone, loan, iss, loose, other_project])
+    db_session.add_all([rent, phone, loan, iss, income_tax, loose, other_project])
     db_session.commit()
     return {
         "rent": rent,
         "phone": phone,
         "loan": loan,
         "iss": iss,
+        "income_tax": income_tax,
         "loose": loose,
         "other_project": other_project,
     }
@@ -82,6 +86,7 @@ def test_the_lines_and_subtotals_in_order_with_what_stays_out_of_the_result(
         ("phone", "150.00", "2026-10"),
         ("loan", "700.00", "2026-10"),
         ("iss", "200.00", "2026-10"),
+        ("income_tax", "100.00", "2026-10"),
         ("loose", "40.00", "2026-10"),
     ):
         payable(
@@ -109,14 +114,16 @@ def test_the_lines_and_subtotals_in_order_with_what_stays_out_of_the_result(
         ("resultado_operacional", "=", ("-1000.00", "3350.00")),
         ("bancarias", "-", ("0", "0")),
         ("outras_receitas", "+", ("0", "0")),
+        # o imposto de renda sai depois do lucro operacional
+        ("imposto_renda", "-", ("0", "100.00")),
         ("sem_linha", "±", ("0", "-40.00")),
-        ("resultado", "=", ("-1000.00", "3310.00")),
+        ("resultado", "=", ("-1000.00", "3210.00")),
     ]
     assert [(r["key"], r["sign"], money(r["values"])) for r in data["rows"]] == [
         (key, sign, amounts(*values)) for key, sign, values in expected
     ]
     assert data["unmapped"] == 1
-    assert Decimal(row(data, "resultado")["total"]) == Decimal("2310.00")
+    assert Decimal(row(data, "resultado")["total"]) == Decimal("2210.00")
     admin = row(data, "administrativas")
     assert [group["label"] for group in admin["groups"]] == ["003 Despesas administrativas"]
     assert [a["label"] for a in admin["groups"][0]["accounts"]] == [
@@ -210,6 +217,7 @@ def test_export_has_the_lines_the_accounts_and_the_filters(
     payable(
         client, auth, world, today(), "150.00", categoryId=plan["phone"].id, competence="2026-10"
     )
+    receivable(client, auth, world, today(), "1000.00", competence="2026-10")
     response = client.get(
         "/reports/dre/export", params={**PERIOD, "project": world["project"].id}, headers=auth
     )
@@ -217,11 +225,18 @@ def test_export_has_the_lines_the_accounts_and_the_filters(
     assert response.headers["content-disposition"] == 'attachment; filename="dre.xlsx"'
     sheet = load_workbook(io.BytesIO(response.content)).active
     assert "projeto=PRJ-1804" in sheet["A1"].value
-    assert [cell.value for cell in sheet[2]] == ["Linha", "setembro/2026", "outubro/2026", "Total"]
+    headers = ["Linha", "setembro/2026", "%", "outubro/2026", "%", "Total", "%"]
+    assert [cell.value for cell in sheet[2]] == headers
+    # a % é sobre a receita líquida; setembro, sem receita, fica em branco
+    phone = next(line for line in sheet.iter_rows(min_row=3) if "Telefonia" in line[0].value)
+    assert [cell.value for cell in phone[1:]] == [0, None, 150, 0.15, 150, 0.15]
+    assert phone[4].number_format == "0.0%"
     labels = [line[0].value for line in sheet.iter_rows(min_row=3)]
     assert labels == [
-        "(+) Receita operacional",
-        "(−) Impostos",
+        "(+) Receita bruta",
+        "  001 Receitas de pesquisa",
+        "      1.01 Receita de pesquisa",
+        "(−) Impostos sobre vendas",
         "(=) Receita líquida",
         "(−) Custos dos serviços",
         "(=) Lucro bruto",
@@ -229,10 +244,11 @@ def test_export_has_the_lines_the_accounts_and_the_filters(
         "(−) Despesas administrativas",
         "  003 Despesas administrativas",
         "      3.02 Telefonia",
-        "(=) Resultado operacional",
-        "(−) Despesas bancárias",
+        "(=) Lucro operacional",
+        "(−) Despesas financeiras",
         "(+) Outras receitas",
-        "(=) Resultado do período",
+        "(−) Imposto de renda e CSLL",
+        "(=) Lucro líquido",
     ]
     gone = client.get("/reports/dre/export", params={**PERIOD, "company": 999}, headers=auth)
     assert (gone.status_code, gone.json()["detail"]) == (

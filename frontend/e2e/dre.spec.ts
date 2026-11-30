@@ -19,11 +19,12 @@ test("DRE: os subtotais, a linha escolhida no plano de contas, o filtro de proje
   };
   await openDre();
   for (const name of [
-    /^\(\+\) Receita operacional/,
+    /^\(\+\) Receita bruta/,
     /^\(=\) Receita líquida/,
     /^\(=\) Lucro bruto/,
-    /^\(=\) Resultado operacional/,
-    /^\(=\) Resultado do período/,
+    /^\(=\) Lucro operacional/,
+    /^\(−\) Imposto de renda e CSLL/,
+    /^\(=\) Lucro líquido/,
   ]) {
     await expect(page.getByRole("row", { name })).toBeVisible();
   }
@@ -37,12 +38,36 @@ test("DRE: os subtotais, a linha escolhida no plano de contas, o filtro de proje
   await page.getByRole("option", { name: "Despesas administrativas" }).click();
   await dialog.getByRole("button", { name: "Salvar alterações" }).click();
   await expect(page.getByRole("row", { name: /Energia e telefonia/ })).toContainText("Despesas administrativas");
+  await page.getByRole("button", { name: "Editar Receita de pesquisa" }).click();
+  await dialog.getByRole("combobox", { name: "Linha do DRE" }).click();
+  await page.getByRole("option", { name: "Receita bruta" }).click();
+  await dialog.getByRole("button", { name: "Salvar alterações" }).click();
+  await expect(page.getByRole("row", { name: /Receita de pesquisa/ })).toContainText("Receita bruta");
 
-  // a conta passa a entrar na linha escolhida; Mostrar as contas abre as contas analíticas
+  // a conta passa a entrar na linha escolhida
   await openDre();
-  await expect(page.getByRole("row", { name: /^\(−\) Despesas administrativas/ })).toContainText("R$");
+  const line = page.getByRole("row", { name: /^\(−\) Despesas administrativas/ });
+  await expect(line).toContainText("R$");
+  // cada valor também em % da receita líquida
+  await expect(line).toContainText("%");
+  await expect(page.getByRole("row", { name: /^\(=\) Receita líquida/ })).toContainText("100,0%");
   const phone = page.getByRole("row", { name: /^3\.02 Energia e telefonia/ });
   await expect(phone).toHaveCount(0);
+  // o grupo vem logo embaixo da linha: o clique em qualquer ponto dele abre as contas
+  const below = line.locator("xpath=following-sibling::tr[1]");
+  await below.getByRole("cell").last().click();
+  await expect(phone).toBeVisible();
+  await expect(below.getByRole("button")).toHaveAttribute("aria-expanded", "true");
+  // pelo teclado, o mesmo botão fecha
+  await below.getByRole("button").press("Enter");
+  await expect(phone).toHaveCount(0);
+  // clicar na linha fecha os grupos dela (embaixo passa a vir o subtotal) e clicar de novo reabre
+  await line.getByRole("button").click();
+  await expect(below).toContainText("Lucro operacional");
+  await line.getByRole("button").click();
+  await expect(below.getByRole("button")).toHaveAttribute("aria-expanded", "false");
+  // Mostrar as contas vale para o quadro todo, até para a linha fechada
+  await line.getByRole("button").click();
   await page.getByRole("button", { name: "Mostrar as contas" }).click();
   await expect(phone).toBeVisible();
 
@@ -50,7 +75,7 @@ test("DRE: os subtotais, a linha escolhida no plano de contas, o filtro de proje
   await page.getByRole("combobox", { name: "Projeto" }).click();
   await page.getByRole("option", { name: /^PRJ-1790/ }).click();
   await expect(phone).toHaveCount(0);
-  await expect(page.getByRole("row", { name: /^\(=\) Resultado do período/ })).toBeVisible();
+  await expect(page.getByRole("row", { name: /^\(=\) Lucro líquido/ })).toBeVisible();
 
   const [download] = await Promise.all([
     page.waitForEvent("download"),
