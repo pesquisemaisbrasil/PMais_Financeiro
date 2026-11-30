@@ -25,8 +25,9 @@ from typing import Any
 from openpyxl import load_workbook
 from sqlalchemy.orm import Session
 
+from core import company_scope
 from core.business_days import NO_EXTRA, add_business_days, next_business_day, why_not_business
-from core.pix import mask_pix_key, normalize_pix_key
+from core.pix import hash_pix, mask_pix_key, normalize_pix_key
 from core.text import format_brl, format_date_br
 from models.payable import Payable, PayableAllocation, PayableItem
 from models.reference import (
@@ -40,7 +41,7 @@ from models.reference import (
 from models.user import User
 from schemas.payable import ImportFields
 from services import payable as payable_service
-from services import period_lock
+from services import period_lock, tax_rates
 from services.holidays import holiday_names
 from services.payable import PayableConflict, PayableInvalid, _active, inactive_project, today
 
@@ -49,8 +50,8 @@ MAX_UNZIPPED_BYTES = 50 * 1024 * 1024
 MAX_ROWS = 5000
 # Com 5.000 linhas, este teto mantém o total dentro do que a coluna de valor aceita.
 MAX_LINE_AMOUNT = Decimal("1000000")
-# shortcut: 11% fixos, sem o teto do INSS; trocar quando a contabilidade responder a N3.
-INSS_RATE = Decimal("0.11")
+# shortcut: o INSS do RPA é um percentual só (Cadastros → Impostos retidos, 11% hoje), sem o teto
+# do INSS; trocar quando a contabilidade responder a N3.
 CENTS = Decimal("0.01")
 
 
@@ -163,8 +164,10 @@ class Line:
     surveyDate: date | None = None
     givenPayDate: date | None = None
     payDate: date | None = None
-    # A chave Pix da planilha, já mascarada: a completa nunca fica na linha (nem em `typed`)
+    # A chave Pix da planilha, já mascarada, e o HMAC dela para casar o comprovante: a completa
+    # nunca fica na linha (nem em `typed`)
     pixMasked: str | None = None
+    pixHash: str | None = None
     # A data da planilha caía em dia não útil: de que dia veio e por quê (sábado, feriado...)
     shiftedFrom: date | None = None
     shiftReason: str | None = None
@@ -274,9 +277,12 @@ def _date(value: Any) -> tuple[date | None, bool]:
     elif isinstance(value, date):
         parsed = value
     else:
-        for pattern in ("%d/%m/%Y", "%Y-%m-%d"):
+        # a data escrita como texto: 27/11/2026, 27/11/26, 27-11-2026, 27.11.2026 ou 2026-11-27,
+        # com ou sem a hora depois (reunião de 26/11/2026: a planilha não vinha no formato único)
+        text = str(value).strip().split()[0]
+        for pattern in ("%d/%m/%Y", "%d/%m/%y", "%d-%m-%Y", "%d.%m.%Y", "%Y-%m-%d"):
             try:
-                parsed = datetime.strptime(str(value).strip(), pattern).date()
+                parsed = datetime.strptime(text, pattern).date()
                 break
             except ValueError:
                 continue
@@ -289,14 +295,16 @@ def _text(value: Any) -> str:
     return "" if value is None else str(value).strip()
 
 
-def _masked_pix(value: Any) -> str | None:
-    """A chave Pix da célula já mascarada, ou None sem chave. A completa não sai daqui."""
+def _pix(value: Any) -> tuple[str | None, str | None]:
+    """A chave Pix da célula mascarada e o HMAC dela, ou (None, None) sem chave. A completa não sai
+    daqui."""
     if isinstance(value, float) and value.is_integer():
         value = int(value)  # CPF digitado como número no Excel: sem o ".0" no fim
     key = _text(value)
     if not key:
-        return None
-    return mask_pix_key(normalize_pix_key(key))[:255]
+        return None, None
+    normalized = normalize_pix_key(key)
+    return mask_pix_key(normalized)[:255], hash_pix(normalized)
 
 
 def _pix_cell(cells: Mapping[str, Any]) -> Any:
@@ -380,13 +388,16 @@ def _incentive_lines(rows: list[tuple[Any, ...]]) -> list[Line]:
     lines = []
     for number, cells in table:
         line = _base_line(number, cells)
-        line.pixMasked = _masked_pix(_pix_cell(cells))
+        line.pixMasked, line.pixHash = _pix(_pix_cell(cells))
+        if not line.pixHash:
+            # a baixa sai pelos comprovantes, casados pela chave (27/11/2026)
+            line.errors.append("Sem chave Pix: a baixa casa o comprovante com a pessoa pela chave")
         line.surveyDate, survey_ok = _date(cells.get("surveyDate"))
         line.givenPayDate, pay_ok = _date(cells.get("payDate"))
         if not pay_ok:
-            line.errors.append("Data de pagamento inválida")
+            line.errors.append("Data de pagamento inválida: use dia/mês/ano, como 27/11/2026")
         elif not survey_ok:
-            line.errors.append("Data da pesquisa inválida")
+            line.errors.append("Data da pesquisa inválida: use dia/mês/ano, como 27/11/2026")
         elif not line.givenPayDate and not line.surveyDate:
             line.errors.append("Sem data de pagamento e sem data da pesquisa")
         elif line.givenPayDate and line.surveyDate and line.givenPayDate < line.surveyDate:
@@ -399,7 +410,7 @@ def _incentive_lines(rows: list[tuple[Any, ...]]) -> list[Line]:
     return lines
 
 
-def _payroll_lines(rows: list[tuple[Any, ...]]) -> list[Line]:
+def _payroll_lines(rows: list[tuple[Any, ...]], inss_rate: Decimal) -> list[Line]:
     lines = []
     for number, cells in _table(rows, PAYROLL_COLUMNS):
         line = _base_line(number, cells)
@@ -410,13 +421,13 @@ def _payroll_lines(rows: list[tuple[Any, ...]]) -> list[Line]:
             line.documentType = document
         if document == "RPA" and line.amount is not None:
             line.gross = line.amount
-            discount = (line.gross * INSS_RATE).quantize(CENTS, rounding=ROUND_HALF_UP)
+            discount = (line.gross * inss_rate).quantize(CENTS, rounding=ROUND_HALF_UP)
             line.amount = line.gross - discount
         if document == "NF":
             line.invoiceNumber = _text(cells.get("invoiceNumber"))[:50] or None
             line.invoiceDate, invoice_ok = _date(cells.get("invoiceDate"))
             if not invoice_ok:
-                line.errors.append("Data de emissão inválida")
+                line.errors.append("Data de emissão inválida: use dia/mês/ano, como 27/11/2026")
         lines.append(line)
     return lines
 
@@ -475,7 +486,7 @@ def _shift_text(group: list[Line], pay_date: date) -> str:
 
 def _project(db: Session, project_id: int) -> Project:
     project = db.get(Project, project_id)
-    if project is None:
+    if project is None or not company_scope.sees_project(db, project):
         raise PayableInvalid("Projeto não encontrado")
     if project.status == "encerrado":
         raise PayableConflict("Projeto fechado — peça a reabertura a um administrador")
@@ -484,11 +495,14 @@ def _project(db: Session, project_id: int) -> Project:
     return project
 
 
-def _read(kind: str, filename: str, content: bytes) -> tuple[list[Line], set[str]]:
+def _read(db: Session, kind: str, filename: str, content: bytes) -> tuple[list[Line], set[str]]:
     """As linhas da planilha e quais campos de classificação ela traz em coluna."""
     rows = _rows(filename, content)
     titles = {_title(title) for title in rows[0]} if rows else set()
-    lines = _incentive_lines(rows) if kind == "incentivos" else _payroll_lines(rows)
+    if kind == "incentivos":
+        lines = _incentive_lines(rows)
+    else:
+        lines = _payroll_lines(rows, tax_rates.rate_of(db, "inss") / 100)
     return lines, {DIM_COLUMNS[title] for title in titles if title in DIM_COLUMNS}
 
 
@@ -739,7 +753,7 @@ def preview(db: Session, fields: ImportFields, filename: str, content: bytes) ->
     """Confere a planilha sem gravar nada."""
     kind = fields.kind
     selected = _selected(db, fields)
-    lines, columns = _read(kind, filename, content)
+    lines, columns = _read(db, kind, filename, content)
     _resolve(db, lines, selected, columns, incentives=kind == "incentivos")
     good = [line for line in lines if _enters(line)]
     incentives = kind == "incentivos"
@@ -784,13 +798,13 @@ def preview(db: Session, fields: ImportFields, filename: str, content: bytes) ->
         "hasClassificationColumns": bool(columns - {"project"}),
         "projects": projects,
         "missingDeadline": any(project["missingDeadline"] for project in projects),
-        "alreadyImported": db.query(Payable)
-        .filter(
-            Payable.importHash == _file_hash(content),
-            Payable.deletedAt.is_(None),
-            Payable.canceledAt.is_(None),
-        )
-        .first()
+        "alreadyImported": company_scope.unscoped(
+            db.query(Payable.id).filter(
+                Payable.importHash == _file_hash(content),
+                Payable.deletedAt.is_(None),
+                Payable.canceledAt.is_(None),
+            )
+        ).first()
         is not None,
         "total": sum((line.amount for line in good if line.amount), Decimal("0")),
         "goodCount": len(good),
@@ -841,6 +855,7 @@ def _items(lines: list[Line]) -> list[PayableItem]:
                 surveyDate=line.surveyDate,
                 invoiceStatus=status,
                 pix_masked=line.pixMasked,
+                pix_hash=line.pixHash,
             )
         )
     return items
@@ -880,6 +895,8 @@ def _create(
         created_by_user_id=user.id,
         allocations=[PayableAllocation(project_id=project.id, amount=total)],
         items=_items(lines),
+        # incentivo com a chave de todas as pessoas: a baixa só sai pelos comprovantes (27/11/2026)
+        paidByReceipts=origin == "incentivo" and all(line.pixHash for line in lines),
     )
     db.add(payable)
     db.flush()
@@ -891,7 +908,7 @@ def confirm(
 ) -> dict[str, Any]:
     """Cria os lançamentos, todos ou nenhum. A planilha é lida de novo e não fica guardada."""
     selected = _selected(db, fields)
-    lines, columns = _read(fields.kind, filename, content)
+    lines, columns = _read(db, fields.kind, filename, content)
     _resolve(db, lines, selected, columns, incentives=fields.kind == "incentivos")
     good = [line for line in lines if _enters(line)]
     if not good:
@@ -920,34 +937,38 @@ def confirm(
                 f"{where} prazo de incentivo marcado"
             )
         extra = holiday_names(db)
-        for refs, bucket_lines in buckets:
+        planned = [
+            (refs, pay_date, group)
+            for refs, bucket_lines in buckets
+            for pay_date, group in _groups(bucket_lines, _deadline(refs["project"]), extra).items()
+        ]
+        for refs, pay_date, group in planned:
             project = refs["project"]
-            for pay_date, group in _groups(bucket_lines, _deadline(project), extra).items():
-                surveys = sorted({line.surveyDate for line in group if line.surveyDate})
-                payable = _create(
-                    db,
-                    refs,
-                    user,
-                    origin="incentivo",
-                    payee=f"Incentivos ({_people(len(group))})",
-                    description=f"Incentivos · PRJ-{project.code} · pagar {pay_date:%d/%m}",
-                    due=pay_date,
-                    competence=(surveys[0] if surveys else pay_date).strftime("%Y-%m"),
-                    file_hash=file_hash,
-                    lines=group,
-                )
-                days_text = " e ".join(format_date_br(day)[:5] for day in surveys)
-                origin_text = f" das pesquisas de {days_text}" if surveys else ""
-                payable_service.audit(
-                    db,
-                    payable,
-                    user,
-                    f"Criado pela planilha {shown_name}: "
-                    f"{_count(len(group), 'incentivo', 'incentivos')}{origin_text}, "
-                    f"{format_brl(payable.amount)}, vence {format_date_br(pay_date)} "
-                    f"(data {_source(group)}){_shift_text(group, pay_date)}",
-                )
-                created.append(payable)
+            surveys = sorted({line.surveyDate for line in group if line.surveyDate})
+            payable = _create(
+                db,
+                refs,
+                user,
+                origin="incentivo",
+                payee=f"Incentivos ({_people(len(group))})",
+                description=f"Incentivos · PRJ-{project.code} · pagar {pay_date:%d/%m}",
+                due=pay_date,
+                competence=(surveys[0] if surveys else pay_date).strftime("%Y-%m"),
+                file_hash=file_hash,
+                lines=group,
+            )
+            days_text = " e ".join(format_date_br(day)[:5] for day in surveys)
+            origin_text = f" das pesquisas de {days_text}" if surveys else ""
+            payable_service.audit(
+                db,
+                payable,
+                user,
+                f"Criado pela planilha {shown_name}: "
+                f"{_count(len(group), 'incentivo', 'incentivos')}{origin_text}, "
+                f"{format_brl(payable.amount)}, vence {format_date_br(pay_date)} "
+                f"(data {_source(group)}){_shift_text(group, pay_date)}",
+            )
+            created.append(payable)
     else:
         description = (fields.description or "").strip()
         if not description:

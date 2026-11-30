@@ -2,6 +2,7 @@ import type {
   HomeSummary,
   Indicator,
   PayableDetail,
+  ReceiptMatch,
   PayableList,
   PeriodMode,
   Reference,
@@ -179,6 +180,8 @@ export interface UserPublic {
   mfaEnabled: boolean;
   /** As telas que o admin bloqueou: somem do menu e não abrem (lib/access.ts). */
   blockedScreens?: string[];
+  /** As empresas liberadas pelo admin; nulo é todas. O servidor é quem filtra (27/11). */
+  companyIds?: number[] | null;
 }
 
 export interface MfaChallenge {
@@ -440,6 +443,33 @@ export function reversePayment(id: number, paymentId: number, body: unknown): Pr
   return send<PayableDetail>(`/payables/${id}/payments/${paymentId}/reverse`, "POST", body);
 }
 
+/** Estorna as baixas escolhidas de uma conta, todas ou nenhuma. */
+export function reversePayments(id: number, paymentIds: number[], reason: string): Promise<PayableDetail> {
+  return send<PayableDetail>(`/payables/${id}/payments/reverse`, "POST", { paymentIds, reason });
+}
+
+function receiptsForm(files: File[]): FormData {
+  const form = new FormData();
+  for (const file of files) form.append("files", file);
+  return form;
+}
+
+/** Confere os comprovantes Pix do lançamento de incentivos contra as pessoas, sem gravar nada. */
+export function previewIncentiveReceipts(id: number, files: File[]): Promise<ReceiptMatch> {
+  return upload<ReceiptMatch>(`/payables/${id}/receipts/preview`, "POST", receiptsForm(files));
+}
+
+/** Dá a baixa do lançamento pelos comprovantes: um Pix por pessoa, e o comprovante anexado nela. */
+export function confirmIncentiveReceipts(
+  id: number,
+  files: File[],
+  bankAccountId: number
+): Promise<{ count: number; total: string }> {
+  const form = receiptsForm(files);
+  form.append("bankAccountId", String(bankAccountId));
+  return upload<{ count: number; total: string }>(`/payables/${id}/receipts/confirm`, "POST", form);
+}
+
 export function payBatch(body: unknown): Promise<{ total: string; count: number }> {
   return send<{ total: string; count: number }>("/payables/batch/payments", "POST", body);
 }
@@ -537,10 +567,14 @@ export interface PersonRow {
   roleLabel: string;
   blockedScreens: string[];
   canEdit: boolean;
+  /** As empresas que a pessoa vê; nulo é todas. */
+  companyIds: number[] | null;
+  canEditCompanies: boolean;
 }
 
 export interface PeopleList {
   screens: { id: string; label: string }[];
+  companies: { id: number; name: string }[];
   people: PersonRow[];
 }
 
@@ -566,6 +600,11 @@ export function listPeople(): Promise<PeopleList> {
 
 export function setPersonScreens(id: number, blocked: string[]): Promise<PersonRow> {
   return send<PersonRow>(`/admin/pessoas/${id}/telas`, "PUT", { blocked });
+}
+
+/** As empresas que a pessoa vê (nulo = todas). */
+export function setPersonCompanies(id: number, companyIds: number[] | null): Promise<PersonRow> {
+  return send<PersonRow>(`/admin/pessoas/${id}/empresas`, "PUT", { companyIds });
 }
 
 export function sendDemand(form: FormData): Promise<DemandRow> {

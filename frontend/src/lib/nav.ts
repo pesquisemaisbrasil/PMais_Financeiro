@@ -31,7 +31,7 @@ export const NAV: Entry[] = [
     children: [
       { href: "/contas-a-pagar", label: "Contas a pagar", counted: true },
       { href: "/contas-a-receber", label: "Contas a receber" },
-      { label: "Notas e RPA" },
+      { href: "/notas-e-rpa", label: "Notas e RPA" },
       // Em breve no menu (pedido do Bruno, 24/11); as telas abrem pelo endereço
       { label: "Conferência bancária" },
       { label: "Divergências" },
@@ -43,8 +43,11 @@ export const NAV: Entry[] = [
     icon: ChartColumn,
     children: [
       { href: "/relatorios/projeto", label: "Relatório do projeto" },
+      { href: "/relatorios/dre", label: "DRE" },
+      // Em breve no menu (pedido do Bruno, 26/11); as telas abrem pelo endereço
       { label: "Fluxo de caixa" },
-      { label: "DRE" },
+      { label: "Fluxo mensal" },
+      { label: "Recebimentos × ano" },
       { label: "Resultado por projeto" },
       { label: "Extrato × despesas" },
     ],

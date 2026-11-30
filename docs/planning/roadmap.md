@@ -141,9 +141,139 @@ No primeiro deploy, o servidor já tinha o nginx nas portas 80 e 443, atendendo 
 
 O `make trocar-endereco` passa de um para o outro sem mexer em chaves, banco e arquivos. `make atualizar`, `make agendar` e `make voltar` seguem iguais. O `HOST=` de antes virou `IP=`.
 
+## Fluxo de caixa, DRE e o número na exportação (25/11/2026)
+
+Tarefas do Jira PF-74, PF-76 (o DRE) e PF-73 ([relatorios-e-analises, Ajustes de 25/11](../specs/relatorios-e-analises.md)). **Relatórios → Fluxo de caixa** abre desta semana até 4 semanas depois. O que mostra:
+
+- **Por período (dia, semana ou mês):** o previsto, que são os títulos em aberto de Contas a pagar (com as provisões) e a receber, pelo vencimento; o realizado, que são as baixas e os recebimentos que valem, pela data do dinheiro; e o saldo projetado acumulado.
+- **No alto:** o saldo das contas bancárias que entram no fluxo de caixa e o que já estava em atraso antes do período, que entra no saldo.
+- **Por conta bancária:** o realizado de cada conta.
+- **Ver:** abre os títulos e as baixas do período, com o link para cada um. **Exportar Excel** leva a tabela para a planilha.
+
+A aba **Extrato × sistema** da Conferência bancária também exporta para o Excel. As planilhas de Contas a pagar e a receber ganham o **número da conta** na última coluna. **Relatórios → DRE** mostra receitas, despesas e resultado por mês, pela competência: cada grupo do plano de contas é uma linha, com as contas dele, e dá para filtrar por empresa, unidade, projeto e centro de custo e exportar. O Resultado por projeto espera o Connect (decisões do Bruno, [registro](../transcricoes/2026-11-25-decisoes-dos-relatorios.md)).
+
+## Fluxo mensal, recebimentos × ano e favoritos (26/11/2026)
+
+O resto da tarefa PF-76 que não depende do Connect ([relatorios-e-analises, Ajustes de 26/11](../specs/relatorios-e-analises.md)).
+
+- **Relatórios → Fluxo mensal:** as mesmas linhas do DRE, pelo mês em que o dinheiro saiu ou entrou.
+- **Relatórios → Recebimentos × ano:** o que entrou de cada projeto em cada mês do ano.
+- **Botão Favoritos:** guarda os filtros, e nas listas também as colunas, com um nome, só no navegador (decisão do Bruno, [registro](../transcricoes/2026-11-26-favoritos-dos-relatorios.md)). Está nas listas de Contas a pagar e a receber e nos relatórios.
+
+Da PF-76 falta o previsto × realizado, que espera o orçamento do Connect.
+
+Fluxo de caixa, DRE, Fluxo mensal e Recebimentos × ano ficam **"Em breve" no menu** (pedido do Bruno, 26/11) e abrem pelo endereço, como a Conferência bancária. As quatro telas também ganham a margem das outras: a tabela por mês não empurra mais a página, e a coluna da linha fica parada ao rolar os meses.
+
+## Notas e RPA (26/11/2026)
+
+A tela **Financeiro → Notas e RPA** (tarefas PF-66 e PF-67, [documentos-fiscais, Ajustes de 26/11](../specs/documentos-fiscais.md)) acompanha os documentos fiscais da folha de campo, sem pagar nada. Decisões do Bruno no [registro](../transcricoes/2026-11-26-notas-e-rpa.md).
+
+- **NF pendente:** quem recebe por NF e ainda não mandou a nota. Registrar NF grava o número e a emissão, e a pessoa sai da lista.
+- **RPA do mês:** quem recebe por RPA e foi paga no mês, com bruto, INSS e líquido, e Exportar Excel para a contabilidade.
+- **INSS:** o percentual vai para Cadastros → Impostos retidos (11% hoje) e vale para as próximas folhas importadas.
+
+A conferência das notas do portal (PF-68) espera um arquivo exportado do portal.
+
+## Pedidos da reunião de testes (27/11/2026)
+
+Na reunião de 26/11 com a Bruna e a Camila, já com os dados reais ([registro](../transcricoes/2026-11-26-reuniao-de-testes-com-o-financeiro.md)), saíram estes pedidos:
+
+- **Empresa no topo** de Contas a pagar e a receber, ao lado dos botões, lembrada para cada pessoa: a lista abre na empresa dela e não mistura as outras. Limitar o acesso por conta fica para a Vivi (Q65).
+- **F5 não volta para hoje:** cada aba lembra o dia, os filtros, a busca e a ordem.
+- **A mesma tela em duas abas:** o duplo clique no menu numa tela já aberta abre "Contas a pagar (2)".
+- **Ordenar por mais colunas:** projeto, centro de custo, forma e empresa.
+- **O número do documento** aparece embaixo da descrição e na coluna Documento (só o número). A descrição da conta ganhou 2 linhas, e o campo Observações saiu (fica só a descrição).
+- **Sessão:** cai só depois de **2 horas sem uso**.
+- **Feriados:** só os **nacionais** contam. O feriado de Alagoas em 30/11 levava o sábado 28/11 para 01/12.
+- **Carregar incentivos:** a data é lida em mais formatos (27/11/26, 27-11-2026…).
+- **Formas de pagamento** da baixa do sistema antigo cadastradas: Agendamento de Pagamento, Boleto, Cartão de Crédito (à vista), Cartão de Crédito (parcelado), Cartão de Débito, Carteira Digital, Cheque, Crédito em Conta, Débito Automático, Débito em Conta, Dinheiro (espécie), DOC, PIX, PIX QR Code, TED e Transferência entre Contas.
+- **Coluna Ações** com título, e os títulos de valor alinhados com os números. Em **Colunas**, **Limpar seleção** volta à disposição normal.
+- **Baixa em lote com comprovante:** cada conta leva o seu comprovante, e a baixa só sai com todos.
+
+**Como testar** (http://localhost:3010):
+
+1. Em **Contas a pagar**, escolha a empresa no topo, ao lado de Importar planilha, volte um dia e aperte **F5**: a empresa e o dia continuam. Abra **Contas a receber**: abre na mesma empresa.
+2. Dê **dois cliques** em Contas a pagar no menu: as abas viram "Contas a pagar (1)" e "(2)". Busque algo diferente em cada aba e aperte F5: cada uma volta como estava. Feche a (1): a outra fica, sem número.
+3. Clique no título **Projeto** da lista: as contas ficam na ordem dos projetos.
+4. Abra uma conta, ponha o número do documento **112** e salve: "112" aparece embaixo da descrição e na coluna Documento.
+5. Em **Carregar incentivos**, uma data de pagamento escrita como texto "27/11/26" é lida. Um sábado vai para a segunda seguinte, e não para a terça.
+6. Selecione duas contas e clique em **Dar baixa**: cada conta pede o seu comprovante, e o botão só libera com os dois. Depois da baixa, o clipe das duas fica azul.
+7. Deixe o sistema parado por mais de 2 horas e clique: volta ao login. Mexendo na tela, ele não cai.
+
+## Incentivos: a planilha da equipe e a baixa pelos comprovantes (27/11/2026)
+
+Pedido do Bruno ([registro](../transcricoes/2026-11-27-incentivos-planilha-e-baixa-pelos-comprovantes.md), [ADR 0028](../architecture/adr/0028-baixa-de-incentivos-pelos-comprovantes-casados-pela-chave.md)):
+
+- **Planilha modelo nova**, no estilo da que a equipe usa, sem CPF e dados de banco, com Projeto, Plano de contas e Forma de pagamento no fim. Uma planilha traz vários projetos: cada projeto e cada data em PAGAR vira um lançamento, com as pessoas dentro. A chave Pix de cada pessoa é obrigatória.
+- **Baixar pelos comprovantes:** envie os PDFs de comprovantes Pix do Itaú. Cada comprovante é casado com a pessoa pela chave, e a baixa só libera quando todas batem e a soma fecha com a conta. Confirmar dá um Pix por pessoa e anexa o comprovante de cada uma nela.
+
+**Como testar** (http://localhost:3010):
+
+1. Em **Carregar incentivos**, baixe a planilha modelo e preencha pessoas de dois projetos, com a chave Pix, o valor, a data em PAGAR, o projeto, o plano de contas e a forma: entram dois lançamentos.
+2. Deixe uma pessoa sem chave Pix: a conferência diz o motivo e ela fica de fora.
+3. Na linha de um lançamento, clique em **Baixar pelos comprovantes**, envie o PDF com o comprovante de uma só pessoa e confira: aparece quem está sem comprovante.
+4. Envie também o das outras e confira: "Tudo bate". Escolha a conta e confirme a baixa: a conta fica paga, e no drill down cada pessoa tem o botão do comprovante dela.
+5. Abra a conta, aba **Baixas**: marque só uma pessoa (ou **Selecionar todas**), clique em **Estornar selecionadas**, escreva o motivo e confirme. Quem foi estornado volta a ficar a pagar, e **Baixar pelos comprovantes** aparece de novo. Mande o PDF de todos: os de quem continua pago ficam de fora, e a baixa sai só para os estornados.
+
+## Acesso por empresa (27/11/2026)
+
+Pedido do Bruno ([registro](../transcricoes/2026-11-27-acesso-por-empresa.md), [ADR 0029](../architecture/adr/0029-acesso-por-empresa-com-filtro-central.md)): o admin escolhe, em **Acessos**, se cada pessoa vê todas as empresas ou só algumas. O servidor esconde as outras em todas as telas, relatórios, planilhas e na busca.
+
+**Como testar** (http://localhost:3010, entrando com um admin):
+
+1. Em **Acessos › Pessoas e telas**, clique em **Empresas** de um usuário, marque **Só algumas** e escolha uma.
+2. Entre com essa pessoa (outro navegador): Contas a pagar, a receber, o Início, a busca e os Cadastros mostram só a empresa escolhida.
+3. Abra pelo endereço uma conta de outra empresa (`/contas-a-pagar?conta=...`): "Conta não encontrada".
+4. Volte para **Todas as empresas** em Acessos: a pessoa vê tudo de novo ao recarregar.
+
+## DRE com subtotais (27/11/2026)
+
+Pedido do Bruno ([registro](../transcricoes/2026-11-27-dre-com-subtotais.md), [ADR 0030](../architecture/adr/0030-dre-com-linhas-fixas-ligadas-pelo-plano-de-contas.md)): o DRE passa a ter receita líquida, lucro bruto, resultado operacional e resultado do período; ativo, adiantamento de sócios, empréstimos e aportes ficam fora do resultado. Está no menu, em **Relatórios → DRE** (pedido do Bruno no mesmo dia); o vínculo das contas ainda é um rascunho até a Vivi conferir.
+
+**Como testar** (http://localhost:3010, **Relatórios → DRE**):
+
+1. Confira as linhas e os subtotais; o grupo aparece embaixo da linha, e **Mostrar as contas** abre as contas.
+2. Embaixo, **Fora do resultado** lista o que não soma.
+3. Em **Cadastros → Plano de contas**, mude a **Linha do DRE** de um grupo ou de uma conta e volte ao DRE.
+
 ## Como testar
 
 Cada módulo, ao ser entregue, ganha aqui o roteiro manual de teste (como no roadmap do Connect).
+
+### Notas e RPA (26/11)
+
+1. Importe em Contas a pagar uma folha de campo com uma pessoa NF sem número, uma NF com número e uma RPA de R$ 1.000.
+2. Em Financeiro → Notas e RPA (como no protótipo: os três números no alto, a Lista de RPA e a NF pendente lado a lado e a conferência embaixo), só a pessoa NF sem número aparece na NF pendente, com o lançamento (o link abre a conta), o projeto e o valor. A tela não tem baixa nem importação.
+3. Registrar NF sem o número: "Informe o número e a data de emissão da nota.". Com o número e a data, a pessoa sai da lista, e o histórico do lançamento diz quem registrou.
+4. Dê baixa no lançamento inteiro. Na Lista de RPA, a pessoa RPA aparece no mês de hoje, com bruto de R$ 1.000,00, INSS de R$ 110,00 e líquido de R$ 890,00. Exportar Excel baixa a lista com o total. O mês anterior fica vazio.
+5. Em Cadastros → Impostos retidos, mude o INSS do RPA para 10% e importe outra folha: a pessoa RPA de R$ 1.000 fica com R$ 900. Uma conta a pagar nova continua com PIS, COFINS, CSLL e IR, sem INSS.
+6. Os testes:
+   - em `backend/`: `pytest tests/test_notas_e_rpa.py tests/test_impostos_retidos.py`;
+   - em `frontend/`: `npx playwright test e2e/notas-e-rpa.spec.ts`.
+
+### Fluxo mensal, recebimentos × ano e favoritos (26/11)
+
+1. No menu, Relatórios mostra Fluxo de caixa, DRE, Fluxo mensal e Recebimentos × ano como "Em breve", sem link. Dê baixa hoje numa conta com competência de um mês passado. Em `/relatorios/fluxo-mensal`, ela aparece no mês de hoje, na linha do grupo dela. No DRE, ela fica no mês da competência.
+2. Estorne a baixa, ou pague pelo cartão: ela sai do fluxo mensal.
+3. Filtre por um projeto. A baixa parcial de uma conta dividida entre projetos entra na proporção da parte dele: 500 pagos de 1.000, com 600 do projeto, dá 300.
+4. Receba um título de um projeto. Em `/relatorios/recebimentos-projetos`, o projeto aparece com o valor no mês, e o total do mês embaixo. Troque o ano e a empresa, e use Exportar Excel.
+5. Em `/relatorios/dre`, com um ano inteiro, os meses e o Total cabem na tela e a coluna da linha fica parada ao rolar para o lado. Escolha um projeto e Mostrar as contas. Em Favoritos, salve como "Projeto X". Mude os filtros e recarregue a página. Em Favoritos → "Projeto X", os filtros voltam. O X ao lado do nome apaga o favorito.
+6. Em Contas a pagar, digite uma busca, troque as colunas e salve um favorito. Limpe tudo e abra o favorito: a busca e as colunas voltam, e o período continua o da tela.
+7. Os testes:
+   - em `backend/`: `pytest tests/test_fluxo_mensal.py tests/test_recebimentos_projetos.py`;
+   - em `frontend/`: `npx vitest run src/lib/favorites.test.ts src/lib/projectReceipts.test.ts` e `npx playwright test e2e/relatorios-fase-2.spec.ts`.
+
+### Fluxo de caixa, DRE e o número na exportação (25/11)
+
+1. Em Relatórios → Fluxo de caixa, a tela abre desta semana até 4 semanas depois, por semana. Uma conta a pagar em aberto que vence na semana que vem aparece em Saídas previstas daquela semana. Ver lista a conta, com o link para ela.
+2. Dê baixa numa conta hoje: o valor sai do previsto e entra em Saídas realizadas desta semana, e a conta bancária mostra a saída. Estorne a baixa: ela volta ao previsto.
+3. Uma conta vencida antes do período aparece em "Em atraso antes do período" e já entra no saldo projetado.
+4. Em Cadastros → Contas bancárias, marque uma conta como fora do fluxo de caixa: ela some do saldo e da tabela por conta.
+5. Troque para Mês e para Dia; ponha a data final antes da inicial: "A data final vem antes da inicial". Exportar Excel baixa a planilha com o saldo inicial na primeira linha.
+6. Na Conferência bancária (pelo endereço), aba Extrato × sistema, Exportar Excel baixa uma linha por dia, com o total.
+7. Em Contas a pagar e a receber, Exportar: a última coluna é o Nº da conta (ou do título).
+8. Em Relatórios → DRE, cada grupo do plano de contas é uma linha; Mostrar as contas abre as contas de cada grupo, e a linha é a soma delas. Mude o grupo de uma conta em Cadastros → Plano de contas: ela passa para a linha do grupo novo. Filtre por um projeto: a conta dividida entre projetos entra só com a parte dele. Provisões e contas canceladas não entram.
+9. Os testes: `pytest tests/test_fluxo_de_caixa.py tests/test_bank_reports.py tests/test_dre.py` em `backend/` e `npx playwright test e2e/fluxo-de-caixa.spec.ts e2e/fechamento.spec.ts e2e/dre.spec.ts` em `frontend/`.
 
 ### Cadastros iguais aos do sistema antigo (24/11)
 

@@ -46,16 +46,20 @@ Contrato das consultas, das análises gerenciais e da exportação. Primeiro: co
 ## Critérios de aceite
 
 - [ ] O filtro por empresa + unidade + projeto + centro de custo + linha do DRE traz exatamente a interseção, e os totais batem com a soma das linhas.
-- [ ] Na exportação, aparecem os filtros usados, os totais e os IDs dos títulos (serve para auditoria e migração).
-- [ ] O relatório do projeto 1804 mostra orçamento, lançado, pago, a pagar, saldo e os anexos de todos os seus lançamentos; clicar no código do projeto em Contas a pagar abre esse relatório.
+- [x] Na exportação, aparecem os filtros usados, os totais e os IDs dos títulos (serve para auditoria e migração).
+- [x] O relatório do projeto 1804 mostra orçamento, lançado, pago, a pagar, saldo e os anexos de todos os seus lançamentos; clicar no código do projeto em Contas a pagar abre esse relatório.
 - [ ] O resultado por projeto de um projeto fechado bate com o fechamento financeiro dele.
-- [ ] O DRE do mês bate com a soma das contas analíticas vinculadas a cada linha.
-- [ ] O fluxo de caixa previsto da próxima semana lista os títulos em aberto por vencimento, e o realizado as baixas.
-- [ ] Um favorito salvo reabre com os mesmos filtros e colunas.
+- [x] O DRE do mês bate com a soma das contas analíticas vinculadas a cada linha.
+- [x] O fluxo de caixa previsto da próxima semana lista os títulos em aberto por vencimento, e o realizado as baixas.
+- [x] Um favorito salvo reabre com os mesmos filtros e colunas.
 
 ## Onde está no código
 
 - Relatório do projeto: `backend/services/project_report.py`, `backend/api/project_reports.py` (`GET /reports/projects` e `GET /reports/projects/{código}`), `backend/schemas/project_report.py`, tela em `frontend/src/app/(app)/relatorios/projeto/page.tsx` (`/relatorios/projeto`, e `?codigo=` para um projeto). Testes: `backend/tests/test_project_report.py`, `frontend/e2e/relatorio-do-projeto.spec.ts`.
+- Fluxo de caixa: `backend/services/cash_flow.py`, `backend/api/cash_flow.py`, tela `frontend/src/app/(app)/relatorios/fluxo-de-caixa/page.tsx`. Testes: `backend/tests/test_fluxo_de_caixa.py`, `frontend/e2e/fluxo-de-caixa.spec.ts`.
+- DRE e fluxo mensal: `backend/services/dre.py` (`basis` competência ou caixa), `backend/api/dre.py` (`/reports/dre` e `/reports/monthly-flow`), a tela das duas em `frontend/src/components/DreScreen.tsx`. Testes: `backend/tests/test_dre.py`, `backend/tests/test_fluxo_mensal.py`, `frontend/e2e/dre.spec.ts`, `frontend/e2e/relatorios-fase-2.spec.ts`.
+- Recebimentos de projetos × ano: `backend/services/project_receipts.py`, `backend/api/project_receipts.py` (`/reports/project-receipts`), tela `frontend/src/app/(app)/relatorios/recebimentos-projetos/page.tsx`. Testes: `backend/tests/test_recebimentos_projetos.py`, `frontend/e2e/relatorios-fase-2.spec.ts`.
+- Favoritos: `frontend/src/lib/favorites.ts` (com `favorites.test.ts`) e `frontend/src/components/SavedFilters.tsx`.
 - Os demais relatórios: a criar na implementação do módulo, na estrutura de [handoff/02](../handoff/02-arquitetura-e-stack.md).
 
 Origem do requisito:
@@ -72,3 +76,49 @@ Origem do requisito:
 - 2026-11-03: entra o **relatório do projeto** (orçamento, lançado, pago, a pagar, saldo e anexos de todos os lançamentos), que substitui a tela de pagamento por projeto ([kickoff com o financeiro](../transcricoes/2026-11-03-kickoff-com-o-financeiro.md), K4).
 - 2026-11-11 (**relatório do projeto entregue, para o piloto**): **Relatórios → Relatório do projeto** abre a lista dos projetos (com lançado, pago e a pagar de cada um) e, por projeto, o relatório: cartões de **orçamento**, **lançado**, **pago**, **a pagar**, **saldo do orçamento**, **gasto total** e **provisionado a pagar**; o aviso "Aqui não se paga"; a lista **Lançamentos de Contas a pagar** com **só a parte do projeto** em cada conta (valor, pago e pendente; a conta repartida entre projetos mostra a parte de cada um, e a diferença de centavos fica com o último), com o total no pé; as **provisões em aberto** à parte; e os **documentos de todos os lançamentos**, que baixam do próprio relatório (cada download fica no histórico da conta). O **código do projeto** na lista de Contas a pagar abre o relatório, e **Pagar em Contas a pagar** volta para a lista já filtrada pelo projeto. Regras: usa o **valor líquido** da conta (Q39); **conta cancelada, substituída ou excluída não é gasto** e fica de fora, nos totais e nas linhas (os totais são a soma exata das linhas); **provisão não é gasto** e não entra no lançado; só **admin e financeiro** abrem. O **orçamento** e o **saldo** ficam em "—" até o Financeiro ler o orçamento do Connect (Q40). Fora desta entrega: impressão, exportação, margem, e o resultado por projeto.
 - 2026-11-17 (**busca no relatório do projeto**, testes de 16/11, A20, [registro de 16/11](../transcricoes/2026-11-16-testes-em-conjunto-com-o-financeiro.md)): a lista de projetos do relatório ganha a busca pelo **número ou nome** ("aqui só tem 2, mas daqui a pouco vai ter 2000"), sem acento e sem maiúscula. Cada projeto mostra tudo o que já foi lançado nele, de qualquer data: não há filtro de período a ajustar.
+- 2026-11-25 (**número da conta na exportação**, PF-73): a planilha de Contas a pagar (Excel e CSV) ganha a coluna **Nº da conta** e a de Contas a receber a coluna **Nº do título**, no fim da linha, para auditoria e migração. Elas ficam por último para as outras colunas não mudarem de posição (a impressão e os totais continuam iguais), e não entram no total. Com isso, as listas de Contas a pagar e a receber cumprem o relatório de lançamentos da fase 1, menos o filtro por linha do DRE e os favoritos, que vão com o DRE (PF-76).
+- 2026-11-25 (**DRE e Resultado por projeto**, decisões do Bruno, [registro de 25/11](../transcricoes/2026-11-25-decisoes-dos-relatorios.md)): o **DRE usa os grupos do plano de contas** importados do SGE4B, e cada grupo vira uma linha do DRE. O vínculo pode ser mudado em Cadastros, e a Vivi confere (fecha a parte do DRE da F3). O **Resultado por projeto espera** o Connect real (o planejado vem do orçamento) e a lista de causas do resultado negativo.
+- 2026-11-25 (**fluxo de caixa**, PF-74): a tela **Relatórios → Fluxo de caixa** (`GET /reports/cash-flow`, só lê) mostra, por **dia, semana (de segunda a domingo) ou mês**, as **entradas e saídas previstas** e **realizadas** e o **saldo projetado** acumulado. Ela abre desta semana até 4 semanas depois, e o período vai até 3 anos e 400 períodos. Cada parte:
+  - **Previsto:** o que ainda falta pagar ou receber dos títulos em aberto, pelo vencimento, com as **provisões** do Contas a pagar. A conta parcial entra pelo que falta.
+  - **Realizado:** as baixas e os recebimentos que valem (sem estornados nem Pix devolvidos), pela data do dinheiro.
+  - **Saldo:** parte do **saldo inicial das contas bancárias ativas que entram no fluxo de caixa** ("Entra no fluxo de caixa", de 24/11). O que a conta movimentou antes da data do saldo já está nele. A conta que começa dentro do período entra na data do saldo dela. A conta fora do fluxo (cartão, Caixinha) não entra no saldo nem no realizado.
+  - **Atraso:** o que está em aberto e venceu **antes do período** aparece à parte (a receber e a pagar) e **já entra no saldo projetado**, para não sumir da conta.
+  - **Por conta bancária:** só o realizado, porque o previsto não tem conta até a baixa.
+  - **Ver:** abre os títulos e as baixas do período (`GET /reports/cash-flow/detail`), com o link para cada um.
+  - **Exportar Excel** (`/reports/cash-flow/export`): os períodos, com o saldo inicial e o atraso na primeira linha. O saldo, que é acumulado, fica fora do total.
+
+  A tela é bloqueável por pessoa (`fluxo-de-caixa`). Ainda **fora**: a transferência entre empresas (F15) não é eliminada no consolidado; não há filtro por empresa; e o consumo do orçamento lido do Connect não entra, porque as provisões são as do Financeiro.
+- 2026-11-25 (**extrato × despesas exportável**, PF-74): a aba **Extrato × sistema** da Conferência bancária, que já comparava as saídas do extrato com as baixas por dia (PF-71), ganha **Exportar Excel** (`/bank-accounts/{id}/difference/export`): uma linha por dia (saídas do extrato, baixas do sistema e diferença), o total, e na primeira linha a conta, o mês e o que explica a diferença (saídas sem par, baixas sem linha e voltas).
+- 2026-11-25 (**DRE**, PF-76, decisão do Bruno de usar os grupos): a tela **Relatórios → DRE** (`GET /reports/dre`, só lê) mostra **Receitas**, **Despesas** e **Resultado** (receitas menos despesas) por mês, de 1º de janeiro até hoje ao abrir, com até 24 meses. As regras:
+  - **Linhas:** cada **grupo do plano de contas** é uma linha, na ordem do código do grupo, com as **contas analíticas** dele embaixo (botão Mostrar as contas). A conta sem grupo vai para "Sem grupo". O grupo que tem conta de receita e de despesa aparece uma vez em cada bloco. A linha é sempre a soma das contas dela.
+  - **Competência:** a do título. A conta a pagar sem competência usa o mês da emissão.
+  - **Valor:** o **principal** do título, sem os acréscimos, descontos e impostos. As linhas de dedução ficam para quando a Vivi definir o DRE completo.
+  - **Fora:** cancelado, substituído, excluído e as **provisões**, que são estimativa.
+  - **Filtros:** empresa, unidade, projeto e centro de custo. Com o projeto, a conta repartida entre projetos entra só com a **parte do projeto**. Exportar com um filtro de cadastro que não existe mais dá 422 "O filtro de ... não existe mais. Limpe e escolha de novo".
+  - **Exportar Excel** (`/reports/dre/export`): as linhas, as contas e o resultado, com o período e os filtros na primeira linha e sem linha de total, porque as linhas já são subtotais umas das outras.
+
+  A tela é bloqueável por pessoa (`dre`). **Falta da PF-76:** o fluxo mensal por plano de contas, os recebimentos de projetos × ano, o previsto × realizado (depende do orçamento) e o filtro favorito salvo.
+- 2026-11-26 (**fluxo mensal, recebimentos de projetos × ano e favoritos**, PF-76; decisões do Bruno sobre o favorito no [registro de 26/11](../transcricoes/2026-11-26-favoritos-dos-relatorios.md)):
+  - **Fluxo mensal** (Relatórios → Fluxo mensal, `/reports/monthly-flow`): o mesmo quadro do DRE (blocos, linhas por grupo do plano de contas, contas embaixo, Resultado), mas pelo **mês do pagamento**. Os filtros e a exportação são os mesmos do DRE.
+    - **O que conta:** as baixas e os recebimentos que valem (sem estornados nem Pix devolvidos), só nas contas bancárias que entram no fluxo de caixa, como o realizado do fluxo de caixa. A conta bancária desativada continua contando o que pagou quando estava ativa.
+    - **O valor:** o da baixa. Acréscimo e desconto já estão nele.
+    - **Com projeto:** a baixa entra na proporção da parte do projeto no título.
+    - **Por que o mesmo quadro:** o pedido é "entradas e saídas por mês e por plano de contas, comparando meses". Com as mesmas linhas, o DRE e o fluxo mensal podem ser comparados lado a lado (competência × caixa).
+  - **Recebimentos de projetos × ano** (Relatórios → Recebimentos × ano, `/reports/project-receipts`):
+    - **As linhas e as colunas:** uma linha por projeto, uma coluna por mês do ano escolhido e a linha de total. O título sem projeto vai para "Sem projeto", no fim.
+    - **O que conta:** a mesma regra do fluxo mensal, pelo dia do recebimento.
+    - **Filtros:** ano (de 2000 a 2100; a tela oferece do próximo a cinco para trás) e empresa.
+    - **Exportar Excel:** a mesma tabela, com a linha de total.
+  - **Filtro favorito** (botão **Favoritos**):
+    - **O que guarda:** os filtros, as colunas e as opções da tela com um nome. O mesmo nome troca o que estava. São até 20 por tela.
+    - **Onde fica:** **só no navegador**, por pessoa e por tela (decisão do Bruno).
+    - **Onde aparece:** Contas a pagar (filtros, aba, indicador, busca, ordenação, colunas e densidade), Contas a receber (filtros, indicador, busca e ordenação), Fluxo de caixa (Agrupar por), DRE e Fluxo mensal (empresa, unidade, projeto, centro de custo e Mostrar as contas) e Recebimentos × ano (empresa).
+    - **As datas não entram:** o favorito vale para o período que estiver na tela, para "Despesas da Matriz" servir em qualquer mês.
+    - **Favorito antigo ou mexido à mão:** é conferido contra o formato da tela, e o que não reconhece fica de fora.
+  - As duas telas novas são bloqueáveis por pessoa (`fluxo-mensal` e `recebimentos-projetos`). **Falta da PF-76:** o previsto × realizado, que depende do orçamento do Connect.
+- 2026-11-26 (**"Em breve" no menu e a largura dos relatórios**, pedidos do Bruno):
+  - Fluxo de caixa, DRE, Fluxo mensal e Recebimentos × ano ficam "Em breve" no menu, como a Conferência bancária, e abrem pelo endereço (`/relatorios/fluxo-de-caixa`, `/relatorios/dre`, `/relatorios/fluxo-mensal` e `/relatorios/recebimentos-projetos`). O bloqueio por pessoa continua valendo.
+  - As quatro telas ganham a moldura das outras (margem e largura máxima). Antes, a tabela por mês empurrava a página e cortava o Exportar Excel e as últimas colunas.
+  - No DRE, no Fluxo mensal e nos Recebimentos, a coluna da linha fica parada ao rolar os meses para o lado, e o mês aparece curto ("jan/26"; o nome inteiro aparece ao passar o mouse).
+- 2026-11-27 (**DRE com subtotais**, Bruno; [registro](../transcricoes/2026-11-27-dre-com-subtotais.md), [ADR 0030](../architecture/adr/0030-dre-com-linhas-fixas-ligadas-pelo-plano-de-contas.md)): substitui a regra de 25/11 de uma linha por grupo. O DRE mostra, por mês e no total, (+) **Receita operacional**, (−) **Impostos**, (=) **Receita líquida**, (−) **Custos dos serviços**, (=) **Lucro bruto**, (−) **Despesas com pessoal**, (−) **Despesas administrativas**, (=) **Resultado operacional**, (−) **Despesas bancárias**, (+) **Outras receitas** e (=) **Resultado do período**; embaixo de cada linha, os grupos dela (e as contas, em **Mostrar as contas**). A linha que subtrai mostra a despesa positiva. A conta entra na linha dela ou, sem linha própria, na do grupo. **Fora do resultado** aparece à parte, com o sinal do dinheiro. Conta sem linha entra em **(±) Sem linha do DRE**, que soma no resultado, com o aviso e o link para o plano de contas. Valor, competência, filtros e exclusões não mudaram. O Excel do DRE segue o mesmo quadro. O **fluxo mensal** continua por grupo, com Receitas, Despesas e Resultado, e nele nada fica de fora.
+- 2026-11-27 (**DRE no menu**, Bruno; [registro](../transcricoes/2026-11-27-dre-com-subtotais.md)): o **DRE** volta a ser link em Relatórios. Fluxo de caixa, Fluxo mensal e Recebimentos × ano seguem "Em breve" no menu e abrem pelo endereço.

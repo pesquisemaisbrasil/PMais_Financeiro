@@ -81,6 +81,8 @@ WITH_MFA = [
     "recupera@e2e.invalid",
     "roubo@e2e.invalid",
     "contas@e2e.invalid",
+    # a seleção da lista não some depois de "Limpar filtros" (contas-a-pagar.spec.ts, 25/11)
+    "selecao@e2e.invalid",
     "comprovantes@e2e.invalid",
     "recorrencia@e2e.invalid",
     "receber@e2e.invalid",
@@ -109,9 +111,26 @@ WITH_MFA = [
     "contas-erro@e2e.invalid",
     # a resposta atrasada de um filtro anterior não troca a lista da conferência (25/11)
     "extrato-ordem@e2e.invalid",
+    # fluxo de caixa (frontend/e2e/fluxo-de-caixa.spec.ts, PF-74)
+    "fluxo@e2e.invalid",
+    # DRE (frontend/e2e/dre.spec.ts, PF-76)
+    "dre@e2e.invalid",
+    # fluxo mensal, recebimentos × ano e favoritos (frontend/e2e/relatorios-fase-2.spec.ts, PF-76)
+    "fluxo-mensal@e2e.invalid",
+    "recebimentos@e2e.invalid",
+    "favoritos@e2e.invalid",
+    # Notas e RPA (frontend/e2e/notas-e-rpa.spec.ts, PF-60)
+    "notas@e2e.invalid",
+    # empresa preferida e o F5 que não volta para hoje (frontend/e2e/reuniao-26-11.spec.ts)
+    "empresa@e2e.invalid",
+    # baixa de incentivos pelos comprovantes (frontend/e2e/baixa-pelos-comprovantes.spec.ts)
+    "baixa-incentivos@e2e.invalid",
     # testes com o financeiro de 16/11 (frontend/e2e/testes-16-11.spec.ts)
     "pedidos-projeto@e2e.invalid",
     "pedidos-lista@e2e.invalid",
+    # acesso por empresa (frontend/e2e/acesso-por-empresa.spec.ts): o admin e quem ele limita
+    "empresas-admin@e2e.invalid",
+    "empresas-pessoa@e2e.invalid",
     # navegador liberado (frontend/e2e/navegador-liberado.spec.ts): a pessoa e o admin que libera
     "acessos@e2e.invalid",
     "acessos-admin@e2e.invalid",
@@ -131,7 +150,12 @@ WITH_MFA = [
     "abas@e2e.invalid",
 ]
 # Só quem é administrador reabre um mês fechado e libera os navegadores.
-ADMINS = ["fechamento@e2e.invalid", "acessos-admin@e2e.invalid", "niveis-admin@e2e.invalid"]
+ADMINS = [
+    "fechamento@e2e.invalid",
+    "acessos-admin@e2e.invalid",
+    "niveis-admin@e2e.invalid",
+    "empresas-admin@e2e.invalid",
+]
 SUPERADMINS = ["niveis-super@e2e.invalid"]
 
 

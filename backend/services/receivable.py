@@ -16,6 +16,7 @@ from typing import Any
 from sqlalchemy import and_, func
 from sqlalchemy.orm import Session, selectinload
 
+from core import company_scope
 from core.print_table import build_print
 from core.query_lists import as_list
 from core.text import (
@@ -182,6 +183,8 @@ def _sort_key(column: str, on: date) -> Callable[[Receivable], Any]:
     keys: dict[str, Callable[[Receivable], Any]] = {
         "vencimento": lambda r: r.dueDate,
         "cliente": lambda r: r.customer.name.casefold(),
+        # na ordem dos códigos (999 antes de 1804); sem projeto, no fim (reunião de 26/11/2026)
+        "projeto": lambda r: (0, len(r.project.code), r.project.code) if r.project else (1, 0, ""),
         "categoria": lambda r: r.category.name.casefold(),
         "situacao": lambda r: situation(r, on),
         "valor": net_amount,
@@ -499,6 +502,7 @@ def _export_table(
         "Líquido",
         "Recebido",
         "Pendente",
+        "Nº do título",  # no fim: as colunas de cima não mudam de posição (impressão e totais)
     ]
     rows: list[list[Any]] = []
     for r in selected:
@@ -526,6 +530,7 @@ def _export_table(
                 net_amount(r),
                 received_amount(r),
                 pending_amount(r),
+                r.id,
             ]
         )
     return " · ".join(header), headers, rows
@@ -672,7 +677,7 @@ def _check_project(db: Session, project_id: int | None) -> Project | None:
     if project_id is None:
         return None  # receita sem projeto é permitida (Q27)
     project = db.get(Project, project_id)
-    if project is None:
+    if project is None or not company_scope.sees_project(db, project):
         raise PayableInvalid("Projeto não encontrado")
     if project.status == "encerrado":
         raise PayableConflict(PROJECT_CLOSED)
@@ -791,16 +796,13 @@ def _transaction_used(db: Session, transaction_id: str) -> bool:
     undone = db.query(ReceivablePayment.reverses_id).filter(
         ReceivablePayment.reverses_id.isnot(None)
     )
-    return (
-        db.query(ReceivablePayment.id)
-        .filter(
-            func.upper(func.trim(ReceivablePayment.transactionId)) == key,
-            ReceivablePayment.kind == "recebimento",
-            ReceivablePayment.id.notin_(undone),
-        )
-        .first()
-        is not None
+    # todas as empresas: o ID do banco só vale uma vez (ADR 0029)
+    used = db.query(ReceivablePayment.id).filter(
+        func.upper(func.trim(ReceivablePayment.transactionId)) == key,
+        ReceivablePayment.kind == "recebimento",
+        ReceivablePayment.id.notin_(undone),
     )
+    return company_scope.unscoped(used).first() is not None
 
 
 def receive(db: Session, receivable_id: int, data: ReceiptCreate, user: User) -> Decimal:

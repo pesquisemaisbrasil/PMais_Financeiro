@@ -63,7 +63,7 @@ export const SCREEN_TOURS: Record<string, TourStep[]> = {
     {
       target: "tela",
       title: "Contas a pagar",
-      text: "Aqui ficam todas as contas que a empresa tem a pagar. Use Nova conta a pagar para lançar uma (dá para dividir entre projetos e repetir todo mês) e Importar planilha para lançar várias de uma vez (incentivos, folha de campo ou o relatório do sistema antigo).",
+      text: "Aqui ficam todas as contas que a empresa tem a pagar. Use Nova conta a pagar para lançar uma (dá para dividir entre projetos e repetir todo mês) e Importar planilha para lançar várias de uma vez (incentivos, folha de campo ou o relatório do sistema antigo). A empresa, no alto, fica lembrada: a lista abre nela da próxima vez.",
     },
     {
       target: "indicadores",
@@ -90,7 +90,7 @@ export const SCREEN_TOURS: Record<string, TourStep[]> = {
     {
       target: "tela",
       title: "Contas a receber",
-      text: "Aqui ficam os valores que os clientes devem à empresa. Use Nova conta a receber para lançar um título (dá para parcelar e repetir) e Inadimplência para ver o que está vencido, por cliente e por faixa de atraso.",
+      text: "Aqui ficam os valores que os clientes devem à empresa. Use Nova conta a receber para lançar um título (dá para parcelar e repetir) e Inadimplência para ver o que está vencido, por cliente e por faixa de atraso. A empresa, no alto, é a mesma de Contas a pagar.",
     },
     {
       target: "indicadores",
@@ -189,6 +189,101 @@ export const SCREEN_TOURS: Record<string, TourStep[]> = {
       target: "documentos",
       title: "Documentos",
       text: "Planilhas, comprovantes e notas anexados às contas do projeto. Dá para baixar daqui, e cada download fica no histórico da conta.",
+    },
+  ],
+  "/relatorios/fluxo-de-caixa": [
+    {
+      target: "tela",
+      title: "Fluxo de caixa",
+      text: "Quanto entra e quanto sai em cada data, para saber quanto vai precisar. Previsto é o que está em aberto em Contas a pagar e a receber, pelo vencimento; realizado são as baixas e os recebimentos, pela data do dinheiro.",
+    },
+    {
+      target: "periodo",
+      title: "O período",
+      text: "Escolha as datas e se quer ver por dia, por semana ou por mês. Exportar Excel leva a mesma tabela para a planilha.",
+    },
+    {
+      target: "saldos",
+      title: "Os saldos",
+      text: "O saldo das contas bancárias no começo do período, o que já estava em atraso antes dele e o saldo projetado no fim. O atrasado entra no saldo, para não sumir da conta.",
+    },
+    {
+      target: "periodos",
+      title: "Cada período",
+      text: "Entradas e saídas previstas e realizadas, e o saldo projetado acumulado. Ver abre os títulos e as baixas do período, com o link para cada um.",
+    },
+    {
+      target: "contas",
+      title: "Por conta bancária",
+      text: "Só o realizado de cada conta. O previsto ainda não tem conta: ela é escolhida na hora da baixa. Contas fora do fluxo de caixa, como o cartão, não entram.",
+    },
+  ],
+  "/relatorios/dre": [
+    {
+      target: "tela",
+      title: "DRE",
+      text: "Receita líquida, lucro bruto e resultado de cada mês, pela competência. O plano de contas diz em que linha cada grupo ou conta entra. Provisões e títulos cancelados ficam de fora.",
+    },
+    {
+      target: "filtros",
+      title: "Os filtros",
+      text: "Escolha o período e, se quiser, a empresa, a unidade, o projeto ou o centro de custo. Com o projeto, a conta dividida entre projetos entra só com a parte dele. Mostrar as contas abre as contas de cada grupo.",
+    },
+    {
+      target: "quadro",
+      title: "O DRE",
+      text: "Os subtotais saem das linhas de cima. Ativo, empréstimos e aportes aparecem em Fora do resultado e não somam. A linha de cada grupo ou conta muda em Cadastros, Plano de contas. Exportar Excel leva a tabela para a planilha.",
+    },
+  ],
+  "/notas-e-rpa": [
+    {
+      target: "tela",
+      title: "Notas e RPA",
+      text: "Acompanha os documentos fiscais das pessoas da folha de campo. Nada é pago aqui: a baixa e os anexos ficam no lançamento, em Contas a pagar.",
+    },
+    {
+      target: "rpa",
+      title: "Lista de RPA",
+      text: "Quem recebe por RPA e foi paga no mês, com bruto, INSS e líquido. As setas trocam o mês, e Exportar leva a lista para a contabilidade emitir os recibos.",
+    },
+    {
+      target: "nf",
+      title: "NF pendente",
+      text: "Quem recebe por NF e ainda não mandou a nota. É só aviso: o pagamento continua liberado. Quando a nota chegar, Registrar NF pede o número e a data de emissão, e fica no histórico do lançamento quem registrou.",
+    },
+  ],
+  "/relatorios/fluxo-mensal": [
+    {
+      target: "tela",
+      title: "Fluxo mensal",
+      text: "Quanto entrou e saiu em cada mês, pela data do pagamento, por grupo do plano de contas. O DRE olha a competência; aqui vale o dia em que o dinheiro se mexeu.",
+    },
+    {
+      target: "filtros",
+      title: "Os filtros",
+      text: "Escolha o período e, se quiser, a empresa, a unidade, o projeto ou o centro de custo. Com o projeto, a baixa de uma conta dividida entra só com a parte dele. Favoritos guarda os filtros com um nome.",
+    },
+    {
+      target: "quadro",
+      title: "O quadro",
+      text: "Contam as baixas e os recebimentos que valem, nas contas que entram no fluxo de caixa: estornos e o cartão ficam de fora. Exportar Excel leva a tabela para a planilha.",
+    },
+  ],
+  "/relatorios/recebimentos-projetos": [
+    {
+      target: "tela",
+      title: "Recebimentos × ano",
+      text: "O que entrou de cada projeto em cada mês do ano, pela data do recebimento.",
+    },
+    {
+      target: "filtros",
+      title: "Os filtros",
+      text: "Escolha o ano e, se quiser, a empresa. Favoritos guarda a empresa com um nome.",
+    },
+    {
+      target: "quadro",
+      title: "O quadro",
+      text: "Uma linha por projeto e o total de cada mês embaixo. O título sem projeto aparece em Sem projeto, no fim. Exportar Excel leva a tabela, com a linha de total, para a planilha.",
     },
   ],
 };

@@ -86,6 +86,7 @@ import {
   renameDocument,
   replaceProvision,
   reversePayment,
+  reversePayments,
   updatePayable,
 } from "@/lib/api";
 import {
@@ -124,6 +125,7 @@ import {
   type AdjustmentDraft,
 } from "@/lib/adjustments";
 import {
+  checkDocument,
   DEFAULT_DOCUMENT_KIND,
   DOCUMENT_ACCEPT,
   DOCUMENT_HINT,
@@ -485,9 +487,6 @@ export function NewPayableDialog({
                     Transferência entre empresas do Grupo
                   </Label>
                 </div>
-                <Field label="Observações" id="p-obs">
-                  <Textarea id="p-obs" {...input("notes")} />
-                </Field>
               </div>
             </details>
             <FormError message={localError ?? error} />
@@ -670,10 +669,15 @@ export function BatchPaymentDialog({
   reference: Reference;
   today: string;
   onClose: () => void;
-  onDone: (total: string, count: number) => void;
+  /** `notAttached`: as contas baixadas cujo comprovante não subiu (a pessoa anexa pela conta). */
+  onDone: (total: string, count: number, notAttached: string[]) => void;
 }) {
   const { error, submitting, run } = useFormAction();
   const payable = rows.filter((row) => row.canPayDirectly);
+  // O comprovante de cada conta, anexado nela depois da baixa (Bruno, 27/11/2026: na baixa em lote, cada conta com
+  // o seu comprovante).
+  const [receipts, setReceipts] = useState<Record<number, File>>({});
+  const [fileError, setFileError] = useState<string | null>(null);
   const skipped = rows.length - payable.length;
   const total = payable.reduce((sum, row) => sum + Number(row.pending), 0);
   const companyNames = [...new Set(payable.map((row) => row.companyName))];
@@ -692,10 +696,21 @@ export function BatchPaymentDialog({
       : companyNames.length > 1
         ? "A baixa em lote usa uma conta bancária só: selecione contas de uma empresa de cada vez."
         : null;
-  const ready = form.paidOn && form.bankAccountId && form.paymentMethodId && (form.paidOn >= today || form.note.trim());
+  const missing = payable.filter((row) => !receipts[row.id]).length;
+  const ready =
+    form.paidOn && form.bankAccountId && form.paymentMethodId && (form.paidOn >= today || form.note.trim()) && !missing;
+
+  function pick(row: PayableRow, file: File | undefined) {
+    if (!file) return;
+    const problem = checkDocument(file);
+    setFileError(problem);
+    if (problem) return;
+    setReceipts((current) => ({ ...current, [row.id]: file }));
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (missing) return setFileError("Anexe o comprovante de cada conta.");
     await run(async () => {
       const result = await payBatch({
         ids: payable.map((row) => row.id),
@@ -704,13 +719,22 @@ export function BatchPaymentDialog({
         paymentMethodId: Number(form.paymentMethodId),
         note: form.note.trim() || null,
       });
-      onDone(result.total, result.count);
+      // A baixa já valeu: um comprovante que não sobe não desfaz nada, só fica avisado para anexar pela conta.
+      const notAttached: string[] = [];
+      for (const row of payable) {
+        try {
+          await attachDocument(row.id, receipts[row.id], "comprovante");
+        } catch {
+          notAttached.push(row.payee);
+        }
+      }
+      onDone(result.total, result.count, notAttached);
     });
   }
 
   return (
     <Dialog open onOpenChange={(open) => !open && !submitting && onClose()}>
-      <DialogContent className="sm:max-w-[520px]">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-[640px]">
         <form onSubmit={submit} noValidate>
           <DialogHeader>
             <DialogTitle>Baixa em lote</DialogTitle>
@@ -765,9 +789,37 @@ export function BatchPaymentDialog({
                     />
                   </Field>
                 )}
+                <section aria-label="Comprovantes" className="flex flex-col gap-2">
+                  <p className="text-[13px] font-semibold">
+                    Comprovantes *{" "}
+                    <span className="font-normal text-muted-foreground">
+                      um para cada conta, anexado nela como Comprovante · {DOCUMENT_HINT}
+                    </span>
+                  </p>
+                  <ul className="flex flex-col divide-y divide-border rounded-xl border border-border">
+                    {payable.map((row) => (
+                      <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                        <span className="min-w-0 text-[13px]">
+                          <span className="font-medium">{row.payee}</span>
+                          <span className="text-muted-foreground"> · {brl(row.pending)}</span>
+                        </span>
+                        <Label htmlFor={`lb-comp-${row.id}`} className="sr-only">
+                          Comprovante de {row.payee}
+                        </Label>
+                        <FilePicker
+                          id={`lb-comp-${row.id}`}
+                          accept={DOCUMENT_ACCEPT}
+                          disabled={submitting}
+                          status={receipts[row.id]?.name ?? "Falta o comprovante"}
+                          onPick={(files) => pick(row, files[0])}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                </section>
               </>
             )}
-            <FormError message={error} />
+            <FormError message={fileError ?? error} />
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" disabled={submitting} onClick={onClose}>
@@ -779,7 +831,7 @@ export function BatchPaymentDialog({
               className="bg-brand-verde text-[#053d27] hover:bg-[#00b56b]"
             >
               <CheckCheck size={16} />
-              Baixar {plural(payable.length, "conta", "contas")}
+              {submitting ? "Baixando e anexando…" : `Baixar ${plural(payable.length, "conta", "contas")}`}
             </Button>
           </DialogFooter>
         </form>
@@ -1247,12 +1299,15 @@ export function ReplaceProvisionDialog({
 
 export function ColumnsDialog({
   columns,
+  defaults,
   selected,
   density,
   onClose,
   onApply,
 }: {
   columns: { id: string; label: string; fixed?: boolean }[];
+  /** A disposição normal da lista: "Limpar seleção" volta a ela (Bruno, 27/11/2026). */
+  defaults: string[];
   selected: string[];
   density: "comfortable" | "compact";
   onClose: () => void;
@@ -1310,13 +1365,24 @@ export function ColumnsDialog({
             </div>
           </RadioGroup>
         </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
-            Cancelar
+        <DialogFooter className="sm:justify-between">
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setCurrent(new Set(defaults));
+              setChosenDensity("comfortable");
+            }}
+          >
+            Limpar seleção
           </Button>
-          <Button onClick={() => onApply(columns.filter((c) => current.has(c.id)).map((c) => c.id), chosenDensity)}>
-            Aplicar
-          </Button>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row">
+            <Button variant="outline" onClick={onClose}>
+              Cancelar
+            </Button>
+            <Button onClick={() => onApply(columns.filter((c) => current.has(c.id)).map((c) => c.id), chosenDensity)}>
+              Aplicar
+            </Button>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -1400,10 +1466,12 @@ export function DetailDialog({
   // Sobe quando a série muda (valor, cancelamento): recarrega a conta e a lista da aba Repetir.
   const [version, setVersion] = useState(0);
   const [tab, setTab] = useState(initialTab);
+  const [picked, setPicked] = useState<Set<number>>(new Set());
   const [action, setAction] = useState<
     | { kind: "pay" }
     | { kind: "series"; mode: "edit" | "cancel" }
     | { kind: "reverse"; payment: Payment; type: "estorno" | "devolucao" }
+    | { kind: "reverse-many" }
     | { kind: "remove-document"; attachment: Attachment }
     | null
   >(null);
@@ -1426,6 +1494,11 @@ export function DetailDialog({
 
   // Enquanto a outra ocorrência carrega, a anterior não aparece no lugar dela.
   const payable = loaded?.id === currentId ? loaded : null;
+  // As baixas que ainda podem ser estornadas, e as que a pessoa marcou (algumas ou todas, 27/11/2026).
+  const reversible = payable?.payments.filter((p) => p.kind === "pagamento" && !p.reversed) ?? [];
+  const chosen = reversible.filter((p) => picked.has(p.id));
+  const chosenTotal = (chosen.reduce((sum, p) => sum + toCents(p.amount), 0) / 100).toFixed(2);
+  const choosing = reversible.length > 1;
   const failure = loadError?.id === currentId ? loadError.message : null;
   // Editar e cancelar só existem enquanto a conta aceita: cancelada, substituída e do Connect não têm.
   const canEdit =
@@ -1541,6 +1614,12 @@ export function DetailDialog({
                 <DetailFields payable={payable} />
               </TabsContent>
               <TabsContent value="baixas" className="flex flex-col gap-3 pt-3">
+                {payable.paidByReceipts && Number(payable.pending) > 0 && (
+                  <p className="text-xs text-muted-foreground">
+                    Este lançamento de incentivos é baixado pelos comprovantes Pix: na lista, use Baixar pelos
+                    comprovantes. Cada comprovante é casado com a pessoa pela chave e fica anexado nela.
+                  </p>
+                )}
                 {payable.canPayDirectly && (
                   <div className="flex">
                     <Button size="sm" onClick={() => setAction({ kind: "pay" })}>
@@ -1549,15 +1628,55 @@ export function DetailDialog({
                     </Button>
                   </div>
                 )}
+                {choosing && (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 px-3">
+                      <Checkbox
+                        id="baixas-todas"
+                        checked={chosen.length === reversible.length}
+                        onCheckedChange={(checked) =>
+                          setPicked(checked === true ? new Set(reversible.map((p) => p.id)) : new Set())
+                        }
+                      />
+                      <Label htmlFor="baixas-todas" className="text-[13px] font-normal">
+                        Selecionar todas
+                      </Label>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={!chosen.length}
+                      onClick={() => setAction({ kind: "reverse-many" })}
+                    >
+                      <Undo2 size={14} />
+                      Estornar selecionadas ({chosen.length})
+                    </Button>
+                  </div>
+                )}
                 {payable.payments.length ? (
                   <ul className="flex flex-col gap-2">
                     {payable.payments.map((payment) => (
                       <li key={payment.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3 text-[13px]">
-                        <div className={cn(payment.reversed && "text-muted-foreground line-through")}>
+                        {choosing && payment.kind === "pagamento" && !payment.reversed && (
+                          <Checkbox
+                            aria-label={`Selecionar a baixa de ${brl(payment.amount)}${payment.itemName ? ` de ${payment.itemName}` : ""}`}
+                            checked={picked.has(payment.id)}
+                            onCheckedChange={(checked) =>
+                              setPicked((current) => {
+                                const next = new Set(current);
+                                if (checked === true) next.add(payment.id);
+                                else next.delete(payment.id);
+                                return next;
+                              })
+                            }
+                          />
+                        )}
+                        <div className={cn("min-w-0 flex-1", payment.reversed && "text-muted-foreground line-through")}>
                           <strong>
                             {PAYMENT_KINDS[payment.kind]} de {brl(payment.amount)}
                           </strong>{" "}
                           em {formatDate(payment.paidOn)}
+                          {payment.itemName && ` · ${payment.itemName}`}
                           <span className="block text-xs">
                             {payment.bankAccountName} · {payment.paymentMethodName}
                             {Number(payment.surcharge) > 0 && ` · ${brl(payment.surcharge)} de juros/multa`}
@@ -1735,6 +1854,28 @@ export function DetailDialog({
                 }}
               />
             )}
+            {action?.kind === "reverse-many" && chosen.length > 0 && (
+              <ReasonForm
+                title={`Estornar ${plural(chosen.length, "baixa", "baixas")} (${brl(chosenTotal)})`}
+                hint="Todas ou nenhuma. As baixas originais continuam visíveis, e o valor volta a pendente."
+                confirm={`Estornar ${plural(chosen.length, "baixa", "baixas")}`}
+                onClose={() => setAction(null)}
+                submit={(reason) =>
+                  reversePayments(
+                    payable.id,
+                    chosen.map((p) => p.id),
+                    reason
+                  )
+                }
+                onDone={(next) => {
+                  setPicked(new Set());
+                  updated(
+                    next,
+                    `${plural(chosen.length, "baixa estornada", "baixas estornadas")}. Pendente agora: ${brl(next.pending)}.`
+                  );
+                }}
+              />
+            )}
             {action?.kind === "reverse" && (
               <ReasonForm
                 title={
@@ -1862,7 +2003,8 @@ function EditForm({
     <form onSubmit={submit} noValidate className="flex flex-col gap-3 rounded-xl border border-border p-4">
       <strong className="text-[13px]">Editar conta</strong>
       <Field label="Descrição" id="e-desc">
-        <Input id="e-desc" maxLength={255} {...input("description")} />
+        {/* duas linhas: é o que aparece na lista, e a equipe escreve ali o que faltou (reunião de 26/11) */}
+        <Textarea id="e-desc" rows={2} className="min-h-0" maxLength={255} {...input("description")} />
       </Field>
       <div className="grid gap-3 sm:grid-cols-3">
         <Field label="Vencimento" id="e-venc">
@@ -1980,9 +2122,8 @@ function EditForm({
           <DateInput id="e-docrec" {...input("docsReceivedOn")} />
         </Field>
       </div>
-      <Field label="Observações" id="e-obs">
-        <Textarea id="e-obs" maxLength={2000} {...input("notes")} />
-      </Field>
+      {/* Sem Observações: a equipe escreve tudo na descrição, que aparece na lista (Bruno, 27/11/2026). A que já
+          existe continua nos detalhes e é mandada de volta como está. */}
       <ProjectSplit
         rows={split}
         onChange={setSplit}
@@ -2042,6 +2183,8 @@ function ReasonForm({
       <Field label="Motivo" id="r-motivo">
         <Textarea
           id="r-motivo"
+          // o formulário abre embaixo da lista: o cursor no motivo leva a pessoa até ele
+          autoFocus
           placeholder="Fica registrado no histórico"
           value={reason}
           onChange={(event) => setReason(event.target.value)}
