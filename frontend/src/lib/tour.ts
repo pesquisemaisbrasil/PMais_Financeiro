@@ -20,7 +20,7 @@ export const TOUR_STEPS: TourStep[] = [
   {
     target: "menu",
     title: "Menu principal",
-    text: "Todas as telas ficam aqui. O botão no alto do menu recolhe e abre a barra.",
+    text: "Todas as telas ficam aqui. O botão no alto do menu, ou Ctrl+B, recolhe e abre a barra.",
   },
   {
     target: "menu-inicio",
@@ -222,17 +222,17 @@ export const SCREEN_TOURS: Record<string, TourStep[]> = {
     {
       target: "tela",
       title: "DRE",
-      text: "Receita líquida, lucro bruto e resultado de cada mês, pela competência. O plano de contas diz em que linha cada grupo ou conta entra. Provisões e títulos cancelados ficam de fora.",
+      text: "Receita líquida, lucro bruto, lucro operacional e lucro líquido de cada mês, pela competência. O plano de contas diz em que linha cada grupo ou conta entra. Provisões e títulos cancelados ficam de fora.",
     },
     {
       target: "filtros",
       title: "Os filtros",
-      text: "Escolha o período e, se quiser, a empresa, a unidade, o projeto ou o centro de custo. Com o projeto, a conta dividida entre projetos entra só com a parte dele. Mostrar as contas abre as contas de cada grupo.",
+      text: "Escolha o período e, se quiser, a empresa, a unidade, o projeto ou o centro de custo. Com o projeto, a conta dividida entre projetos entra só com a parte dele. Mostrar as contas abre as contas de todos os grupos de uma vez.",
     },
     {
       target: "quadro",
       title: "O DRE",
-      text: "Os subtotais saem das linhas de cima. Ativo, empréstimos e aportes aparecem em Fora do resultado e não somam. A linha de cada grupo ou conta muda em Cadastros, Plano de contas. Exportar Excel leva a tabela para a planilha.",
+      text: "Ao lado de cada valor vem a % dele sobre a receita líquida. Clique numa linha para abrir ou fechar o que está dentro dela: os grupos da linha ou as contas do grupo. Os subtotais saem das linhas de cima. Ativo, empréstimos e aportes aparecem em Fora do resultado e não somam. A linha de cada grupo ou conta muda em Cadastros, Plano de contas. Exportar Excel leva a tabela para a planilha.",
     },
   ],
   "/notas-e-rpa": [
@@ -266,7 +266,7 @@ export const SCREEN_TOURS: Record<string, TourStep[]> = {
     {
       target: "quadro",
       title: "O quadro",
-      text: "Contam as baixas e os recebimentos que valem, nas contas que entram no fluxo de caixa: estornos e o cartão ficam de fora. Exportar Excel leva a tabela para a planilha.",
+      text: "Clique num grupo para abrir ou fechar as contas dele. Contam as baixas e os recebimentos que valem, nas contas que entram no fluxo de caixa: estornos e o cartão ficam de fora. Exportar Excel leva a tabela para a planilha.",
     },
   ],
   "/relatorios/recebimentos-projetos": [

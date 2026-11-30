@@ -121,6 +121,18 @@ export function Sidebar() {
     }
   }
 
+  // Ctrl+B / ⌘B recolhe e abre o menu em qualquer tela, como no VS Code. Com Shift fica o atalho do navegador.
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "b") {
+        event.preventDefault();
+        setCollapsedTo(!collapsed);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
   /** Menu recolhido: clicar num grupo expande o menu já com o grupo aberto. */
   function clickGroup(id: string) {
     if (collapsed) {
@@ -163,12 +175,13 @@ export function Sidebar() {
             Financeiro
           </span>
         </div>
-        <Hint show={collapsed} label={toggleLabel}>
+        <Hint show label={`${toggleLabel} (Ctrl+B)`}>
           <Button
             variant="ghost"
             size="icon-sm"
             aria-label={toggleLabel}
             aria-expanded={!collapsed}
+            aria-keyshortcuts="Control+B Meta+B"
             className={cn("hidden text-brand-cinza-escuro/60 md:inline-flex", !collapsed && "ml-auto")}
             onClick={() => setCollapsedTo(!collapsed)}
           >

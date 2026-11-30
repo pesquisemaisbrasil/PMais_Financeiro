@@ -16,15 +16,23 @@ from openpyxl.utils import get_column_letter
 
 MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 MONEY_FORMAT = "#,##0.00"
+PERCENT_FORMAT = "0.0%"
 DATE_FORMAT = "DD/MM/YYYY"
 _HEADER_FILL = PatternFill("solid", fgColor="E8EDF5")
 _MIN_WIDTH, _MAX_WIDTH = 10, 48
+
+
+class Percent(Decimal):
+    """Uma fração que o Excel mostra em porcentagem (0,125 vira 12,5%)."""
 
 
 def _write(cell: Any, value: Any) -> None:
     if isinstance(value, date):
         cell.value = value
         cell.number_format = DATE_FORMAT
+    elif isinstance(value, Percent):
+        cell.value = value
+        cell.number_format = PERCENT_FORMAT
     elif isinstance(value, Decimal):
         cell.value = value
         cell.number_format = MONEY_FORMAT

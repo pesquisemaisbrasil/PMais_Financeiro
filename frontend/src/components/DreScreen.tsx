@@ -1,8 +1,8 @@
 "use client";
 
-import { CalendarRange, FileSpreadsheet, Scale } from "lucide-react";
+import { CalendarRange, ChevronDown, ChevronRight, FileSpreadsheet, Scale } from "lucide-react";
 import Link from "next/link";
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { DateInput } from "@/components/DateInput";
 import { CARD, ErrorBox, Field, NUM, PageHeader, TD, TH } from "@/components/finance";
@@ -19,6 +19,7 @@ import {
   exportDre,
   getDre,
   isEmpty,
+  percentOf,
   shortMonthYear,
   yearToDate,
   type DreAccount,
@@ -47,7 +48,7 @@ const SCREENS = {
     name: "o DRE",
     file: "dre",
     subtitle:
-      "Receita líquida, lucro bruto e resultado por mês, pela competência. O plano de contas diz em que linha cada grupo ou conta entra. Provisões e títulos cancelados ficam de fora.",
+      "Receita líquida, lucro bruto, lucro operacional e lucro líquido por mês, pela competência, com a % de cada valor sobre a receita líquida. O plano de contas diz em que linha cada grupo ou conta entra. Provisões e títulos cancelados ficam de fora.",
   },
   caixa: {
     title: "Fluxo mensal",
@@ -65,87 +66,206 @@ function withAll(all: string, options: Option[]): Option[] {
   return [{ id: "", label: all }, ...options];
 }
 
-function Values({ row, strong, className }: { row: DreAccount; strong?: boolean; className?: string }) {
+/** Ao lado do valor, separada por " - ", a parte dele na receita líquida (`base`), quando há. */
+function Share({ value, base }: { value: string; base?: string }) {
+  const percent = base === undefined ? null : percentOf(value, base);
+  return percent && <span className="text-xs font-normal opacity-75"> - {percent}</span>;
+}
+
+/** Os valores de uma linha. `base` é a receita líquida: com ela, cada valor mostra também a %. */
+function Values({
+  row,
+  base,
+  strong,
+  className,
+}: {
+  row: DreAccount;
+  base?: DreAccount;
+  strong?: boolean;
+  className?: string;
+}) {
+  const cell = cn(TD, NUM, CELL, "whitespace-nowrap");
   return (
     <>
       {row.values.map((value, index) => (
         <TableCell
           key={index}
-          className={cn(TD, NUM, CELL, strong && "font-semibold", Number(value) < 0 && "text-[#b91c1c]", className)}
+          className={cn(cell, strong && "font-semibold", Number(value) < 0 && "text-[#b91c1c]", className)}
         >
           {Number(value) ? brl(value) : "—"}
+          <Share value={value} base={base?.values[index]} />
         </TableCell>
       ))}
-      <TableCell className={cn(TD, NUM, CELL, "font-semibold", Number(row.total) < 0 && "text-[#b91c1c]", className)}>
+      <TableCell className={cn(cell, "font-semibold", Number(row.total) < 0 && "text-[#b91c1c]", className)}>
         {brl(row.total)}
+        <Share value={row.total} base={base?.total} />
       </TableCell>
     </>
   );
 }
 
-/** Os grupos de uma linha, com as contas quando a pessoa pede. */
-function Groups({ groups, showAccounts, strong }: { groups: DreLine[]; showAccounts: boolean; strong?: boolean }) {
-  return groups.map((group) => (
-    <Fragment key={group.label}>
-      <TableRow>
-        <TableCell className={cn(TD, STICKY, "pl-8 text-brand-cinza-escuro", strong && "font-semibold")}>
-          {group.label}
-        </TableCell>
-        <Values row={group} />
-      </TableRow>
-      {showAccounts &&
-        group.accounts.map((account) => (
-          <TableRow key={account.label}>
-            <TableCell className={cn(TD, STICKY, "pl-14 text-muted-foreground")}>{account.label}</TableCell>
-            <Values row={account} className="text-muted-foreground" />
-          </TableRow>
-        ))}
-    </Fragment>
-  ));
+/**
+ * O que está aberto no quadro. Sem clique, as linhas aparecem abertas e os grupos seguem o botão
+ * das contas; `flipped` guarda as linhas e os grupos que a pessoa abriu ou fechou, um a um.
+ */
+type Tree = { showAccounts: boolean; flipped: ReadonlySet<string>; toggle: (id: string) => void };
+
+/**
+ * Uma linha do quadro que pode ter algo dentro (`open` com valor): o clique em qualquer ponto dela
+ * abre ou fecha, e o botão no nome faz o mesmo pelo teclado.
+ */
+function OpenRow({
+  open,
+  onToggle,
+  indent,
+  strong,
+  note,
+  values,
+  children,
+}: {
+  open?: boolean;
+  onToggle: () => void;
+  indent?: string;
+  strong?: boolean;
+  note?: string;
+  values: ReactNode;
+  children: ReactNode;
+}) {
+  const closable = open !== undefined;
+  const Icon = open ? ChevronDown : ChevronRight;
+  return (
+    <TableRow
+      className={cn(closable && "cursor-pointer has-aria-expanded:bg-transparent hover:has-aria-expanded:bg-accent/70")}
+      onClick={closable ? onToggle : undefined}
+    >
+      <TableCell className={cn(TD, STICKY, "text-brand-cinza-escuro", strong && "font-semibold", indent)}>
+        {closable ? (
+          // o clique no botão chega à linha, que abre ou fecha
+          <Button
+            variant="ghost"
+            aria-expanded={open}
+            className={cn(
+              // flex (e não inline-flex): a linha fica da mesma altura das outras
+              "flex h-auto w-fit justify-start gap-1 p-0 text-[length:inherit] hover:bg-transparent hover:text-inherit has-[>svg]:px-0",
+              strong ? "font-semibold" : "font-normal"
+            )}
+          >
+            <Icon aria-hidden="true" className="text-muted-foreground" />
+            <span>{children}</span>
+          </Button>
+        ) : (
+          <span className="pl-5">{children}</span>
+        )}
+        {note && <span className="block pl-5 text-xs font-normal text-muted-foreground">{note}</span>}
+      </TableCell>
+      {values}
+    </TableRow>
+  );
 }
 
-/** A faixa de um bloco ou de um subtotal. */
-function Band({ label, row }: { label: string; row: DreAccount }) {
+/** Os grupos de uma linha; cada um abre as contas dele. */
+function Groups({
+  scope,
+  groups,
+  tree,
+  base,
+  strong,
+}: {
+  scope: string;
+  groups: DreLine[];
+  tree: Tree;
+  base?: DreAccount;
+  strong?: boolean;
+}) {
+  return groups.map((group) => {
+    const id = `${scope}/${group.label}`;
+    const open = tree.showAccounts !== tree.flipped.has(id);
+    return (
+      <Fragment key={group.label}>
+        <OpenRow
+          open={open}
+          onToggle={() => tree.toggle(id)}
+          indent="pl-9"
+          strong={strong}
+          values={<Values row={group} base={base} />}
+        >
+          {group.label}
+        </OpenRow>
+        {open &&
+          group.accounts.map((account) => (
+            <TableRow key={account.label}>
+              <TableCell className={cn(TD, STICKY, "pl-[4.75rem] text-muted-foreground")}>{account.label}</TableCell>
+              <Values row={account} base={base} className="text-muted-foreground" />
+            </TableRow>
+          ))}
+      </Fragment>
+    );
+  });
+}
+
+/** A faixa de um bloco ou de um subtotal. `aligned` alinha o nome com o das linhas que abrem. */
+function Band({
+  label,
+  row,
+  base,
+  aligned,
+}: {
+  label: string;
+  row: DreAccount;
+  base?: DreAccount;
+  aligned?: boolean;
+}) {
   return (
     <TableRow className="bg-muted hover:bg-muted">
       <TableCell className={cn(TD, STICKY, "bg-muted font-semibold uppercase text-brand-cinza-escuro")}>
-        {label}
+        <span className={cn(aligned && "pl-5")}>{label}</span>
       </TableCell>
-      <Values row={row} strong />
+      <Values row={row} base={base} strong />
     </TableRow>
   );
 }
 
 /** O DRE: as linhas com o sinal, os subtotais e, à parte, o que fica fora do resultado. */
-function Statement({ data, showAccounts }: { data: DreStatement; showAccounts: boolean }) {
+function Statement({ data, tree }: { data: DreStatement; tree: Tree }) {
+  const outsideOpen = !tree.flipped.has("fora");
+  // a base da %: o que está fora do resultado não tem
+  const net = data.rows.find((row) => row.key === "receita_liquida");
   return (
     <>
-      {data.rows.map((row) =>
-        row.kind === "linha" ? (
+      {data.rows.map((row) => {
+        if (row.kind !== "linha") {
+          return <Band key={row.key} label={`${SIGNS[row.sign]} ${row.label}`} row={row} base={net} aligned />;
+        }
+        // linha sem nada no período não abre
+        const open = row.groups.length ? !tree.flipped.has(row.key) : undefined;
+        return (
           <Fragment key={row.key}>
-            <TableRow>
-              <TableCell className={cn(TD, STICKY, "font-semibold text-brand-cinza-escuro")}>
-                <span className="text-muted-foreground">{SIGNS[row.sign]} </span>
-                {row.label}
-              </TableCell>
-              <Values row={row} strong />
-            </TableRow>
-            <Groups groups={row.groups} showAccounts={showAccounts} />
+            <OpenRow
+              open={open}
+              onToggle={() => tree.toggle(row.key)}
+              strong
+              values={<Values row={row} base={net} strong />}
+            >
+              <span className="text-muted-foreground">{SIGNS[row.sign]} </span>
+              {row.label}
+            </OpenRow>
+            {open && <Groups scope={row.key} groups={row.groups} tree={tree} base={net} />}
           </Fragment>
-        ) : (
-          <Band key={row.key} label={`${SIGNS[row.sign]} ${row.label}`} row={row} />
-        )
-      )}
+        );
+      })}
       {data.outside && (
         <>
-          <TableRow>
-            <TableCell className={cn(TD, STICKY, "pt-8 font-semibold text-brand-cinza-escuro")}>
-              {data.outside.label}
-              <span className="block text-xs font-normal text-muted-foreground">Não soma no resultado</span>
-            </TableCell>
-            <Values row={data.outside} className="pt-8" />
-          </TableRow>
-          <Groups groups={data.outside.groups} showAccounts={showAccounts} />
+          <OpenRow
+            open={outsideOpen}
+            onToggle={() => tree.toggle("fora")}
+            indent="pt-8"
+            strong
+            note="Não soma no resultado"
+            values={<Values row={data.outside} className="pt-8" />}
+          >
+            {data.outside.label}
+          </OpenRow>
+          {outsideOpen && <Groups scope="fora" groups={data.outside.groups} tree={tree} />}
         </>
       )}
     </>
@@ -153,13 +273,13 @@ function Statement({ data, showAccounts }: { data: DreStatement; showAccounts: b
 }
 
 /** O fluxo mensal: receitas, despesas e o resultado. */
-function Blocks({ data, showAccounts }: { data: DreReport; showAccounts: boolean }) {
+function Blocks({ data, tree }: { data: DreReport; tree: Tree }) {
   return (
     <>
       {data.blocks.map((block) => (
         <Fragment key={block.kind}>
           <Band label={block.label} row={block} />
-          <Groups groups={block.lines} showAccounts={showAccounts} strong />
+          <Groups scope={block.kind} groups={block.lines} tree={tree} strong />
         </Fragment>
       ))}
       <Band label="Resultado" row={data.result} />
@@ -180,6 +300,7 @@ export function DreScreen({ basis }: { basis: DreBasis }) {
   const [data, setData] = useState<DreStatement | DreReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showAccounts, setShowAccounts] = useState(false);
+  const [flipped, setFlipped] = useState<ReadonlySet<string>>(() => new Set());
   const [exporting, setExporting] = useState(false);
   // a busca mais recente: a resposta de um filtro que já mudou é descartada
   const latest = useRef(0);
@@ -216,6 +337,20 @@ export function DreScreen({ basis }: { basis: DreBasis }) {
     }));
   }
 
+  function toggle(id: string) {
+    setFlipped((current) => {
+      const next = new Set(current);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }
+
+  /** Vale para o quadro todo e desfaz o que foi aberto ou fechado uma linha por vez. */
+  function showAll(shown: boolean) {
+    setShowAccounts(shown);
+    setFlipped(new Set());
+  }
+
   async function handleExport() {
     setExporting(true);
     try {
@@ -231,6 +366,7 @@ export function DreScreen({ basis }: { basis: DreBasis }) {
   const empty = data && isEmpty(data);
   const unmapped = data && "rows" in data ? data.unmapped : 0;
   const { company, unit, project, costCenter } = query;
+  const tree: Tree = { showAccounts, flipped, toggle };
 
   return (
     <main className="mx-auto w-full max-w-[1920px] px-6 pb-16 pt-8 lg:px-8">
@@ -246,7 +382,7 @@ export function DreScreen({ basis }: { basis: DreBasis }) {
               value={{ company, unit, project, costCenter, showAccounts }}
               onApply={({ showAccounts: shown, ...filters }) => {
                 setQuery((current) => ({ ...current, ...filters }));
-                setShowAccounts(shown);
+                showAll(shown);
               }}
             />
             <Button variant="outline" onClick={handleExport} disabled={exporting || !data}>
@@ -311,7 +447,7 @@ export function DreScreen({ basis }: { basis: DreBasis }) {
           variant="outline"
           size="sm"
           aria-pressed={showAccounts}
-          onClick={() => setShowAccounts((shown) => !shown)}
+          onClick={() => showAll(!showAccounts)}
         >
           {showAccounts ? "Esconder as contas" : "Mostrar as contas"}
         </Button>
@@ -356,11 +492,7 @@ export function DreScreen({ basis }: { basis: DreBasis }) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {"rows" in data ? (
-                <Statement data={data} showAccounts={showAccounts} />
-              ) : (
-                <Blocks data={data} showAccounts={showAccounts} />
-              )}
+              {"rows" in data ? <Statement data={data} tree={tree} /> : <Blocks data={data} tree={tree} />}
             </TableBody>
           </Table>
         </div>

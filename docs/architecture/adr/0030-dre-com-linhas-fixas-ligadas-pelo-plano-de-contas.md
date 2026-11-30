@@ -23,3 +23,7 @@ Desde 25/11, cada grupo do plano de contas era uma linha do DRE, somada como rec
 - Linha nova ou outra ordem pede mudança no código. É o que se espera de uma estrutura contábil definida pela empresa.
 - O DRE usa o valor principal dos títulos: juros, descontos e impostos retidos continuam fora (F3).
 - Alternativa descartada: linhas cadastráveis pela tela. Ninguém pediu, e os subtotais teriam que ser montados por regra.
+
+## Atualização de 30/11/2026
+
+A pedido do Bruno ([registro](../../transcricoes/2026-11-30-dre-lucro-liquido.md)), o quadro vai até o lucro líquido, com estes nomes: receita **bruta** (+), impostos **sobre vendas** (−), **receita líquida**, custos dos serviços (−), **lucro bruto**, despesas com pessoal e administrativas (−), **lucro operacional**, despesas **financeiras** (−), outras receitas (+), **imposto de renda e CSLL** (−, linha nova, `imposto_renda`) e **lucro líquido**. As chaves que já existiam não mudaram, e não há migration. Nenhuma conta nasce ligada à linha nova: o plano de contas veio sem conta de IRPJ ou CSLL, e o DARF segue em impostos sobre vendas até alguém separar (F3).

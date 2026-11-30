@@ -12,6 +12,7 @@ DreLineKey = Literal[
     "administrativas",
     "bancarias",
     "outras_receitas",
+    "imposto_renda",
     "fora",
 ]
 
