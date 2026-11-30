@@ -20,7 +20,7 @@ export const TOUR_STEPS: TourStep[] = [
   {
     target: "menu",
     title: "Menu principal",
-    text: "Todas as telas ficam aqui. O botão no alto do menu recolhe e abre a barra.",
+    text: "Todas as telas ficam aqui. O botão no alto do menu, ou Ctrl+B, recolhe e abre a barra.",
   },
   {
     target: "menu-inicio",
