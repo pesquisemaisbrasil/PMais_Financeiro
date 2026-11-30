@@ -533,6 +533,13 @@ test("Importar planilha, colunas, cadastros, projetos e menu lateral", async ({ 
   await page.getByRole("button", { name: "Expandir menu" }).click();
   await expect(page.getByRole("link", { name: "Fornecedores" })).toBeVisible();
 
+  // Ctrl+B recolhe e abre; com Shift o atalho é do navegador e o menu não muda
+  await page.keyboard.press("Control+Shift+B");
+  await page.keyboard.press("Control+b");
+  await expect(page.getByRole("link", { name: "Fornecedores" })).toBeHidden();
+  await page.keyboard.press("Control+b");
+  await expect(page.getByRole("link", { name: "Fornecedores" })).toBeVisible();
+
   expect(blocked).toEqual([]);
 });
 
