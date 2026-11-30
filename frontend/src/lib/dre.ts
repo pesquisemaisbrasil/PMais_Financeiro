@@ -8,13 +8,14 @@ import { fetchBlob, request } from "./api";
 
 /** As linhas a que o plano de contas se liga (schemas/dre.DreLineKey), na ordem do quadro. */
 export const DRE_LINES = [
-  { id: "receita", label: "Receita operacional" },
-  { id: "impostos", label: "Impostos" },
+  { id: "receita", label: "Receita bruta" },
+  { id: "impostos", label: "Impostos sobre vendas" },
   { id: "custos", label: "Custos dos serviços" },
   { id: "pessoal", label: "Despesas com pessoal" },
   { id: "administrativas", label: "Despesas administrativas" },
-  { id: "bancarias", label: "Despesas bancárias" },
+  { id: "bancarias", label: "Despesas financeiras" },
   { id: "outras_receitas", label: "Outras receitas" },
+  { id: "imposto_renda", label: "Imposto de renda e CSLL" },
   { id: "fora", label: "Fora do resultado" },
 ] as const;
 
@@ -93,6 +94,18 @@ export function isEmpty(data: DreStatement | DreReport): boolean {
 
 export function exportDre(query: DreQuery, basis: DreBasis = "competencia"): Promise<Blob> {
   return fetchBlob(`${PATHS[basis]}/export?${params(query)}`);
+}
+
+const PERCENT = new Intl.NumberFormat("pt-BR", {
+  style: "percent",
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+
+/** A parte do valor na receita líquida, em %. Sem receita líquida positiva, ou sem valor, não há %. */
+export function percentOf(value: string, netRevenue: string): string | null {
+  const base = Number(netRevenue);
+  return base > 0 && Number(value) ? PERCENT.format(Number(value) / base) : null;
 }
 
 /** "janeiro/2026" → "jan/26": cabem mais meses na largura da tela. */
