@@ -1,0 +1,29 @@
+{
+  "projectId": 12,
+  "items": [
+    {
+      "interviewerId": 87,
+      "earned": "1000.00",
+      "paid": "0.00",
+      "advancedValue": "300.00",
+      "netPayable": "700.00",
+      "negativeBalance": false,
+      "negativeValue": "0.00",
+      "advancePaid": "0.00",
+      "advanceToPay": "300.00",
+      "totalToPay": "1000.00"
+    },
+    {
+      "interviewerId": 91,
+      "earned": "200.00",
+      "paid": "0.00",
+      "advancedValue": "300.00",
+      "netPayable": "0.00",
+      "negativeBalance": true,
+      "negativeValue": "100.00",
+      "advancePaid": "0.00",
+      "advanceToPay": "300.00",
+      "totalToPay": "300.00"
+    }
+  ]
+}

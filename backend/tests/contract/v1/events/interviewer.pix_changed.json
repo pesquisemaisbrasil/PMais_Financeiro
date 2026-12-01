@@ -1,0 +1,11 @@
+{
+  "eventId": "7b5d4f0e-1a6c-4d9e-9f2a-5b6c7d8e9f0a",
+  "seq": 10457,
+  "type": "interviewer.pix_changed",
+  "version": 1,
+  "occurredAt": "2026-10-16T15:30:00Z",
+  "data": {
+    "interviewerId": 87,
+    "changedAt": "2026-10-16T15:30:00Z"
+  }
+}

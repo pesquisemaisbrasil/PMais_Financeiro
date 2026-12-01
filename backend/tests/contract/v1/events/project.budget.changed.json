@@ -1,0 +1,12 @@
+{
+  "eventId": "5f3b2d8c-9e4a-4b7c-9d0e-3f4a5b6c7d8e",
+  "seq": 10455,
+  "type": "project.budget.changed",
+  "version": 1,
+  "occurredAt": "2026-10-16T14:10:00Z",
+  "data": {
+    "projectId": 12,
+    "oldBudget": "10000.00",
+    "newBudget": "12000.00"
+  }
+}

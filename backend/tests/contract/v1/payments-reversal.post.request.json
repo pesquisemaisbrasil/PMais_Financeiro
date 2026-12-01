@@ -1,0 +1,9 @@
+{
+  "reason": "bank_reversal",
+  "reversedOn": "2026-10-18",
+  "note": "Pix devolvido pelo banco (exemplo)",
+  "confirmedBy": {
+    "financeUserId": 7,
+    "approvedByFinanceUserId": 2
+  }
+}

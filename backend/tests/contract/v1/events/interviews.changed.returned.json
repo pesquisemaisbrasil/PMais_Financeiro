@@ -1,0 +1,15 @@
+{
+  "eventId": "5f3b2d8c-9e4a-4b7c-9d0e-3f4a5b6c7d8e",
+  "seq": 10460,
+  "type": "interviews.changed",
+  "version": 1,
+  "occurredAt": "2026-12-02T14:00:00Z",
+  "data": {
+    "projectId": 12,
+    "interviewIds": [
+      5540,
+      5541
+    ],
+    "change": "returned"
+  }
+}

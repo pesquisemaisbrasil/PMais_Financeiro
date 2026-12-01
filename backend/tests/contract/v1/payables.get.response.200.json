@@ -1,0 +1,69 @@
+{
+  "items": [
+    {
+      "interviewId": 5529,
+      "interviewerId": 87,
+      "projectId": 12,
+      "amount": "40.00",
+      "launchedOn": "2026-10-08",
+      "dueOn": "2026-11-07",
+      "status": "covered",
+      "paidOn": null,
+      "paymentRef": null,
+      "updatedAt": "2026-10-09T12:00:00Z",
+      "kind": "interview",
+      "interviewsDone": null,
+      "advanceCovered": "40.00",
+      "payableAmount": "0.00"
+    },
+    {
+      "interviewId": 5531,
+      "interviewerId": 87,
+      "projectId": 12,
+      "amount": "40.00",
+      "launchedOn": "2026-10-10",
+      "dueOn": "2026-11-09",
+      "status": "to_pay",
+      "paidOn": null,
+      "paymentRef": null,
+      "updatedAt": "2026-10-10T15:30:00Z",
+      "kind": "interview",
+      "interviewsDone": null,
+      "advanceCovered": "20.00",
+      "payableAmount": "20.00"
+    },
+    {
+      "interviewId": 5600,
+      "interviewerId": 91,
+      "projectId": 12,
+      "amount": "150.00",
+      "launchedOn": "2026-10-11",
+      "dueOn": "2026-11-10",
+      "status": "to_pay",
+      "paidOn": null,
+      "paymentRef": null,
+      "updatedAt": "2026-10-11T18:00:00Z",
+      "kind": "daily",
+      "interviewsDone": 8,
+      "advanceCovered": "0.00",
+      "payableAmount": "150.00"
+    },
+    {
+      "interviewId": 5540,
+      "interviewerId": 87,
+      "projectId": 12,
+      "amount": "40.00",
+      "launchedOn": "2026-10-16",
+      "dueOn": "2026-11-15",
+      "status": "returned",
+      "paidOn": null,
+      "paymentRef": null,
+      "updatedAt": "2026-10-17T14:00:00Z",
+      "kind": "interview",
+      "interviewsDone": null,
+      "advanceCovered": "0.00",
+      "payableAmount": "0.00"
+    }
+  ],
+  "nextCursor": null
+}

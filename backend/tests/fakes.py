@@ -8,6 +8,7 @@ from services.connect_gateway import (
     ConnectRefused,
     ConnectTimeout,
     ConnectUnavailable,
+    ConnectWritesOff,
     KeyMatch,
     PaymentApplied,
     PaymentOrder,
@@ -22,7 +23,10 @@ class FakeConnect:
     - `payment_down`: só `create_payment` e `get_payment` ficam fora do ar.
     - `lose_response`: o próximo `create_payment` aplica mas a resposta não volta (timeout).
     - `lose_request`: o próximo `create_payment` nem chega ao Connect (timeout).
+    - `writes_enabled`: False simula a escrita travada antes da virada.
     """
+
+    writes_enabled = True
 
     def __init__(
         self,
@@ -77,6 +81,8 @@ class FakeConnect:
 
     def create_payment(self, order: PaymentOrder) -> PaymentApplied:
         self._check()
+        if not self.writes_enabled:
+            raise ConnectWritesOff
         if self.payment_down:
             raise ConnectUnavailable
         self.orders.append(order)
@@ -88,7 +94,9 @@ class FakeConnect:
         # o mesmo Idempotency-Key devolve o que já foi aplicado, sem aplicar de novo
         done = self.applied.setdefault(
             order.payment_ref,
-            PaymentApplied(order.payment_ref, order.interview_ids, datetime.now(UTC)),
+            PaymentApplied(
+                order.payment_ref, order.interview_ids, datetime.now(UTC), order.advance_ids
+            ),
         )
         if self.lose_response:
             self.lose_response = False

@@ -1,0 +1,11 @@
+{
+  "eventId": "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+  "seq": 10471,
+  "type": "payment.reversed",
+  "version": 1,
+  "occurredAt": "2026-10-18T10:00:00Z",
+  "data": {
+    "paymentRef": "fin-pay-000231",
+    "interviewIds": [5531, 5533]
+  }
+}

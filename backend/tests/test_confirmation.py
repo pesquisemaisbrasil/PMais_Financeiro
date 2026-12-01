@@ -871,31 +871,48 @@ def test_projects_come_from_the_connect_and_are_listed_to_pick_one(
     assert client.post("/finance/connect/sync", headers=auth).status_code == 503
 
 
-def test_syncing_projects_also_creates_the_financial_project_and_keeps_what_was_marked(
+def test_syncing_projects_fills_only_the_mirror_and_never_touches_the_financial_projects(
     client: TestClient, db_session: Session, auth: dict[str, str], connect: FakeConnect
 ) -> None:
-    connect.projects = [ConnectProject(1820, "Teste de embalagem", 30)]
-    assert client.post("/finance/connect/sync", headers=auth).status_code == 200
-    project = db_session.query(Project).one()
-    # o código é o ID do Connect (PRJ-1820), e o projeto nasce em andamento
-    assert (project.code, project.title, project.status) == (
-        "1820",
-        "Teste de embalagem",
-        "em_andamento",
-    )
-    # o que o financeiro marcou e a situação não mudam; só o título acompanha o Connect
-    project.projectType = "Consumo"
-    project.status = "encerrado"
+    """ADR 0031, revisão de 01/12: o número do Connect pode coincidir com o código de um projeto
+    importado do sistema antigo, até de outra empresa. Até a fase 6 trazer a empresa, nada é
+    ligado."""
+    connect.projects = [
+        ConnectProject(1820, "Teste de embalagem", 30),
+        ConnectProject(1821, "Novo no Connect", 30),
+    ]
+    db_session.add(Project(code="1820", title="Embalagem (sistema antigo)"))
     db_session.commit()
-    connect.projects = [ConnectProject(1820, "Teste de embalagem · Serra Alta", 30)]
     assert client.post("/finance/connect/sync", headers=auth).status_code == 200
     db_session.expire_all()
-    again = db_session.query(Project).one()
-    assert (again.title, again.projectType, again.status) == (
-        "Teste de embalagem · Serra Alta",
-        "Consumo",
-        "encerrado",
+    assert db_session.query(ProjectRef).count() == 2
+    project = db_session.query(Project).one()
+    assert (project.code, project.title) == ("1820", "Embalagem (sistema antigo)")
+
+
+def test_with_the_writes_off_the_confirmation_is_refused_before_anything_is_saved(
+    client: TestClient,
+    db_session: Session,
+    project: ProjectRef,
+    auth: dict[str, str],
+    connect: FakeConnect,
+) -> None:
+    """Antes da virada (ADR 0031): nada fica pago só do lado do Financeiro."""
+    add_items(db_session, project, "20.00")
+    batch = open_batch(client, project, auth)
+    send(client, project, auth, batch, pdf(text(IN_PROJECT, "20,00", "E1")))
+    connect.writes_enabled = False
+    refused = confirm(client, project, auth, batch)
+    assert (refused.status_code, refused.json()["detail"]) == (
+        409,
+        "A baixa pelo P+ Connect ainda não está ligada: ela liga no dia da virada. "
+        "Nenhum Pix foi baixado.",
     )
+    db_session.expire_all()
+    assert db_session.query(PaymentRequest).count() == 0
+    assert db_session.query(ReceiptAllocation).count() == 0
+    assert db_session.get(ReceiptBatch, batch).status != "confirmado"  # type: ignore[union-attr]
+    assert connect.orders == []
 
 
 def test_a_failure_while_warning_never_loses_the_receipts_already_read(
@@ -1098,3 +1115,47 @@ def test_a_refusal_warns_the_team_and_shows_in_the_list_of_all_projects(
     assert (
         client.get("/finance/divergences", headers={"Authorization": "Bearer x"}).status_code == 401
     )
+
+
+def test_with_the_writes_off_the_refusal_comes_before_the_authenticator_code(
+    client: TestClient,
+    db_session: Session,
+    project: ProjectRef,
+    make_user: Callable[..., User],
+    connect: FakeConnect,
+) -> None:
+    """Revisão de 01/12: o código do autenticador não é gasto numa confirmação que vai ser
+    recusada."""
+    user = make_user()  # com MFA
+    headers = {"Authorization": f"Bearer {create_access_token(user.id)}"}
+    add_items(db_session, project, "20.00")
+    batch = open_batch(client, project, headers)
+    send(client, project, headers, batch, pdf(text(IN_PROJECT, "20,00", "E1")))
+    connect.writes_enabled = False
+    refused = confirm(client, project, headers, batch, code="000000")
+    assert refused.status_code == 409
+    assert refused.json()["detail"].startswith("A baixa pelo P+ Connect ainda não está ligada")
+
+
+def test_with_the_writes_off_the_dispatch_leaves_the_waiting_payments_alone(
+    client: TestClient,
+    db_session: Session,
+    project: ProjectRef,
+    auth: dict[str, str],
+    connect: FakeConnect,
+) -> None:
+    """Revisão de 01/12: o laço de envio não conta tentativa nem muda o pedido antes da virada."""
+    add_items(db_session, project, "20.00")
+    batch = open_batch(client, project, auth)
+    send(client, project, auth, batch, pdf(text(IN_PROJECT, "20,00", "E1")))
+    connect.payment_down = True
+    confirm(client, project, auth, batch)
+    request = db_session.query(PaymentRequest).one()
+    before = (request.status, request.attempts, request.sentAt, request.lastError)
+
+    connect.payment_down = False
+    connect.writes_enabled = False
+    assert payments.dispatch(db_session, connect) == 0
+    db_session.refresh(request)
+    assert (request.status, request.attempts, request.sentAt, request.lastError) == before
+    assert len(connect.orders) == 0

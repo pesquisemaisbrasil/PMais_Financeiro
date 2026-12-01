@@ -1,0 +1,13 @@
+{
+  "eventId": "7c1d9e3a-5b2f-4e8a-9d4c-6a7b8c9d0e1f",
+  "seq": 10460,
+  "type": "advances.changed",
+  "version": 1,
+  "occurredAt": "2026-11-25T14:05:00Z",
+  "data": {
+    "projectId": 12,
+    "interviewerId": 87,
+    "advanceIds": [31],
+    "change": "launched"
+  }
+}

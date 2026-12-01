@@ -1,0 +1,35 @@
+{
+  "items": [
+    {
+      "projectId": 12,
+      "code": "PRJ-12",
+      "roc": "1234",
+      "title": "Projeto Exemplo",
+      "status": "active",
+      "valuePerInterview": "40.00",
+      "paymentTermDays": 30,
+      "budget": "12000.00",
+      "updatedAt": "2026-10-15T13:02:11Z",
+      "client": { "code": "CLX", "name": "Cliente Exemplo" },
+      "startDate": "2026-11-03",
+      "finishDate": "2026-12-15",
+      "company": "pesquisemais"
+    },
+    {
+      "projectId": 7,
+      "code": "PRJ-7",
+      "roc": null,
+      "title": "Projeto Exemplo Antigo",
+      "status": "finished",
+      "valuePerInterview": "35.00",
+      "paymentTermDays": 30,
+      "budget": null,
+      "updatedAt": "2026-10-16T09:40:00Z",
+      "client": null,
+      "startDate": null,
+      "finishDate": null,
+      "company": null
+    }
+  ],
+  "nextCursor": null
+}

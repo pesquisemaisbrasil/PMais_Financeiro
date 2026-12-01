@@ -11,6 +11,7 @@ from services.connect_gateway import (
     ConnectRefused,
     ConnectTimeout,
     ConnectUnavailable,
+    ConnectWritesOff,
     KeyMatch,
     PaymentApplied,
     PaymentOrder,
@@ -73,7 +74,7 @@ def session() -> FakeSession:
 
 @pytest.fixture
 def connect(session: FakeSession) -> HttpConnect:
-    return HttpConnect(BASE, "financeiro-teste", SECRET, session=session)
+    return HttpConnect(BASE, "financeiro-teste", SECRET, session=session, writes_enabled=True)
 
 
 def project(project_id: int, title: str = "Pesquisa") -> dict[str, Any]:
@@ -563,6 +564,7 @@ def test_paying_sends_the_order_with_the_idempotency_key_and_maps_the_answer(
         "amount": "80.00",  # dinheiro é texto com duas casas, nunca número
         "paidOn": "2026-10-15",
         "interviewIds": [5531, 5533],
+        "advanceIds": [],  # adiantamento entra na fase 1; o contrato já aceita
         "confirmedBy": {"financeUserId": 7},
     }
     assert call["timeout"]
@@ -758,7 +760,17 @@ def test_the_event_feed_returns_the_items_and_the_next_cursor(
         FakeResponse(
             200,
             {
-                "items": [{"seq": 10453, "type": "payment.applied", "data": {"projectId": 12}}],
+                # o envelope do contrato (contract/v1/events.get.response.200.json)
+                "items": [
+                    {
+                        "seq": 10453,
+                        "eventId": "3d1f0b6a-7c2e-4f5a-9b8c-1d2e3f4a5b6c",
+                        "type": "payment.applied",
+                        "version": 1,
+                        "occurredAt": "2026-10-16T14:00:00Z",
+                        "data": {"paymentRef": "fin-pay-1", "interviewIds": [5531]},
+                    }
+                ],
                 "nextCursor": "10453",
             },
         ),
@@ -785,10 +797,16 @@ def test_the_payables_of_a_whole_project_are_read_by_status_without_an_interview
 # ---- Montagem ----
 
 
-def test_production_only_accepts_https() -> None:
-    with pytest.raises(ValueError, match="HTTPS"):
-        HttpConnect("http://connect.test", "id", SECRET, production=True)
+def test_production_accepts_https_or_http_only_inside_the_internal_network() -> None:
+    for url in ("http://connect.test", "http://connect-prod-api.outro.test:8000", "ftp://x"):
+        with pytest.raises(ValueError, match="HTTPS"):
+            HttpConnect(url, "id", SECRET, production=True)
     HttpConnect("https://connect.test/", "id", SECRET, production=True)
+    # a rede Docker interna do Connect (ADR 0031): o tráfego não sai da máquina
+    HttpConnect("http://connect-prod-api:8000", "id", SECRET, production=True)
+    HttpConnect("http://connect-dev-api:8000", "id", SECRET, production=True)
+    # fora de produção, o compose local usa http
+    HttpConnect("http://connect-api-1:8000", "id", SECRET)
 
 
 def test_the_gateway_is_the_http_client_only_when_configured(
@@ -901,3 +919,201 @@ def test_payment_data_never_repeats_on_its_own_because_every_access_is_audited(
 
     assert sleeps == []
     assert len([c for c in session.calls if c["path"].endswith("payment-data")]) == 1
+
+
+# ---- Contrato copiado, rede interna e escrita travada (ADR 0031) ----
+
+
+def test_every_api_call_carries_a_request_id_but_the_token_call_does_not(
+    connect: HttpConnect, session: FakeSession
+) -> None:
+    session.add(
+        "GET /integrations/v1/projects", FakeResponse(200, {"items": [], "nextCursor": None})
+    )
+    connect.list_projects()
+    connect.list_projects()
+    ids = [c["headers"]["X-Request-Id"] for c in session.calls if c["path"] != "/oauth/token"]
+    assert len(ids) == 2 and len(set(ids)) == 2 and all(len(i) == 36 for i in ids)
+    token_call = next(c for c in session.calls if c["path"] == "/oauth/token")
+    assert "headers" not in token_call
+
+
+def test_the_token_is_renewed_60_seconds_before_it_expires(
+    connect: HttpConnect, session: FakeSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = [1000.0]
+    monkeypatch.setattr("services.connect_http.time.monotonic", lambda: clock[0])
+    session.routes["POST /oauth/token"] = [token(900, "um"), token(900, "dois")]
+    session.add(
+        "GET /integrations/v1/projects", FakeResponse(200, {"items": [], "nextCursor": None})
+    )
+    connect.list_projects()
+    clock[0] += 900 - 61
+    connect.list_projects()
+    clock[0] += 1
+    connect.list_projects()
+    used = [c["headers"]["Authorization"] for c in session.calls if "headers" in c]
+    assert used == ["Bearer um", "Bearer um", "Bearer dois"]
+
+
+def test_with_the_writes_off_nothing_leaves_the_financeiro(session: FakeSession) -> None:
+    connect = HttpConnect(BASE, "financeiro-teste", SECRET, session=session, writes_enabled=False)
+    actions = (
+        lambda: connect.create_payment(order()),
+        lambda: connect.reverse_payment(
+            "fin-pay-1",
+            idempotency_key="fin-rev-1",
+            reason="bank_reversal",
+            reversed_on=date(2026, 10, 18),
+            note="",
+            confirmed_by_user_id=7,
+        ),
+        lambda: connect.payment_data([87], 12, "payment_sheet", 7, "Equipe"),
+    )
+    for action in actions:
+        with pytest.raises(ConnectWritesOff):
+            action()
+    assert session.calls == []
+
+
+def test_a_refusal_keeps_the_code_and_the_request_id_of_the_connect(
+    connect: HttpConnect, session: FakeSession
+) -> None:
+    session.add(
+        "POST /integrations/v1/payments",
+        FakeResponse(
+            409, {"detail": "x", "code": "returned", "requestId": "abc", "interviewIds": [5540]}
+        ),
+    )
+    with pytest.raises(ConnectRefused) as refused:
+        connect.create_payment(order())
+    assert (refused.value.code, refused.value.request_id) == ("returned", "abc")
+
+
+def test_an_answer_out_of_the_contract_never_logs_what_came(
+    connect: HttpConnect, session: FakeSession, caplog: pytest.LogCaptureFixture
+) -> None:
+    session.add(
+        "GET /integrations/v1/interviewers",
+        FakeResponse(
+            200,
+            {"items": [{"interviewerId": "Maria Exemplo", "displayName": "x"}], "nextCursor": None},
+        ),
+    )
+    caplog.set_level(logging.DEBUG)
+    with pytest.raises(ConnectUnavailable) as unavailable:
+        connect.interviewer_names([87])
+    assert "Maria" not in caplog.text and "Maria" not in str(unavailable.value)
+    assert unavailable.value.__cause__ is None and unavailable.value.__suppress_context__
+    assert "items.0.interviewerId" in caplog.text
+
+
+def test_a_body_out_of_the_contract_is_refused_before_leaving(
+    connect: HttpConnect, session: FakeSession
+) -> None:
+    with pytest.raises(ConnectRefused) as refused:
+        connect.reverse_payment(
+            "fin-pay-1",
+            idempotency_key="fin-rev-1",
+            reason="outro motivo",
+            reversed_on=date(2026, 10, 18),
+            note="",
+            confirmed_by_user_id=7,
+        )
+    assert refused.value.code == "validation_error"
+    assert not any("reversal" in c["path"] for c in session.calls)
+
+
+def test_the_reads_of_the_new_routes_follow_the_contract(
+    connect: HttpConnect, session: FakeSession
+) -> None:
+    from tests.test_contract_v1 import _load
+
+    for route, example in (
+        ("advances", "projects-advances.get.response.200.json"),
+        ("balances", "projects-balances.get.response.200.json"),
+        ("budget", "projects-budget.get.response.200.json"),
+        ("fiscal-status", "projects-fiscal-status.get.response.200.json"),
+    ):
+        session.add(f"GET /integrations/v1/projects/12/{route}", FakeResponse(200, _load(example)))
+    assert [a.advanceId for a in connect.project_advances(12).items] == [31, 32]
+    assert connect.project_balances(12).items[1].negativeBalance is True
+    assert connect.project_budget(12).budget == Decimal("12000.00")
+    assert [f.invoiceStatus for f in connect.fiscal_status(12).items] == [
+        "received",
+        "pending",
+        None,
+        None,
+    ]
+
+
+# ---- Revisão de 01/12 ----
+
+
+def test_a_key_longer_than_the_contract_is_unknown_and_never_leaves(
+    connect: HttpConnect, session: FakeSession, caplog: pytest.LogCaptureFixture
+) -> None:
+    long_key = "maria.exemplo" + "x" * 140 + "@exemplo.com"
+    session.add(
+        "POST /integrations/v1/pix-key-matches",
+        FakeResponse(200, {"matches": [{"ref": "1", "interviewerId": 87, "inProject": True}]}),
+    )
+    caplog.set_level(logging.DEBUG)
+    found = connect.match_pix_keys(12, {"0": long_key, "1": "maria.exemplo@exemplo.com"})
+    assert found == {"0": KeyMatch(None, False), "1": KeyMatch(87, True)}
+    (call,) = [c for c in session.calls if c["path"].endswith("/pix-key-matches")]
+    assert [k["ref"] for k in call["json"]["keys"]] == ["1"]
+    assert "maria.exemplo" not in caplog.text
+
+
+def test_a_refusal_without_a_request_id_keeps_the_one_we_sent(
+    connect: HttpConnect, session: FakeSession
+) -> None:
+    session.add("POST /integrations/v1/payments", FakeResponse(409, {"code": "returned"}))
+    with pytest.raises(ConnectRefused) as refused:
+        connect.create_payment(order())
+    sent = session.calls[-1]["headers"]["X-Request-Id"]
+    assert (refused.value.code, refused.value.request_id) == ("returned", sent)
+
+
+def test_names_and_keys_never_show_in_what_was_read(
+    connect: HttpConnect, session: FakeSession
+) -> None:
+    from tests.test_contract_v1 import _load
+
+    session.add(
+        "POST /integrations/v1/interviewers/payment-data",
+        FakeResponse(200, _load("interviewers-payment-data.post.response.200.json")),
+    )
+    people = connect.payment_data([87, 91], 12, "payment_sheet", 7, "Equipe")
+    assert "Maria" not in repr(people) and "maria.exemplo" not in repr(people)
+    from schemas.connect_contract import InterviewersPage
+
+    page = InterviewersPage.model_validate(_load("interviewers.get.response.200.json"))
+    assert "Maria" not in repr(page)
+
+
+def test_two_threads_share_a_single_token(
+    connect: HttpConnect, session: FakeSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+
+    original = connect._fetch_token
+    entered = threading.Event()
+
+    def slow_fetch() -> None:
+        entered.set()
+        threading.Event().wait(0.2)  # a outra thread chega enquanto este pedido está no ar
+        original()
+
+    monkeypatch.setattr(connect, "_fetch_token", slow_fetch)
+    session.add(
+        "GET /integrations/v1/projects", FakeResponse(200, {"items": [], "nextCursor": None})
+    )
+    threads = [threading.Thread(target=connect.list_projects) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert entered.is_set()
+    assert len([c for c in session.calls if c["path"] == "/oauth/token"]) == 1

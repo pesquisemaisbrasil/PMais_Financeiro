@@ -221,7 +221,14 @@ class FakeConnectDev:
     def _event(self, kind: str, ref: str) -> None:
         if self.emit_events:
             self.events.append(
-                {"seq": 100 + len(self.events) + 1, "type": kind, "data": {"paymentRef": ref}}
+                {
+                    "seq": 100 + len(self.events) + 1,
+                    "eventId": f"00000000-0000-0000-0000-{len(self.events) + 1:012d}",
+                    "type": kind,
+                    "version": 1,
+                    "occurredAt": "2026-12-01T12:00:00Z",
+                    "data": {"paymentRef": ref},
+                }
             )
 
     def _idempotent(self, kw: dict[str, Any]) -> tuple[str | None, Reply | None]:
@@ -339,8 +346,10 @@ class FakeConnectDev:
 
 
 def make_check(fake: FakeConnectDev) -> DevCheck:
-    connect = HttpConnect(BASE, "financeiro-dev", SECRET, session=fake)
-    restricted = HttpConnect(BASE, "financeiro-dev", SECRET, session=fake, scope="projects:read")
+    connect = HttpConnect(BASE, "financeiro-dev", SECRET, session=fake, writes_enabled=True)
+    restricted = HttpConnect(
+        BASE, "financeiro-dev", SECRET, session=fake, scope="projects:read", writes_enabled=True
+    )
     return DevCheck(
         connect, restricted=restricted, today=date(2026, 10, 15), wait=0, sleep=lambda _: None
     )
@@ -408,7 +417,7 @@ def test_the_payment_uses_the_whole_set_of_items_of_one_person_with_the_exact_su
         (
             {"matches_key": "items"},
             "De quem é a chave (pix-key-matches)",
-            "campo ausente na resposta: 'matches'",
+            "fora do contrato (campo: matches)",
         ),
     ],
 )

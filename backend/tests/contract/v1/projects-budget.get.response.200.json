@@ -1,0 +1,31 @@
+{
+  "projectId": 12,
+  "budget": "12000.00",
+  "budgetTotal": "15000.00",
+  "launched": "800.00",
+  "paid": "400.00",
+  "toPay": "400.00",
+  "available": "11200.00",
+  "items": [
+    {
+      "itemId": 31,
+      "name": "Entrevistas",
+      "kind": "interviews",
+      "amount": "12000.00",
+      "expectedPaymentDate": "2026-12-15",
+      "spent": "800.00"
+    },
+    {
+      "itemId": 32,
+      "name": "Transporte",
+      "kind": "other",
+      "amount": "3000.00",
+      "expectedPaymentDate": "2026-12-20",
+      "spent": "150.00"
+    }
+  ],
+  "updatedAt": "2026-10-15T13:02:11Z",
+  "advanced": "0.00",
+  "advancePaid": "0.00",
+  "advanceToPay": "0.00"
+}
