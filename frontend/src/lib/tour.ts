@@ -40,7 +40,7 @@ export const TOUR_STEPS: TourStep[] = [
   {
     target: "menu-cadastros",
     title: "Cadastros",
-    text: "Empresas, unidades, centros de custo, clientes, fornecedores, plano de contas e projetos. Os projetos vêm do Connect: use Atualizar do Connect.",
+    text: "Empresas, unidades, centros de custo, clientes, fornecedores, plano de contas e projetos. Os projetos são cadastrados aqui até o Connect mandar a empresa de cada um.",
   },
   {
     target: "avisos",

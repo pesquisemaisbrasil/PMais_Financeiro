@@ -11,7 +11,6 @@ import {
   Layers,
   Pencil,
   Plus,
-  RefreshCw,
   Search,
   Trash2,
 } from "lucide-react";
@@ -64,7 +63,6 @@ import {
   removeCustomerDocument,
   renameCustomerDocument,
   setRecordActive,
-  syncConnectProjects,
   updateRecord,
 } from "@/lib/api";
 import { seesEveryCompany } from "@/lib/access";
@@ -1325,7 +1323,6 @@ function Records({ tab, linkedSearch }: { tab: TabId; linkedSearch: string }) {
   const [deleting, setDeleting] = useState<PlanRow | null>(null);
   // `project: null` é o projeto novo
   const [editingProject, setEditingProject] = useState<{ project: Project | null } | null>(null);
-  const [syncing, setSyncing] = useState(false);
 
   const current = TABS.find((option) => option.id === tab) ?? TABS[0];
 
@@ -1447,20 +1444,6 @@ function Records({ tab, linkedSearch }: { tab: TabId; linkedSearch: string }) {
   const page = Math.min(requestedPage, pageCount);
   const visible = shown.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
-  /** Os projetos nascem no Connect: aqui só se traz a lista de lá. Quem já existe só muda o título. */
-  async function syncProjects() {
-    setSyncing(true);
-    try {
-      const count = await syncConnectProjects();
-      toast.success(`${plural(count, "projeto", "projetos")} no Connect. A lista está atualizada.`);
-      await load();
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Não foi possível falar com o Connect agora");
-    } finally {
-      setSyncing(false);
-    }
-  }
-
   /** O tipo do grupo do plano: o das contas dele, se todas são do mesmo tipo. */
   function groupKind(group: RecordRow): RecordRow["kind"] {
     const kinds = new Set((rows ?? []).filter((row) => row.groupId === group.id).map((row) => row.kind));
@@ -1490,12 +1473,8 @@ function Records({ tab, linkedSearch }: { tab: TabId; linkedSearch: string }) {
         actions={
           tab === "projects" ? (
             <div className="flex flex-wrap gap-2">
-              {seesEveryCompany(user) && (
-                <Button variant="outline" onClick={() => void syncProjects()} disabled={syncing}>
-                  {syncing ? <Spinner aria-label="Atualizando" className="size-4" /> : <RefreshCw size={16} />}
-                  Atualizar do Connect
-                </Button>
-              )}
+              {/* "Atualizar do Connect" volta na fase 6 da integração, quando o projeto do Connect chegar com a
+                  empresa (ADR 0031): até lá ele não muda nada nesta lista. */}
               <Button onClick={() => setEditingProject({ project: null })} disabled={!reference}>
                 <Plus size={16} />
                 Novo projeto
