@@ -445,6 +445,112 @@ def test_a_refusal_from_the_connect_becomes_a_divergence_and_is_never_fixed_alon
     assert divergence["keyMasked"] == "mar***@exemplo.com"
 
 
+def test_a_divergence_is_marked_as_resolved_and_nothing_else_changes(
+    client: TestClient,
+    db_session: Session,
+    project: ProjectRef,
+    auth: dict[str, str],
+    connect: FakeConnect,
+) -> None:
+    add_items(db_session, project, "20.00")
+    batch = open_batch(client, project, auth)
+    send(client, project, auth, batch, pdf(text(IN_PROJECT, "20,00", "E1")))
+    connect.refuse = "already_paid"
+    confirm(client, project, auth, batch)
+    (row,) = client.get("/finance/divergences", headers=auth).json()
+    assert (row["resolvedAt"], row["resolvedBy"], row["resolutionNote"]) == (None, None, None)
+    url = f"/finance/divergences/{row['paymentRef']}/resolve"
+
+    blank = client.post(url, json={"note": "  "}, headers=auth)
+    assert (blank.status_code, blank.json()["detail"]) == (422, "Diga o que foi feito")
+    note = "O time do Connect confirmou que já estava pago lá"
+    assert client.post(url, json={"note": note}, headers=auth).status_code == 204
+
+    (row,) = client.get("/finance/divergences", headers=auth).json()
+    assert row["resolvedAt"] and row["resolvedBy"] and row["resolutionNote"] == note
+    again = client.post(url, json={"note": "de novo"}, headers=auth)
+    assert (again.status_code, again.json()["detail"]) == (
+        409,
+        "Essa divergência já foi marcada como resolvida",
+    )
+    # só registrou: a baixa continua recusada, a reserva das entrevistas fica e nada é reenviado
+    db_session.expire_all()
+    request = db_session.query(PaymentRequest).one()
+    assert (request.status, request.lastError) == ("recusada", "already_paid")
+    assert db_session.query(ReceiptAllocation).count() == 1
+    assert payments.dispatch(db_session, connect) == 0
+    assert len(connect.orders) == 1
+
+    unknown = client.post(
+        "/finance/divergences/fin-pay-999999/resolve", json={"note": "x"}, headers=auth
+    )
+    assert (unknown.status_code, unknown.json()["detail"]) == (404, "Divergência não encontrada")
+    assert client.post(url, json={"note": "x"}).status_code == 401
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        "Paguei de novo na chave 529.982.247-25",
+        "Chave certa é 52998224725",
+        "Reenviado para maria.exemplo@exemplo.com",
+        "Pix para (41) 99999-0000",
+        "Chave +5541999990000 estava trocada",
+        "Chave aleatória 123e4567-e89b-12d3-a456-426614174000",
+    ],
+)
+def test_the_resolution_note_never_keeps_a_cpf_or_a_pix_key(
+    client: TestClient,
+    db_session: Session,
+    project: ProjectRef,
+    auth: dict[str, str],
+    connect: FakeConnect,
+    note: str,
+) -> None:
+    add_items(db_session, project, "20.00")
+    batch = open_batch(client, project, auth)
+    send(client, project, auth, batch, pdf(text(IN_PROJECT, "20,00", "E1")))
+    connect.refuse = "duplicate_e2e"
+    confirm(client, project, auth, batch)
+    (row,) = client.get("/finance/divergences", headers=auth).json()
+    refused = client.post(
+        f"/finance/divergences/{row['paymentRef']}/resolve", json={"note": note}, headers=auth
+    )
+    assert (refused.status_code, refused.json()["detail"]) == (
+        422,
+        "Não escreva CPF nem chave Pix no que foi feito: eles não são guardados",
+    )
+    db_session.expire_all()
+    assert db_session.query(PaymentRequest).one().resolutionNote is None
+    # o número da baixa, o ID do Pix e valores continuam aceitos
+    ok = "Conferido com o Connect: fin-pay-000001, E00000000202610151302ABCDEF123456, R$ 20,00"
+    assert (
+        client.post(
+            f"/finance/divergences/{row['paymentRef']}/resolve", json={"note": ok}, headers=auth
+        ).status_code
+        == 204
+    )
+
+
+def test_only_a_refused_payment_can_be_marked_as_resolved(
+    client: TestClient,
+    db_session: Session,
+    project: ProjectRef,
+    auth: dict[str, str],
+    connect: FakeConnect,
+) -> None:
+    add_items(db_session, project, "20.00")
+    batch = open_batch(client, project, auth)
+    send(client, project, auth, batch, pdf(text(IN_PROJECT, "20,00", "E1")))
+    confirm(client, project, auth, batch)
+    request = db_session.query(PaymentRequest).one()
+    assert request.status == "aplicada"
+    applied = client.post(
+        f"/finance/divergences/{request.paymentRef}/resolve", json={"note": "x"}, headers=auth
+    )
+    assert (applied.status_code, applied.json()["detail"]) == (404, "Divergência não encontrada")
+
+
 def test_connect_down_while_rereading_stops_the_confirmation_before_anything_is_saved(
     client: TestClient,
     db_session: Session,
