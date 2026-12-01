@@ -1,10 +1,12 @@
 """O que o Financeiro pede ao P+ Connect, pela API de integração (spec integracao-com-o-connect).
 
-A interface do que o Financeiro pede ao Connect. O Connect de **dev** já entrega tudo isto (guia
-`docs/connect-dev-integracao-financeiro.md`); em produção essas rotas só existem na rede interna, e
-sem conta de serviço configurada a resposta é "fora do ar". Nos testes o Connect é sempre simulado
-(`tests/fakes.py`), e para ver a tela funcionando sem o Connect há o `SimulatedConnect`, ligado só
-com `CONNECT_MODE=simulated` fora de produção. Nunca acessa o banco do Connect.
+A interface do que o Financeiro pede ao Connect. O contrato é o `contrato-api.md` do Connect e os
+exemplos de `contract/v1/` (cópia em `tests/contract/v1/`); em produção essas rotas só existem na
+rede interna do Docker, e sem conta de serviço configurada a resposta é "fora do ar". Antes da
+virada, a escrita (baixa, cancelamento, chave completa) fica travada (`CONNECT_WRITES_ENABLED`).
+Nos testes o Connect é sempre simulado (`tests/fakes.py`), e para ver a tela funcionando sem o
+Connect há o `SimulatedConnect`, ligado só com `CONNECT_MODE=simulated` fora de produção. Nunca
+acessa o banco do Connect.
 """
 
 from dataclasses import dataclass, field
@@ -17,6 +19,7 @@ from core.config import (
     CONNECT_CLIENT_ID,
     CONNECT_CLIENT_SECRET,
     CONNECT_MODE,
+    CONNECT_WRITES_ENABLED,
     ENVIRONMENT,
 )
 
@@ -39,12 +42,19 @@ class ConnectBadAnswer(ConnectTimeout):
         super().__init__(field or "resposta fora do contrato")
 
 
+class ConnectWritesOff(ConnectUnavailable):
+    """A escrita no Connect ainda não foi ligada (`CONNECT_WRITES_ENABLED`): antes da virada, nada é
+    baixado, desfeito ou pedido com a chave completa por aqui. O pedido nem sai do Financeiro."""
+
+
 class ConnectRefused(Exception):
     """O Connect entendeu e recusou (`already_paid`, `duplicate_e2e`, `amount_mismatch`...).
-    Nunca é corrigido sozinho: vira divergência para decisão humana."""
+    Nunca é corrigido sozinho: vira divergência para decisão humana. `request_id` é o
+    `X-Request-Id` da chamada, para achar o pedido no log do Connect."""
 
-    def __init__(self, code: str) -> None:
+    def __init__(self, code: str, request_id: str | None = None) -> None:
         self.code = code
+        self.request_id = request_id
         super().__init__(code)
 
 
@@ -94,6 +104,8 @@ class PaymentOrder:
     paid_on: date
     interview_ids: list[int]
     confirmed_by_user_id: int
+    # adiantamentos da mesma pessoa e do mesmo projeto pagos pelo mesmo Pix (contrato 4.6)
+    advance_ids: list[int] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -101,16 +113,18 @@ class PaymentApplied:
     payment_ref: str
     interview_ids: list[int]
     applied_at: datetime
+    advance_ids: list[int] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
 class PaymentReversed:
-    """A baixa desfeita no Connect (`POST /payments/{ref}/reversal`). Não entra no fluxo da tela
-    até o PO decidir a Q4 (cancelar baixa); existe para o teste do dev."""
+    """A baixa desfeita no Connect (`POST /payments/{ref}/reversal`). A Q4 foi decidida em 05/11;
+    a tela de desfazer baixa vem na fase 4 da integração. Hoje só o teste do dev usa."""
 
     payment_ref: str
     interview_ids: list[int]
     reversed_at: datetime
+    advance_ids: list[int] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -119,13 +133,16 @@ class PaymentData:
     montar a planilha de pagamento: nunca gravada, e fora do `repr` para não ir parar em log."""
 
     interviewer_id: int
-    name: str
+    name: str = field(repr=False)
     pix_type: str | None
     pix_key: str | None = field(repr=False)
     pix_key_updated_at: datetime | None
 
 
 class ConnectGateway(Protocol):
+    # False antes da virada: baixa e chave completa não saem do Financeiro
+    writes_enabled: bool
+
     def list_projects(self) -> list[ConnectProject]:
         """`GET /projects`."""
         ...
@@ -158,6 +175,8 @@ class ConnectGateway(Protocol):
 class UnavailableConnect:
     """Enquanto a API do Connect não existe no ambiente."""
 
+    writes_enabled = True
+
     def list_projects(self) -> list[ConnectProject]:
         raise ConnectUnavailable
 
@@ -188,6 +207,8 @@ class SimulatedConnect:
     pessoa do projeto (id 87) e a de uma que recebeu sem estar nele (id 91). Aplica toda baixa.
     Não lê projeto nem item: esses vêm do que o seed gravou no espelho."""
 
+    writes_enabled = True
+
     def list_projects(self) -> list[ConnectProject]:
         return []
 
@@ -208,7 +229,9 @@ class SimulatedConnect:
         return {ref: known.get(key, KeyMatch(None, False)) for ref, key in keys.items()}
 
     def create_payment(self, order: PaymentOrder) -> PaymentApplied:
-        return PaymentApplied(order.payment_ref, order.interview_ids, datetime.now(UTC))
+        return PaymentApplied(
+            order.payment_ref, order.interview_ids, datetime.now(UTC), order.advance_ids
+        )
 
     def get_payment(self, payment_ref: str) -> PaymentApplied | None:
         return None
@@ -237,5 +260,6 @@ def _http_connect() -> ConnectGateway:
             CONNECT_CLIENT_ID,
             CONNECT_CLIENT_SECRET,
             production=ENVIRONMENT == "production",
+            writes_enabled=CONNECT_WRITES_ENABLED,
         )
     return _http

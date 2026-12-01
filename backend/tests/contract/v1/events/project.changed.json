@@ -1,0 +1,11 @@
+{
+  "eventId": "6a4c3e9d-0f5b-4c8d-8e1f-4a5b6c7d8e9f",
+  "seq": 10456,
+  "type": "project.changed",
+  "version": 1,
+  "occurredAt": "2026-10-16T14:15:00Z",
+  "data": {
+    "projectId": 12,
+    "fields": ["paymentTermDays", "finishDate", "client", "company"]
+  }
+}

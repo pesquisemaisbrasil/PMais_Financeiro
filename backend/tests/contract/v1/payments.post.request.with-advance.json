@@ -1,0 +1,15 @@
+{
+  "paymentRef": "fin-pay-000232",
+  "e2eId": "E00000000202611251302ABCDEF12345",
+  "interviewerId": 87,
+  "projectId": 12,
+  "amount": "105.00",
+  "paidOn": "2026-11-25",
+  "interviewIds": [],
+  "advanceIds": [
+    31
+  ],
+  "confirmedBy": {
+    "financeUserId": 7
+  }
+}

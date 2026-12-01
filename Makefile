@@ -38,7 +38,7 @@ ENDERECO_VARS = IP="$(IP)" PORTA_TELAS="$(PORTA_TELAS)" PORTA_API="$(PORTA_API)"
 .PHONY: ajuda verificar configurar banco infra backend frontend proxy subir conferir parar status logs \
 	atualizar voltar backup restaurar-banco restaurar-arquivos restaurar-local conferir-pacote subir-projeto \
 	agendar desagendar admin conta \
-	definir-nivel liberar-navegador redefinir-senha certificado nginx trocar-endereco
+	definir-nivel liberar-navegador redefinir-senha certificado nginx trocar-endereco conferir-connect
 
 ajuda: ## Lista os comandos
 	@echo "Financeiro no servidor local (branch $(BRANCH)). Guia: DEPLOY.md"
@@ -68,10 +68,14 @@ configurar: ## Primeira vez: verifica o servidor e gera deploy/.env com chaves n
 	  echo "ENCRYPTION_KEY=$$(openssl rand -base64 32)"; \
 	  echo "PIX_SECRET_KEY=$$(openssl rand -hex 32)"; \
 	  echo "FILES_MASTER_KEY=$$(openssl rand -base64 32)"; \
-	  echo "# P+ Connect (opcional): sem os três, o Connect fica fora do ar para o Financeiro. Só https."; \
+	  echo "# P+ Connect (opcional): sem os três, o Connect fica fora do ar para o Financeiro. https, ou"; \
+	  echo "# http://connect-prod-api:8000 na rede interna (CONNECT_NETWORK). Escrita só na virada."; \
 	  echo "CONNECT_BASE_URL="; \
 	  echo "CONNECT_CLIENT_ID="; \
 	  echo "CONNECT_CLIENT_SECRET="; \
+	  echo "CONNECT_NETWORK="; \
+	  echo "CONNECT_ALIAS=financeiro-prod-api"; \
+	  echo "CONNECT_WRITES_ENABLED=false"; \
 	  echo "PAYMENT_DISPATCH_SECONDS=0"; \
 	} > $(ENV_FILE)
 	@echo "Pronto: $(ENV_FILE) criado para $$($(MAKE) --no-print-directory -s enderecos). Guarde uma cópia dele num cofre. Agora: make subir"
@@ -351,6 +355,9 @@ definir-nivel: $(ENV_FILE) ## Troca o nível de uma conta: financeiro, admin ou 
 liberar-navegador: $(ENV_FILE) ## Libera o computador que a pessoa pediu por último, sem outro admin (EMAIL=...)
 	@test -n "$(EMAIL)" || { echo 'Use: make liberar-navegador EMAIL=pessoa@pesquisemais.com.br'; exit 1; }
 	$(COMPOSE) exec api python scripts/liberar_navegador.py --email "$(EMAIL)"
+
+conferir-connect: $(ENV_FILE) ## Lê o P+ Connect do deploy/.env, só leitura e sem dado pessoal, e confere o contrato (token, projetos, itens a pagar, eventos)
+	$(COMPOSE) exec -T api python scripts/connect_prod_check.py
 
 redefinir-senha: $(ENV_FILE) ## Esqueceu a senha: pede uma senha provisória no terminal, que a pessoa troca no próximo login (EMAIL=...)
 	@test -n "$(EMAIL)" || { echo 'Use: make redefinir-senha EMAIL=pessoa@pesquisemais.com.br'; exit 1; }

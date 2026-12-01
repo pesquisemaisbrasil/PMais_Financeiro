@@ -1,0 +1,18 @@
+# P+ Connect pela rede Docker interna (ADR 0031, guia do Connect seção 2). Só a API do Financeiro
+# entra na rede do Connect (nunca banco, MinIO ou telas), com um nome fixo que o Connect usa para
+# chamar o webhook (financeiro-prod-api em produção). A rede `default` continua: é por ela que a API
+# fala com o banco, o cofre e a internet (a rede do Connect é --internal, sem saída).
+#
+# O deploy/compose.sh só inclui este arquivo quando CONNECT_NETWORK está no deploy/.env e a rede
+# existe (quem a cria é o deploy.sh do Connect: suba o Connect primeiro).
+services:
+  api:
+    networks:
+      default:
+      connect:
+        aliases: ["${CONNECT_ALIAS:-financeiro-prod-api}"]
+
+networks:
+  connect:
+    name: ${CONNECT_NETWORK:?CONNECT_NETWORK no deploy/.env}
+    external: true

@@ -1,0 +1,10 @@
+{
+  "paymentRef": "fin-pay-000231",
+  "status": "reversed",
+  "interviewIds": [
+    5531,
+    5533
+  ],
+  "advanceIds": [],
+  "reversedAt": "2026-10-18T10:00:00Z"
+}

@@ -59,7 +59,7 @@ Depois das correções, rode de novo o passo 2. Se as correções foram grandes,
 
 Siga só quando a pessoa pediu a entrega ou o PR. Um pedido apenas de revisão para no passo 3.
 
-- Envie a `homolog` quando a pessoa pedir. O PR só existe de `homolog` para `main`, e o corpo, em pt-BR, traz:
+- Envie a `homolog` quando a pessoa pedir. O PR vai da `homolog` para a `development` (AGENTS.md, regra 6; o merge é do Bruno, com merge commit), e o corpo, em pt-BR, traz:
   - o que entra;
   - como testar (atualize `docs/planning/roadmap.md`);
   - a verificação, com números;

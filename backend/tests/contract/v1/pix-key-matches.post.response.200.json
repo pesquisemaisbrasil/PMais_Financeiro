@@ -1,0 +1,6 @@
+{
+  "matches": [
+    { "ref": "rcpt-4410", "interviewerId": 87, "inProject": true },
+    { "ref": "rcpt-4411", "interviewerId": null, "inProject": false }
+  ]
+}

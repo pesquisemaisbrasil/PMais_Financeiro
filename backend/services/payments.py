@@ -48,6 +48,9 @@ REFUSAL_MESSAGES = {
     "exceeds_net_payable": (
         "O valor passa do que a pessoa tem a receber no projeto, já descontado o adiantamento"
     ),
+    # devolução do lançamento (contrato 4.10): o item só se paga depois da correção da equipe
+    "returned": "Alguma dessas entrevistas foi devolvida à equipe do Connect e ainda não voltou",
+    "validation_error": "O pedido de baixa saiu fora do formato do Connect",
 }
 
 
@@ -137,6 +140,9 @@ def _send(db: Session, connect: ConnectGateway, request: PaymentRequest) -> None
 def dispatch(db: Session, connect: ConnectGateway, request_ids: list[int] | None = None) -> int:
     """Envia os pedidos que ainda não foram aplicados nem recusados. Devolve quantos foram
     aplicados agora. Erro do Connect nunca vira "pago": o pedido só muda com a resposta dele."""
+    if not connect.writes_enabled:
+        # antes da virada (ADR 0031): o pedido fica como está, sem tentativa contada
+        return 0
     query = db.query(PaymentRequest).filter(PaymentRequest.status.in_([PENDING, SENT]))
     if request_ids is not None:
         query = query.filter(PaymentRequest.id.in_(request_ids))

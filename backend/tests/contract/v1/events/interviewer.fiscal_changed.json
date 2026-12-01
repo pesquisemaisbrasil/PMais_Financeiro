@@ -1,0 +1,11 @@
+{
+  "eventId": "8c6e5a1f-2b7d-4e0f-8a3b-6c7d8e9f0a1b",
+  "seq": 10458,
+  "type": "interviewer.fiscal_changed",
+  "version": 1,
+  "occurredAt": "2026-10-16T15:45:00Z",
+  "data": {
+    "interviewerId": 87,
+    "projectId": 12
+  }
+}

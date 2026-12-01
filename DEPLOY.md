@@ -129,7 +129,7 @@ Depois:
 2. **Pelo IP:** instale o certificado em cada computador da equipe (seção 3). **Por nome:** ligue o nginx e o HTTPS (seção 4).
 3. **Abra as telas** (`https://<IP>:8444` ou `https://<DOMINIO>`) num computador da rede e entre com o administrador. O primeiro acesso de cada pessoa cadastra o autenticador (MFA). O primeiro computador de cada pessoa fica liberado sozinho; os outros viram pedido na tela **Acessos** para um administrador liberar (o super admin não passa por isso).
 4. **Ligue a atualização automática** (`make agendar`, seção 9). Ela faz o backup diário às 22h.
-5. Para ligar o **P+ Connect**: preencha `CONNECT_BASE_URL` (só `https`), `CONNECT_CLIENT_ID` e `CONNECT_CLIENT_SECRET` no `deploy/.env` e rode `make subir`.
+5. Para ligar o **P+ Connect**, veja a seção 11.
 
 ## 3. Pelo IP: certificado nos computadores da equipe
 
@@ -290,6 +290,29 @@ O dump leva **tudo**:
 4. **Entre com uma conta da máquina do desenvolvimento.** A conta criada antes no servidor (`make admin`) some: crie de novo se precisar. As contas já têm navegadores liberados, então o primeiro computador de cada uma no servidor vira pedido em **Acessos**, e o super admin libera.
 5. **Guarde o `deploy/.env` novo num cofre** (as chaves dele mudaram) e **apague o `local-<data>-chaves.env`** das duas máquinas.
 
+## 11. P+ Connect pela rede interna
+
+Em produção, a integração do Connect **só existe na rede Docker interna do servidor**: pelo endereço público, `/oauth/token` e `/integrations/v1` respondem 404 ([ADR 0031](docs/architecture/adr/0031-integracao-com-o-connect-contrato-copiado-e-trava-de-escrita.md)). A rede `pmais-integracao-prod` é criada pelo `deploy.sh` do Connect: **suba o Connect primeiro**.
+
+1. O João cria a conta de serviço `financeiro-prod` no container da API do Connect (`create_service_client.py create`) **só com os escopos de leitura**, `projects:read,payables:read,interviewers:read,events:read`, e põe o segredo, que aparece uma vez, **direto** no `deploy/.env` daqui. Nunca em chat, Jira ou git. Os de escrita (`payments:write`, `interviewers:pix:read`, `pix:match`, `payables:return`) entram na virada, com `create_service_client.py scopes`: assim nem um engano pagaria pela API antes da hora.
+2. Confira a rede: `docker network ls | grep pmais-integracao-prod`.
+3. No `deploy/.env`:
+
+   ```
+   CONNECT_BASE_URL=http://connect-prod-api:8000
+   CONNECT_CLIENT_ID=financeiro-prod
+   CONNECT_CLIENT_SECRET=<o segredo>
+   CONNECT_NETWORK=pmais-integracao-prod
+   CONNECT_ALIAS=financeiro-prod-api
+   CONNECT_WRITES_ENABLED=false
+   ```
+
+   `http://` só vale para `connect-prod-api` e `connect-dev-api` (a rede é `--internal`, o tráfego não sai da máquina); qualquer outro endereço exige `https`. O `CONNECT_ALIAS` é o nome pelo qual o Connect chama o webhook do Financeiro e precisa bater com o `INTEGRATION_WEBHOOK_ALLOWED_HOSTS` do Connect.
+4. `make subir` e depois **`make conferir-connect`**. Ele pede um token só com escopos de leitura e lê projetos, itens a pagar, adiantamentos, saldo, orçamento, situação fiscal e o feed de eventos, conferindo cada resposta pelo contrato. Não grava nada (nem no Connect, nem aqui) e só mostra contagens e somas por projeto, sem nome nem chave.
+5. **A escrita fica travada até a virada** (`CONNECT_WRITES_ENABLED=false`): **Confirmar baixa** de PDF do Connect responde que a baixa ainda não está ligada, e nada é pago só do lado de cá. Na virada: o João dá à conta os escopos de escrita e liga o `FINANCE_EXTERNAL_ENABLED` no Connect; aqui, `CONNECT_WRITES_ENABLED=true` e `make subir`.
+
+Se a rede não existir, todo comando do `make` avisa "a rede ... do P+ Connect não existe" e o Financeiro sobe sem o Connect: a atualização das 22h não falha por isso.
+
 ## Comandos
 
 | Comando | O que faz |
@@ -318,6 +341,7 @@ O dump leva **tudo**:
 | `make conta EMAIL=... NOME="..." NIVEL=financeiro` | Cria uma conta da equipe (`financeiro`, o Usuário, ou `admin`) com senha inicial: pede a senha inicial no terminal, e a pessoa troca por uma só dela no primeiro acesso, antes do autenticador |
 | `make definir-nivel EMAIL=... NIVEL=...` | Troca o nível de uma conta: `financeiro` (usuário), `admin` ou `superadmin` |
 | `make liberar-navegador EMAIL=...` | Libera o computador que a pessoa pediu por último, quando não há outro administrador para liberar na tela Acessos |
+| `make conferir-connect` | Lê o P+ Connect do `deploy/.env`, só leitura e sem dado pessoal, e confere o contrato (seção 11) |
 | `make redefinir-senha EMAIL=...` | Para quem esqueceu a senha: pede no terminal uma senha provisória (passe à pessoa por um canal seguro). No próximo login, ela cria uma senha só dela antes do código do autenticador, que continua o mesmo. As sessões abertas caem. Ver a senha de alguém não dá: o banco só guarda o hash |
 
 Os containers voltam sozinhos quando o servidor reinicia (`restart: unless-stopped`), desde que o Docker suba com a máquina. Os logs têm tamanho limitado (5 arquivos de 10 MB por parte), então não enchem o disco.

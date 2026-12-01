@@ -29,7 +29,12 @@ from schemas.receipt import (
 from services import batches, confirmation, connect_sync, mfa
 from services import payable as payable_service
 from services.auth import get_current_user
-from services.connect_gateway import ConnectGateway, ConnectUnavailable, get_connect
+from services.connect_gateway import (
+    ConnectGateway,
+    ConnectUnavailable,
+    ConnectWritesOff,
+    get_connect,
+)
 
 DIVERGENCIAS = require_screen("divergencias")
 # os lotes do Connect juntam pessoas de várias empresas (ADR 0029)
@@ -56,6 +61,10 @@ NOT_FOUND = {
 }
 CONFIRMED = "Esse envio já foi confirmado e não pode mais ser alterado"
 CONNECT_DOWN = "O P+ Connect não respondeu — tente de novo em alguns minutos"
+WRITES_OFF = (
+    "A baixa pelo P+ Connect ainda não está ligada: ela liga no dia da virada. "
+    "Nenhum Pix foi baixado."
+)
 
 
 def finance_user(user: Annotated[User, Depends(get_current_user)]) -> User:
@@ -100,6 +109,8 @@ def _handle(db: Session, action: Callable[[], T]) -> T:
         raise _fail(
             db, status.HTTP_422_UNPROCESSABLE_ENTITY, "Parte fora do intervalo deste envio", exc
         ) from exc
+    except ConnectWritesOff as exc:
+        raise _fail(db, status.HTTP_409_CONFLICT, WRITES_OFF, exc) from exc
     except ConnectUnavailable as exc:
         raise _fail(db, status.HTTP_503_SERVICE_UNAVAILABLE, CONNECT_DOWN, exc) from exc
 
@@ -245,6 +256,9 @@ def confirm_batch(
     connect: Connect,
     user: FinanceUser,
 ) -> dict[str, object]:
+    # Antes da virada (ADR 0031) a recusa vem antes do código do autenticador, que não é gasto à toa
+    if not connect.writes_enabled:
+        raise HTTPException(status.HTTP_409_CONFLICT, WRITES_OFF)
     # Quem tem MFA digita o código de novo para pagar. Quem entrou por Google ou Microsoft e
     # não tem TOTP segue sem etapa extra até a decisão da Q20.
     if user.mfaEnabledAt is not None:

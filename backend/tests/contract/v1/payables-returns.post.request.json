@@ -1,0 +1,14 @@
+{
+  "returnRef": "fin-ret-000045",
+  "projectId": 12,
+  "interviewerId": 87,
+  "interviewIds": [
+    5540,
+    5541
+  ],
+  "reason": "wrong_amount",
+  "note": "Valor da diária diferente do combinado",
+  "returnedBy": {
+    "financeUserId": 7
+  }
+}

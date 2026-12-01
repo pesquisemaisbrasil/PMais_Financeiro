@@ -1,0 +1,6 @@
+{
+  "netPayable": "700.00",
+  "detail": "O valor pago (R$ 800,00) passa do que a pessoa tem a receber neste projeto (R$ 700,00), já descontado o adiantamento.",
+  "code": "exceeds_net_payable",
+  "requestId": "9a0e6f1c-2b3d-4e5f-8a9b-0c1d2e3f4a5b"
+}

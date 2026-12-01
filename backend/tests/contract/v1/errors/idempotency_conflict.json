@@ -1,0 +1,5 @@
+{
+  "detail": "Esta chave de idempotência já foi usada com outro pedido.",
+  "code": "idempotency_conflict",
+  "requestId": "9a0e6f1c-2b3d-4e5f-8a9b-0c1d2e3f4a5b"
+}

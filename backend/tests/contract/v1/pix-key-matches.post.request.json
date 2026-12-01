@@ -1,0 +1,7 @@
+{
+  "projectId": 12,
+  "keys": [
+    { "ref": "rcpt-4410", "pixKey": "maria.exemplo@exemplo.com" },
+    { "ref": "rcpt-4411", "pixKey": "+5511900000000" }
+  ]
+}

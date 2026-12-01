@@ -1,0 +1,13 @@
+{
+  "items": [
+    {
+      "interviewerId": 87,
+      "displayName": "Maria Exemplo",
+      "pixType": "email",
+      "pixKeyMasked": "mar***@exemplo.com",
+      "active": true,
+      "fiscalModel": "NF"
+    }
+  ],
+  "nextCursor": null
+}

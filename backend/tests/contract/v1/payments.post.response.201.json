@@ -1,0 +1,12 @@
+{
+  "paymentRef": "fin-pay-000231",
+  "status": "applied",
+  "interviewIds": [
+    5531,
+    5533
+  ],
+  "advanceIds": [],
+  "amount": "80.00",
+  "paidOn": "2026-10-15",
+  "appliedAt": "2026-10-15T13:02:11Z"
+}

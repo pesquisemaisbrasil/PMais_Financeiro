@@ -1,0 +1,9 @@
+# Configuração do gitleaks (job secret-scan, .github/workflows/security.yml): as regras padrão, mais
+# exceções revisadas por caminho. Falso positivo de um commit só continua no .gitleaksignore.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Exemplo fictício do contrato do P+ Connect (ADR 0031): o access_token é de mentira (eyJhbGciOiJIUzI1NiJ9.exemplo.assinatura). O arquivo é reescrito pelo scripts/atualizar-contrato-connect.sh, por isso a exceção é pelo caminho."
+paths = ['''^backend/tests/contract/v1/oauth-token\.post\.response\.200\.json$''']

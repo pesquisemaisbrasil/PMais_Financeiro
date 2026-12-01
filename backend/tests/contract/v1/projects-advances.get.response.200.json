@@ -1,0 +1,27 @@
+{
+  "projectId": 12,
+  "items": [
+    {
+      "advanceId": 31,
+      "interviewerId": 87,
+      "amount": "105.00",
+      "launchedOn": "2026-11-25",
+      "dueOn": "2026-12-10",
+      "status": "to_pay",
+      "paidOn": null,
+      "paymentRef": null,
+      "updatedAt": "2026-11-25T14:05:00Z"
+    },
+    {
+      "advanceId": 32,
+      "interviewerId": 91,
+      "amount": "50.00",
+      "launchedOn": "2026-11-20",
+      "dueOn": "2026-12-05",
+      "status": "paid",
+      "paidOn": "2026-11-24",
+      "paymentRef": "fin-pay-000231",
+      "updatedAt": "2026-11-24T16:30:00Z"
+    }
+  ]
+}

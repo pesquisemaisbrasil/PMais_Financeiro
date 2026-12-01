@@ -1,0 +1,32 @@
+{
+  "items": [
+    {
+      "seq": 10453,
+      "eventId": "3d1f0b6a-7c2e-4f5a-9b8c-1d2e3f4a5b6c",
+      "type": "interviews.launched",
+      "version": 1,
+      "occurredAt": "2026-10-16T14:00:00Z",
+      "data": {
+        "projectId": 12,
+        "interviewerId": 87,
+        "interviewIds": [5540, 5541],
+        "amountTotal": "40.00",
+        "launchedOn": "2026-10-16"
+      }
+    },
+    {
+      "seq": 10454,
+      "eventId": "4e2a1c7b-8d3f-4a6b-8c9d-2e3f4a5b6c7d",
+      "type": "interviews.changed",
+      "version": 1,
+      "occurredAt": "2026-10-16T14:05:00Z",
+      "data": {
+        "projectId": 12,
+        "interviewIds": [5541],
+        "change": "removed"
+      }
+    }
+  ],
+  "nextCursor": "10454",
+  "oldestAvailableSeq": 9120
+}

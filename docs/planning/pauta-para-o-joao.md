@@ -69,7 +69,7 @@ O time do Connect preenche **data** e **responsável** de cada entrega em [entre
 
 ### D5. Cancelar baixa e segregação de funções (Q4, Q8)
 
-- **Q4:** cancelar baixa (estorno do banco, baixa errada) passa a existir para entrevistas? Com dupla aprovação? **Hoje** não existe. **Proposta:** manter fora até haver uso real; se vier, com dupla aprovação.
+- **Q4: decidida** (PO, 05/11, nos docs do Connect; adotada em 01/12, [registro](../transcricoes/2026-12-01-plano-da-integracao-com-o-connect.md)): desfazer a baixa da integração existe, com os motivos `bank_reversal` e `wrong_match` e o "aprovado por" opcional. Falta só confirmar no PR. Quem pode e se a dupla aprovação é obrigatória é a Q71, da Vivi.
 - **Q8:** quem envia o lote não confirma a baixa dele acima de qual valor? **Hoje** sem segregação. Precisa de um valor.
 - **Destrava:** entrega 8 do Connect.
 
@@ -93,7 +93,7 @@ O time do Connect preenche **data** e **responsável** de cada entrega em [entre
 
 ### D9. Como o Financeiro registra o adiantamento (Q63, PF-102)
 
-- **Hoje** o Financeiro só lê o `advancedValue` do Connect e paga só o que falta (opção C do relatório do Connect).
+- **Decidida** (ADR 0041 do Connect, 25/11; adotada em 01/12, [registro](../transcricoes/2026-12-01-plano-da-integracao-com-o-connect.md)): o adiantamento é a pagar no Connect, e o Financeiro o paga na mesma baixa, com `advanceIds` (fase 1 da integração). Falta só confirmar no PR.
 - **Opções:** (A) lançar o adiantamento no Financeiro, conferido pelo Connect; (B) rota nova no Connect para o Financeiro registrar; (C) continuar só lendo. Também decidir onde o adiantamento e o saldo negativo aparecem na tela de pagamento (PF-101).
 
 ### D10. Repositório e demonstração públicos? (Q47, PF-78)

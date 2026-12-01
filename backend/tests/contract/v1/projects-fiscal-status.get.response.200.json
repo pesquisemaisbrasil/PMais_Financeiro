@@ -1,0 +1,8 @@
+{
+  "items": [
+    { "interviewerId": 87, "fiscalModel": "NF", "invoiceStatus": "received" },
+    { "interviewerId": 91, "fiscalModel": "NF", "invoiceStatus": "pending" },
+    { "interviewerId": 95, "fiscalModel": "RPA", "invoiceStatus": null },
+    { "interviewerId": 99, "fiscalModel": null, "invoiceStatus": null }
+  ]
+}
