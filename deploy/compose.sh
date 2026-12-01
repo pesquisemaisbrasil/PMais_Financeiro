@@ -31,4 +31,17 @@ case "$modo" in
     ;;
 esac
 
-exec docker compose --env-file "$ENV_FILE" -f deploy/compose.yml -f "$arquivo_do_modo" "$@"
+# P+ Connect pela rede Docker interna (ADR 0031): só com CONNECT_NETWORK no deploy/.env e a rede
+# já criada pelo Connect. Sem a rede, avisa e sobe sem ela (a atualização das 22h não pode falhar
+# por isso): o Financeiro só fica sem o Connect.
+extra=()
+rede_connect=$(env_get CONNECT_NETWORK)
+if [ -n "$rede_connect" ]; then
+  if docker network inspect "$rede_connect" >/dev/null 2>&1; then
+    extra=(-f deploy/compose.connect.yml)
+  else
+    echo "Aviso: a rede $rede_connect do P+ Connect não existe nesta máquina; o Financeiro sobe sem o Connect (suba o Connect primeiro)." >&2
+  fi
+fi
+
+exec docker compose --env-file "$ENV_FILE" -f deploy/compose.yml -f "$arquivo_do_modo" "${extra[@]}" "$@"

@@ -99,6 +99,8 @@ services:
       CONNECT_BASE_URL: ${CONNECT_BASE_URL:-}
       CONNECT_CLIENT_ID: ${CONNECT_CLIENT_ID:-}
       CONNECT_CLIENT_SECRET: ${CONNECT_CLIENT_SECRET:-}
+      # escrita no Connect (baixa, cancelamento, chave completa): só na virada (ADR 0031)
+      CONNECT_WRITES_ENABLED: ${CONNECT_WRITES_ENABLED:-false}
       PAYMENT_DISPATCH_SECONDS: ${PAYMENT_DISPATCH_SECONDS:-0}
       CNPJ_LOOKUP_MODE: ${CNPJ_LOOKUP_MODE:-brasilapi}
       HOLIDAYS_LOOKUP_MODE: ${HOLIDAYS_LOOKUP_MODE:-brasilapi}
