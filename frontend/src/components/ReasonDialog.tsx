@@ -13,6 +13,9 @@ export function ReasonDialog({
   description,
   confirm,
   destructive,
+  label = "Motivo",
+  hint,
+  maxLength,
   onClose,
   onConfirm,
 }: {
@@ -20,6 +23,12 @@ export function ReasonDialog({
   description: string;
   confirm: string;
   destructive?: boolean;
+  /** O que a pessoa escreve ("Motivo" ou, na divergência, "O que foi feito"). */
+  label?: string;
+  /** Dica embaixo do campo (ex.: o que não se escreve nele). */
+  hint?: string;
+  /** O limite do servidor, para a pessoa não descobrir só no erro. */
+  maxLength?: number;
   onClose: () => void;
   onConfirm: (reason: string) => Promise<void>;
 }) {
@@ -33,8 +42,14 @@ export function ReasonDialog({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
-        <Field label="Motivo *" id="rs-motivo">
-          <Input id="rs-motivo" autoFocus value={reason} onChange={(event) => setReason(event.target.value)} />
+        <Field label={`${label} *`} id="rs-motivo" hint={hint}>
+          <Input
+            id="rs-motivo"
+            autoFocus
+            maxLength={maxLength}
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+          />
         </Field>
         <FormError message={localError ?? error} />
         <DialogFooter>
@@ -45,7 +60,7 @@ export function ReasonDialog({
             variant={destructive ? "destructive" : "default"}
             disabled={submitting}
             onClick={() => {
-              if (!reason.trim()) return setLocalError("Diga o motivo.");
+              if (!reason.trim()) return setLocalError(`Diga ${label === "Motivo" ? "o motivo" : label.toLowerCase()}.`);
               setLocalError(null);
               void run(() => onConfirm(reason.trim()));
             }}
