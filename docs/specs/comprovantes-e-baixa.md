@@ -90,6 +90,11 @@ Mensagens iguais às do Connect hoje:
 | Parte acima de 25 MB | 413 | Parte grande demais — divida o PDF em partes menores |
 | Índice da parte fora do lote | 422 | Parte fora do intervalo deste envio |
 | `parts` fora de 1–10000, `page_offset` negativo ou > 100000 | 422 | (validação) |
+| Marcar como resolvida sem dizer o que foi feito | 422 | Diga o que foi feito |
+| Marcar como resolvida com CPF ou chave Pix no texto | 422 | Não escreva CPF nem chave Pix no que foi feito: eles não são guardados |
+| Marcar como resolvida o que não é baixa recusada (inexistente ou aplicada) | 404 | Divergência não encontrada |
+| Marcar como resolvida de novo | 409 | Essa divergência já foi marcada como resolvida |
+| Divergências por quem vê só algumas empresas | 403 | (acesso a todas as empresas; o item some do menu) |
 | Connect fora do ar na classificação | 503 | O P+ Connect não respondeu — tente de novo em alguns minutos |
 
 ## Critérios de aceite
@@ -105,6 +110,7 @@ Mensagens iguais às do Connect hoje:
 - [ ] Cada caso de borda da tabela de [handoff/08 §11](../handoff/08-dominio-e-codigo-atual.md) tem teste equivalente, mais o caso sem teste hoje: comprovante quebrado entre duas partes.
 - [ ] Nada do PDF fica em disco, banco ou log (teste).
 - [x] Enviar o PDF a partir do lançamento de Contas a pagar e confirmar a baixa marca os itens do lançamento como pagos e o lançamento mostra a baixa, sem o financeiro sair da lista.
+- [x] Marcar uma divergência como resolvida grava o que foi feito, quem e quando, e não muda a baixa, a reserva das entrevistas nem o Connect (`test_a_divergence_is_marked_as_resolved_and_nothing_else_changes`); CPF e chave Pix no texto são recusados (`test_the_resolution_note_never_keeps_a_cpf_or_a_pix_key`).
 
 ## Onde está no código
 
@@ -147,3 +153,5 @@ Mensagens iguais às do Connect hoje:
     - a página do comprovante de cada pessoa nos documentos da conta, ligada a ela (`payable_attachments.item_id`, tipo Comprovante, nome "Comprovante Pix - Nome.pdf"), sem contar no limite de 50 documentos;
     - uma linha no histórico.
   - **Exceção ao ADR 0003:** aqui a página de cada pessoa é guardada, como o anexo que o financeiro já fazia à mão. O lote do Connect continua sem guardar o PDF.
+- 2026-12-01 (**revisão da entrega de 30/11**): o texto de "Marcar como resolvida" fica guardado e aparece para todos que veem a tela, então **CPF e o que tem cara de chave Pix** (e-mail, telefone, chave aleatória) são recusados (422), como as observações do cadastro já recusam CPF; a janela mostra o projeto, o Pix mascarado e o valor, avisa que não dá para reabrir e limita o texto a 500 caracteres. Divergências **some do menu** de quem vê só algumas empresas (o servidor já recusava com 403).
+- 2026-11-30 (**divergência resolvida**, Bruno; [registro](../transcricoes/2026-11-30-conferencia-e-divergencias.md)): em Divergências, **Marcar como resolvida** pede o que foi feito e grava quem marcou e quando; a lista tem as abas **Abertas** e **Resolvidas**. **Só registra:** a baixa continua recusada, a reserva das entrevistas fica e nada é reenviado ao Connect (a regra 12 e a reserva de 05/11 não mudam; a Q70 pergunta se resolver deve liberar). Não há reabrir. A tela voltou ao menu em Financeiro.

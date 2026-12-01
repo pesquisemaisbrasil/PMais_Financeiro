@@ -10,7 +10,8 @@
 | Contas a pagar e a receber | Entregue, com importação do sistema antigo, acréscimos, descontos e impostos, recorrência, baixa e recebimento, busca e exportação com o número da conta |
 | Cadastros | Entregue, com as listas e os campos do SGE4B |
 | Comprovantes e baixa | Entregue com o Connect simulado. Pagar de verdade depende das entregas 1 e 2 do Connect |
-| Conferência bancária | Entregue (importar extrato, conciliar, extrato × sistema exportável, saldo do mês, fechamento). Fica "Em breve" no menu, a pedido do Bruno, até a Vivi validar |
+| Conferência bancária | Entregue (importar extrato, conciliar com a linha ao lado e aceitar sugestões em lote, extrato × sistema exportável, saldo do mês, fechamento). No menu desde 30/11, a pedido do Bruno; a validação da Vivi ainda falta |
+| Divergências | No menu desde 30/11, com **Marcar como resolvida**. Os outros tipos (eventos com falha, conferência diária) esperam o Connect real |
 | Relatórios | Relatório do projeto, Fluxo de caixa e DRE (25/11); **Fluxo mensal**, **Recebimentos × ano** e os **favoritos** nas listas e nos relatórios (26/11). O **DRE** com subtotais está no menu desde 27/11; Fluxo de caixa, Fluxo mensal e Recebimentos × ano ficam "Em breve", a pedido do Bruno, e abrem pelo endereço. Faltam o Resultado por projeto e o previsto × realizado, que esperam o Connect |
 | Notas e RPA | **NF pendente** (com Registrar NF) e **RPA do mês** (26/11), com o INSS em Cadastros. Faltam a conferência das notas do portal (arquivo de exemplo), o status da NF vindo do Connect e o CPF/PIS para o RPA (Q15) |
 | Servidor local | Pronto para o João instalar com `make subir-projeto` e o pacote do banco local ([DEPLOY.md](../../DEPLOY.md), [ADR 0026](../architecture/adr/0026-banco-local-no-servidor-e-atualizacao-as-22h.md)) |
@@ -24,7 +25,7 @@
 | 2 | **Datas e responsáveis das entregas do Connect** ([entregas-do-connect](../specs/entregas-do-connect.md)) e a conta `financeiro-dev` | João e o time do Connect | Pagar de verdade, Notas e RPA, adiantamento, o orçamento dos relatórios | PF-58, PF-77, PF-81 |
 | 3 | **Repositório e demonstração públicos?** (Q47) | João | Fechar ou manter o repositório | PF-78 |
 | 4 | **Adiantamento:** como o Financeiro registra (Q63) | João e Vivi | Mostrar o adiantamento e o saldo negativo na tela de pagamento | PF-102, PF-101 |
-| 5 | **Perguntas da Conferência bancária** (Q44, Q45, Q46) e um extrato de exemplo sem dado real | Vivi | Voltar a tela ao menu; o teto da conciliação | PF-79, PF-70 |
+| 5 | **Perguntas da Conferência bancária** (Q44, Q45, Q46) e um extrato de exemplo sem dado real | Vivi | A validação da tela; o teto da conciliação | PF-79, PF-70 |
 | 6 | **LGPD:** prazos de guarda (Q26, Q36), o PDF do comprovante (Q19), a chave Pix (Q22) | DPO | Ligar a limpeza dos registros de login; guardar ou não o PDF | PF-80 |
 | 7 | **Verificação em duas etapas** obrigatória nas contas da empresa, se o Google e a Microsoft voltarem | João | O login por SSO | PF-51 |
 | 8 | **Validação das telas** de Contas a receber, Fluxo de caixa e DRE, e o vínculo das contas com as linhas do DRE | Vivi | Fechar a PF-65 e a parte do DRE | PF-65, PF-76 |
@@ -35,7 +36,7 @@
 ## O que dá para fazer sem esperar ninguém
 
 1. **Notas e RPA, a conferência das notas do portal** (PF-68): importar o arquivo exportado do portal, quando o Bruno mandar um (fica em `importar/`, fora do git; os testes usam dados inventados).
-2. **Débitos pequenos:** a API da Conferência bancária ainda importa extrato de outra conta sem a confirmação que a tela exige; os anexos ainda não têm antivírus nem a rotina de troca da `FILES_MASTER_KEY`.
+2. **Débitos pequenos:** os anexos ainda não têm antivírus nem a rotina de troca da `FILES_MASTER_KEY`.
 
 ## Riscos e limites que precisam ficar à vista
 
