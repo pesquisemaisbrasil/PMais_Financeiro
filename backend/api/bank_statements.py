@@ -2,7 +2,7 @@ from collections.abc import Callable
 from datetime import date
 from typing import Annotated, Any, Literal, TypeVar
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response, UploadFile, status
+from fastapi import APIRouter, Form, HTTPException, Query, Request, Response, UploadFile, status
 from sqlalchemy.exc import IntegrityError
 
 from api.payables import DbSession, FinanceUser
@@ -10,8 +10,11 @@ from core.limiter import limiter
 from core.permissions import require_screen
 from core.statement import UNREADABLE, StatementError
 from schemas.bank_reconciliation import (
+    AcceptIn,
+    AcceptOut,
     ExceptionIn,
     ReconcileIn,
+    StrongSuggestionOut,
     SuggestionOut,
     UndoIn,
 )
@@ -97,14 +100,25 @@ def preview_statement(
     response_model=StatementResult,
     status_code=status.HTTP_201_CREATED,
     description="Importa o extrato: grava só as linhas novas, e reimportar o mesmo extrato não "
-    "duplica. O arquivo não fica guardado",
+    "duplica. O arquivo não fica guardado. O que parece ser de outra conta só entra com "
+    "otherAccountConfirmed",
 )
 @limiter.limit(WRITE_LIMIT)
 def import_statement(
-    request: Request, account_id: int, file: UploadFile, db: DbSession, user: FinanceUser
+    request: Request,
+    account_id: int,
+    file: UploadFile,
+    db: DbSession,
+    user: FinanceUser,
+    otherAccountConfirmed: Annotated[bool, Form()] = False,
 ) -> dict[str, Any]:
     filename, content = _upload(file)
-    return _handle(db, lambda: bank_statement.confirm(db, account_id, filename, content, user))
+    return _handle(
+        db,
+        lambda: bank_statement.confirm(
+            db, account_id, filename, content, user, otherAccountConfirmed
+        ),
+    )
 
 
 @router.get(
@@ -138,9 +152,45 @@ def list_transactions(
     def listing() -> dict[str, Any]:
         result = bank_statement.list_transactions(db, account_id, start, end, page, situation)
         bank_reconciliation.attach_reconciliations(db, result["items"])
+        bank_reconciliation.attach_suggestion_counts(db, result["items"])
         return result
 
     return _handle(db, listing)
+
+
+@router.get(
+    "/bank-accounts/{account_id}/strong-suggestions",
+    response_model=list[StrongSuggestionOut],
+    description="As linhas pendentes com sugestão segura (um lançamento só, mesmo dia ou nome na "
+    "descrição, com a classificação), para aceitar em lote. Não altera nada",
+)
+@limiter.limit(READ_LIMIT)
+def strong_suggestions(
+    request: Request,
+    account_id: int,
+    db: DbSession,
+    _: FinanceUser,
+    start: Annotated[date | None, Query(alias="from")] = None,
+    end: Annotated[date | None, Query(alias="to")] = None,
+) -> list[dict[str, Any]]:
+    return _handle(db, lambda: bank_reconciliation.strong_suggestions(db, account_id, start, end))
+
+
+@router.post(
+    "/bank-accounts/{account_id}/accept-suggestions",
+    response_model=AcceptOut,
+    description="Concilia de uma vez as sugestões seguras que a pessoa conferiu. Tudo ou nada: se "
+    "alguma mudou, nada é gravado",
+)
+@limiter.limit(WRITE_LIMIT)
+def accept_suggestions(
+    request: Request, account_id: int, body: AcceptIn, db: DbSession, user: FinanceUser
+) -> dict[str, int]:
+    return {
+        "accepted": _handle(
+            db, lambda: bank_reconciliation.accept_suggestions(db, account_id, body, user)
+        )
+    }
 
 
 @router.get(

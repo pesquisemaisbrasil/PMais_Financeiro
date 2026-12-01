@@ -10,11 +10,12 @@ como exceção: ficam para a próxima fatia.
 
 import re
 import unicodedata
-from datetime import timedelta
+from collections import Counter
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import func
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from core.crypto import decrypt_payload
@@ -25,14 +26,19 @@ from models.payable import Payable, PayablePayment
 from models.receivable import Receivable, ReceivablePayment
 from models.reference import BankAccount
 from models.user import User
+from schemas.bank_reconciliation import AcceptIn, ReconcileIn
 from services import payable as payable_service
 from services import period_lock
 from services import receivable as receivable_service
 from services.payable import PayableConflict, PayableInvalid
+from services.records import RecordNotFound
 
 ZERO = Decimal("0")
 WINDOW_DAYS = 3
 MAX_SUGGESTIONS = 10
+# shortcut: o lote olha as 200 pendentes mais antigas do período; com mais, filtre o período
+MAX_BULK = 200
+CHANGED = "As sugestões mudaram desde que a lista foi aberta. Abra de novo e confira"
 
 CLASSIFICATIONS: dict[str, str] = {
     "incentivo": "Incentivo",
@@ -67,7 +73,8 @@ def description_of(tx: BankTransaction) -> str:
 
 def _transaction(db: Session, transaction_id: int, lock: bool = False) -> BankTransaction:
     query = db.query(BankTransaction).filter_by(id=transaction_id)
-    tx = (query.with_for_update() if lock else query).first()
+    # com a trava, relê do banco mesmo o que já estava na sessão
+    tx = (query.with_for_update().populate_existing() if lock else query).first()
     if tx is None:
         raise TransactionNotFound
     return tx
@@ -218,6 +225,8 @@ def _outgoing(
                     "paidOn": closest.paidOn,
                     "score": score,
                     "reasons": reasons,
+                    "days": days,
+                    "named": _name_matches(who, words),
                     "classification": _payable_classification(payable, item),
                     "nfNumber": number,
                     "nfIssuedOn": issued,
@@ -274,6 +283,8 @@ def _incoming(
                 "paidOn": closest.receivedOn,
                 "score": score,
                 "reasons": reasons,
+                "days": days,
+                "named": _name_matches(who, words),
                 "classification": "nf" if receivable.documentType == "NF" else "recebimento",
                 "nfNumber": receivable.documentNumber,
                 "nfIssuedOn": receivable.documentDate,
@@ -293,6 +304,127 @@ def suggestions(db: Session, transaction_id: int) -> list[dict[str, Any]]:
     found = _outgoing(db, tx, amount, words) if tx.amount < 0 else _incoming(db, tx, amount, words)
     found.sort(key=lambda s: (-s["score"], s["targetId"], s["itemId"] or 0))
     return found[:MAX_SUGGESTIONS]
+
+
+def _strong(found: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """A sugestão segura, que dá para aceitar em lote: um lançamento sozinho na frente, no mesmo dia
+    ou com o nome na descrição, já com a classificação (e a nota, se for pagamento com NF)."""
+    if not found:
+        return None
+    best = found[0]
+    if len(found) > 1 and found[1]["score"] >= best["score"]:
+        return None
+    if best["days"] != 0 and not best["named"]:
+        return None
+    if best["classification"] is None:
+        return None
+    if best["classification"] == "nf" and not (best["nfNumber"] and best["nfIssuedOn"]):
+        return None
+    return best
+
+
+def _target(suggestion: dict[str, Any]) -> tuple[str, int, int | None]:
+    return suggestion["targetKind"], suggestion["targetId"], suggestion["itemId"]
+
+
+def attach_suggestion_counts(db: Session, items: list[dict[str, Any]]) -> None:
+    """Quantas sugestões tem cada linha pendente da lista (para o selo "Sugestão" ou "Sem par")."""
+    # shortcut: uma busca por linha pendente da página (até 50); juntar numa só se ficar lento
+    for item in items:
+        pending = item.get("reconciliation") is None
+        item["suggestionCount"] = len(suggestions(db, item["id"])) if pending else 0
+
+
+def strong_suggestions(
+    db: Session, account_id: int, start: date | None, end: date | None
+) -> list[dict[str, Any]]:
+    """As linhas pendentes da conta (no período) com sugestão segura, da mais antiga para a mais
+    nova. Lançamento que seria a resposta de duas linhas não entra: aí quem decide é a pessoa. Linha
+    de mês fechado também não."""
+    if db.query(BankAccount.id).filter(BankAccount.id == account_id).first() is None:
+        raise RecordNotFound
+    done = select(BankReconciliation.bank_transaction_id)
+    # Um lançamento casa com linhas até WINDOW_DAYS antes ou depois dele: a linha que disputa o
+    # lançamento de uma linha do período está, no máximo, a 2 × WINDOW_DAYS do período.
+    reach = timedelta(days=2 * WINDOW_DAYS)
+    query = db.query(BankTransaction).filter(
+        BankTransaction.bank_account_id == account_id, BankTransaction.id.not_in(done)
+    )
+    if start:
+        query = query.filter(BankTransaction.postedOn >= start - reach)
+    if end:
+        query = query.filter(BankTransaction.postedOn <= end + reach)
+    window = query.order_by(BankTransaction.postedOn, BankTransaction.id).all()
+    # shortcut: uma busca de sugestões por linha pendente da janela; juntar numa só se ficar lento
+    candidates = {tx.id: suggestions(db, tx.id) for tx in window}
+    # Lançamento que serviria a duas linhas fica de fora, mesmo que a outra linha não seja segura
+    # ou esteja fora do período: aí quem decide é a pessoa (Ajuste de 30/11, revisão de 01/12).
+    claimed = Counter(
+        target for found in candidates.values() for target in {_target(s) for s in found}
+    )
+    in_period = [
+        tx
+        for tx in window
+        if (start is None or tx.postedOn >= start) and (end is None or tx.postedOn <= end)
+    ]
+    found: list[dict[str, Any]] = []
+    for tx in in_period[:MAX_BULK]:
+        try:
+            _period_open(db, tx)
+        except PayableConflict:
+            continue
+        best = _strong(candidates[tx.id])
+        if best is None or claimed[_target(best)] != 1:
+            continue
+        found.append(
+            {
+                "transactionId": tx.id,
+                "postedOn": tx.postedOn,
+                "description": description_of(tx),
+                "amount": tx.amount,
+                "suggestion": best,
+            }
+        )
+    return found
+
+
+def accept_suggestions(db: Session, account_id: int, data: AcceptIn, user: User) -> int:
+    """Concilia de uma vez as sugestões seguras que a pessoa conferiu. Tudo ou nada: se uma delas
+    mudou (outra pessoa conciliou, a baixa mudou), nada é gravado. A classificação e a nota são as
+    do lançamento, nunca as que vierem da tela."""
+    current = {
+        item["transactionId"]: item["suggestion"]
+        for item in strong_suggestions(db, account_id, data.start, data.end)
+    }
+    # O que foi lido para montar as sugestões pode mudar até a trava: tudo é relido depois dela.
+    db.expire_all()
+    # Trava todas as linhas escolhidas, em ordem, antes de qualquer lançamento: duas conciliações ao
+    # mesmo tempo nunca esperam uma pela outra em ordem trocada (deadlock).
+    chosen_ids = sorted({chosen.transactionId for chosen in data.items})
+    db.query(BankTransaction).filter(BankTransaction.id.in_(chosen_ids)).order_by(
+        BankTransaction.id
+    ).with_for_update().all()
+    for chosen in data.items:
+        suggestion = current.pop(chosen.transactionId, None)
+        target = (chosen.targetKind, chosen.targetId, chosen.itemId)
+        if suggestion is None or _target(suggestion) != target:
+            raise PayableConflict(CHANGED)
+        _reconcile(
+            db,
+            chosen.transactionId,
+            ReconcileIn(
+                targetKind=chosen.targetKind,
+                targetId=chosen.targetId,
+                itemId=chosen.itemId,
+                classification=suggestion["classification"],
+                nfNumber=suggestion["nfNumber"],
+                nfIssuedOn=suggestion["nfIssuedOn"],
+            ),
+            user,
+        )
+        db.flush()  # a próxima linha precisa enxergar o que esta ligou
+    db.commit()
+    return len(data.items)
 
 
 def _period_open(db: Session, tx: BankTransaction) -> None:
@@ -316,6 +448,12 @@ def _classification(value: str | None) -> str | None:
 
 def reconcile(db: Session, transaction_id: int, data: Any, user: User) -> None:
     """Liga a linha ao lançamento (e à pessoa). Tudo ou nada: uma recusa não deixa nada gravado."""
+    _reconcile(db, transaction_id, data, user)
+    db.commit()
+
+
+def _reconcile(db: Session, transaction_id: int, data: Any, user: User) -> None:
+    """A ligação sem o commit, para a conciliação de uma linha e para o lote."""
     tx = _transaction(db, transaction_id, lock=True)
     _period_open(db, tx)
     if db.query(BankReconciliation.id).filter_by(bank_transaction_id=tx.id).first():
@@ -357,7 +495,6 @@ def reconcile(db: Session, transaction_id: int, data: Any, user: User) -> None:
         f"Conciliou {format_brl(amount)} com a {where} #{data.targetId} "
         f"({CLASSIFICATIONS[classification]})",
     )
-    db.commit()
 
 
 def _link_payable(
@@ -367,6 +504,7 @@ def _link_payable(
         db.query(Payable)
         .filter(Payable.id == data.targetId, Payable.deletedAt.is_(None))
         .with_for_update(of=Payable)
+        .populate_existing()
         .first()
     )
     if payable is None:
@@ -420,6 +558,7 @@ def _link_receivable(
         db.query(Receivable)
         .filter(Receivable.id == receivable_id, Receivable.deletedAt.is_(None))
         .with_for_update(of=Receivable)
+        .populate_existing()
         .first()
     )
     if receivable is None:

@@ -30,6 +30,9 @@ PAGE_SIZE = 50
 SAMPLE_SIZE = 10
 _CHUNK = 500  # o IN do SQL em pedaços, para qualquer banco aceitar
 OTHER_ACCOUNT = "O arquivo parece ser de outra conta bancária. Confira se escolheu a conta certa."
+CONFIRM_OTHER_ACCOUNT = (
+    "O arquivo parece ser de outra conta bancária. Para importar mesmo assim, marque a confirmação"
+)
 
 
 def _account(db: Session, account_id: int, lock: bool = False) -> BankAccount:
@@ -139,13 +142,22 @@ def _associated_data(account_id: int, key: str) -> str:
 
 
 def confirm(
-    db: Session, account_id: int, filename: str, content: bytes, user: User
+    db: Session,
+    account_id: int,
+    filename: str,
+    content: bytes,
+    user: User,
+    other_account_confirmed: bool = False,
 ) -> dict[str, Any]:
-    """Grava só as linhas novas: reimportar o mesmo extrato não muda nada. O arquivo não fica."""
+    """Grava só as linhas novas: reimportar o mesmo extrato não muda nada. O arquivo não fica.
+    O que parece ser de outra conta só entra com a confirmação, porque a linha não se apaga."""
     account = _account(db, account_id, lock=True)  # dois envios ao mesmo tempo esperam um ao outro
     if not account.active:
         raise PayableConflict("Essa conta bancária está inativa")
     parsed = parse_statement(content)
+    mismatch = _same_account(parsed.account_digits, account.accountNumber) is False
+    if mismatch and not other_account_confirmed:
+        raise PayableConflict(CONFIRM_OTHER_ACCOUNT)
     fresh, duplicates = _split(db, account, parsed)
     start, end = _period(parsed)
     result: dict[str, Any] = {
@@ -194,6 +206,8 @@ def confirm(
             text=(
                 f"Importou extrato: {len(fresh)} linhas novas e {duplicates} repetidas "
                 f"({start:%d/%m/%Y} a {end:%d/%m/%Y})"
+                # quem passou por cima do aviso de outra conta fica no histórico (revisão de 01/12)
+                + (", mesmo parecendo de outra conta" if mismatch else "")
             ),
         )
     )
