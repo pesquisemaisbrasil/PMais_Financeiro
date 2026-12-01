@@ -282,6 +282,17 @@ Pedido do Bruno ([registro](../transcricoes/2026-11-30-conferencia-e-divergencia
 3. **Aceitar sugestões** aparece quando há conta paga no mesmo dia (ou com o nome na descrição) e classificação preenchida. Confira a lista e confirme.
 4. Em **Financeiro → Divergências**, uma baixa recusada pelo Connect pode ser marcada como resolvida, com o que foi feito.
 
+## Integração com o Connect: contrato e conexão de produção só leitura (01/12/2026)
+
+O time do Connect publicou o lado dele completo e um plano em fases para o nosso ([registro](../transcricoes/2026-12-01-plano-da-integracao-com-o-connect.md), [ADR 0031](../architecture/adr/0031-integracao-com-o-connect-contrato-copiado-e-trava-de-escrita.md)). Entram a **fase 0** (o contrato copiado e conferido por teste, token renovado 60 s antes, `X-Request-Id`) e a preparação para ler o **Connect de produção**: a API entra na rede interna do Connect, a escrita fica travada até a virada e o `make conferir-connect` lê sem gravar nada. Q4, Q63 e Q66 decididas. Próximas fases: 1 adiantamento na baixa, 2 eventos, 3 orçamento e NF, 4 desfazer baixa, 5 operação, 6 campos novos e devolução.
+
+**Como testar:**
+
+1. Em `backend/`: `pytest tests/test_contract_v1.py tests/test_connect_http.py tests/test_connect_prod_check.py tests/test_confirmation.py`.
+2. No servidor, depois que o João criar a conta `financeiro-prod` só com os escopos de leitura: preencha no `deploy/.env` o `CONNECT_BASE_URL=http://connect-prod-api:8000`, o `CONNECT_CLIENT_ID`, o `CONNECT_CLIENT_SECRET`, o `CONNECT_NETWORK=pmais-integracao-prod` e deixe `CONNECT_WRITES_ENABLED=false`; rode `make subir` e `make conferir-connect` ([DEPLOY.md, seção 11](../../DEPLOY.md)).
+3. Com a escrita travada, **Confirmar baixa** de um PDF do Connect responde "A baixa pelo P+ Connect ainda não está ligada" e nada muda.
+4. Em Cadastros → Projetos não há mais **Atualizar do Connect** até a fase 6: o projeto do Connect não entra nem muda nada nesta lista. O **Trazer do Connect** da janela de comprovantes continua.
+
 ## Como testar
 
 Cada módulo, ao ser entregue, ganha aqui o roteiro manual de teste (como no roadmap do Connect).

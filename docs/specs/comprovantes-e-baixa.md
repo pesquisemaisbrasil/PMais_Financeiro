@@ -90,6 +90,7 @@ Mensagens iguais às do Connect hoje:
 | Parte acima de 25 MB | 413 | Parte grande demais — divida o PDF em partes menores |
 | Índice da parte fora do lote | 422 | Parte fora do intervalo deste envio |
 | `parts` fora de 1–10000, `page_offset` negativo ou > 100000 | 422 | (validação) |
+| Confirmar baixa com a escrita no Connect travada (antes da virada) | 409 | A baixa pelo P+ Connect ainda não está ligada: ela liga no dia da virada. Nenhum Pix foi baixado. |
 | Marcar como resolvida sem dizer o que foi feito | 422 | Diga o que foi feito |
 | Marcar como resolvida com CPF ou chave Pix no texto | 422 | Não escreva CPF nem chave Pix no que foi feito: eles não são guardados |
 | Marcar como resolvida o que não é baixa recusada (inexistente ou aplicada) | 404 | Divergência não encontrada |
@@ -153,5 +154,6 @@ Mensagens iguais às do Connect hoje:
     - a página do comprovante de cada pessoa nos documentos da conta, ligada a ela (`payable_attachments.item_id`, tipo Comprovante, nome "Comprovante Pix - Nome.pdf"), sem contar no limite de 50 documentos;
     - uma linha no histórico.
   - **Exceção ao ADR 0003:** aqui a página de cada pessoa é guardada, como o anexo que o financeiro já fazia à mão. O lote do Connect continua sem guardar o PDF.
+- 2026-12-01 (**escrita no Connect travada até a virada**, [ADR 0031](../architecture/adr/0031-integracao-com-o-connect-contrato-copiado-e-trava-de-escrita.md)): com `CONNECT_WRITES_ENABLED` desligado, **Confirmar baixa** de PDF do Connect responde 409 antes de pedir o código do autenticador e antes de gravar qualquer coisa, e o laço de envio não mexe nos pedidos que esperam o Connect.
 - 2026-12-01 (**revisão da entrega de 30/11**): o texto de "Marcar como resolvida" fica guardado e aparece para todos que veem a tela, então **CPF e o que tem cara de chave Pix** (e-mail, telefone, chave aleatória) são recusados (422), como as observações do cadastro já recusam CPF; a janela mostra o projeto, o Pix mascarado e o valor, avisa que não dá para reabrir e limita o texto a 500 caracteres. Divergências **some do menu** de quem vê só algumas empresas (o servidor já recusava com 403).
 - 2026-11-30 (**divergência resolvida**, Bruno; [registro](../transcricoes/2026-11-30-conferencia-e-divergencias.md)): em Divergências, **Marcar como resolvida** pede o que foi feito e grava quem marcou e quando; a lista tem as abas **Abertas** e **Resolvidas**. **Só registra:** a baixa continua recusada, a reserva das entrevistas fica e nada é reenviado ao Connect (a regra 12 e a reserva de 05/11 não mudam; a Q70 pergunta se resolver deve liberar). Não há reabrir. A tela voltou ao menu em Financeiro.

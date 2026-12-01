@@ -1,5 +1,7 @@
 # Integração com o P+ Connect
 
+> **Histórico desde 01/12/2026.** O contrato que vale é o `docs/integracao/contrato-api.md` do repositório do Connect e os exemplos de `contract/v1/`, copiados em `backend/tests/contract/v1/` ([ADR 0031](../architecture/adr/0031-integracao-com-o-connect-contrato-copiado-e-trava-de-escrita.md)). Este documento é anterior ao adiantamento, à situação fiscal, ao cancelamento e à devolução.
+
 Como o Financeiro e o P+ Connect conversam: identidade de serviço, contrato da API nos dois sentidos, eventos, idempotência, testes locais e reconciliação quando algo falha. Este é o contrato que os dois times implementam. Mudou aqui, muda nos dois lados.
 
 **Atualização de 12/11/2026:** o João mandou o guia do **Connect de dev** ([connect-dev-integracao-financeiro](../connect-dev-integracao-financeiro.md)), que descreve as rotas, os escopos, os erros e o webhook já no ar **no dev**. Onde este documento e o guia divergirem, vale o guia (é o que o Connect entrega). O Financeiro confere o dev com [testar-com-o-connect-dev](../operations/testar-com-o-connect-dev.md). Em produção, essas rotas só existem na rede interna.

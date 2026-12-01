@@ -1,5 +1,7 @@
 # Adiantamento no P+ Connect: o que muda para o sistema Financeiro
 
+> **Superado em parte (01/12/2026).** Desde 25/11 o adiantamento é **a pagar** no Connect (ADR 0041 de lá) e o Financeiro o paga na mesma baixa, com `advanceIds` (Q63 decidida, [registro](../transcricoes/2026-12-01-plano-da-integracao-com-o-connect.md)). O "nunca pagar o adiantamento pela integração" abaixo não vale mais; o contrato está em `backend/tests/contract/v1/`.
+
 Relatório para quem desenvolve o sistema Financeiro. Explica o adiantamento, a conta do "a pagar", o que muda no contrato da integração (`/integrations/v1`) e o que o Financeiro precisa fazer do lado dele.
 
 Referências no repositório do Connect: `docs/integracao/contrato-api.md` (seções 4.1, 4.2, 4.2.1 e 4.6, e a tabela "Mudanças do v1"), `docs/integracao/guia-financeiro-*.md` e os exemplos em `contract/v1/`.

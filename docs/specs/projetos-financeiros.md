@@ -6,7 +6,7 @@ Contrato da **visão financeira** do projeto: receita, custo, provisão, margem 
 
 ## Comportamento
 
-- **O projeto chega sozinho do Connect**, com código, nome, datas, orçamento por itens e situação. O Financeiro não cria projeto, não muda a situação e não altera o orçamento [Reunião 21/10 3:00, 33:26; E5].
+- **O projeto chega sozinho do Connect** (suspenso até a fase 6 da integração, que traz a empresa do projeto: Ajuste de 01/12), com código, nome, datas, orçamento por itens e situação. O Financeiro não cria projeto, não muda a situação e não altera o orçamento [Reunião 21/10 3:00, 33:26; E5].
 - **O que o financeiro completa aqui:**
   - valor vendido (receita);
   - mês de **venda** e mês de **execução**, que são diferentes: vende num ano e executa no outro [S1 08:25];
@@ -33,7 +33,7 @@ Contrato da **visão financeira** do projeto: receita, custo, provisão, margem 
 
 ## Critérios de aceite
 
-- [ ] Um projeto criado no Connect aparece aqui sem digitação, e o financeiro só completa receita e meses.
+- [ ] Um projeto criado no Connect aparece aqui sem digitação, e o financeiro só completa receita e meses (fase 6 da integração).
 - [ ] O relatório do projeto lista orçamento, lançado, pago, a pagar, saldo e os anexos de todos os seus lançamentos de Contas a pagar, e cada lançamento abre ao ser clicado.
 - [ ] Um projeto vendido em dez/2025 e executado em mar/2026 aparece nos dois filtros (venda e execução).
 - [ ] Incentivo marcado como "link do cliente" não gera título a pagar, mas aparece como informativo no planejado × realizado.
@@ -57,6 +57,7 @@ Origem do requisito:
 
 ## Ajustes
 
+- 2026-12-01 (**o projeto do Connect não entra nem muda nada aqui até a fase 6**, [ADR 0031](../architecture/adr/0031-integracao-com-o-connect-contrato-copiado-e-trava-de-escrita.md)): com o Connect de produção ligado, o botão criaria cerca de 1.400 projetos reais sem empresa na base importada, e o número do Connect pode coincidir com o código de um projeto do sistema antigo, até de outra empresa, trocando o título dele. Até a fase 6 da integração ligar o `company` do Connect (Pesquise+ ou IHEA) à empresa daqui, a sincronização só preenche o espelho dos comprovantes e o botão sai de Cadastros. O `make conferir-connect` mostra quantos números coincidem.
 - 2026-10-21: o projeto **fica no Connect** e o supervisor administra tudo lá ([decisões do PO após a reunião de 21/10](../transcricoes/2026-10-21-decisoes-pos-reuniao.md), D4). O ciclo de vida e a aprovação do orçamento descritos aqui precisam ser revistos (pergunta Q16, resolvida em 23/10: ver o ajuste abaixo).
 - 2026-10-23: **resolvida a Q16.** O ciclo de vida do projeto, o orçamento por itens e o gasto ficam no **Connect**, com o papel de **coordenador** (cria o projeto, atribui o supervisor, muda orçamento e preço com histórico e lança o gasto dos itens que não são entrevista); o supervisor só lança entrevistas nos projetos atribuídos ([decisões do PO](../transcricoes/2026-10-23-respostas-do-financeiro-e-decisoes-do-po.md), E1 a E5). Este spec deve ser reduzido à **visão financeira** do projeto (receita, custo, provisão, margem), sem ciclo de vida próprio.
 - 2026-11-03: a tela por projeto vira **relatório do projeto** (orçamento, lançado, pago, a pagar, saldo e anexos), e o pagamento fica em Contas a pagar; o tipo do projeto, "tem incentivo" e o prazo do incentivo entram na ficha ([kickoff com o financeiro](../transcricoes/2026-11-03-kickoff-com-o-financeiro.md), K4, K7).

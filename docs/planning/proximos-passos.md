@@ -9,7 +9,7 @@
 | Login (senha, autenticador, códigos de recuperação, computador liberado, senha inicial de primeiro acesso) | Entregue. A tela oferece só e-mail e senha; o Google e a Microsoft estão desligados até as contas da empresa existirem |
 | Contas a pagar e a receber | Entregue, com importação do sistema antigo, acréscimos, descontos e impostos, recorrência, baixa e recebimento, busca e exportação com o número da conta |
 | Cadastros | Entregue, com as listas e os campos do SGE4B |
-| Comprovantes e baixa | Entregue com o Connect simulado. Pagar de verdade depende das entregas 1 e 2 do Connect |
+| Comprovantes e baixa | Entregue com o Connect simulado. O Connect entregou tudo em 30/11; o Financeiro segue o plano em fases ([ADR 0031](../architecture/adr/0031-integracao-com-o-connect-contrato-copiado-e-trava-de-escrita.md)): a fase 0 (contrato) e a leitura do Connect de produção estão prontas, com a escrita travada até a virada |
 | Conferência bancária | Entregue (importar extrato, conciliar com a linha ao lado e aceitar sugestões em lote, extrato × sistema exportável, saldo do mês, fechamento). No menu desde 30/11, a pedido do Bruno; a validação da Vivi ainda falta |
 | Divergências | No menu desde 30/11, com **Marcar como resolvida**. Os outros tipos (eventos com falha, conferência diária) esperam o Connect real |
 | Relatórios | Relatório do projeto, Fluxo de caixa e DRE (25/11); **Fluxo mensal**, **Recebimentos × ano** e os **favoritos** nas listas e nos relatórios (26/11). O **DRE** com subtotais está no menu desde 27/11; Fluxo de caixa, Fluxo mensal e Recebimentos × ano ficam "Em breve", a pedido do Bruno, e abrem pelo endereço. Faltam o Resultado por projeto e o previsto × realizado, que esperam o Connect |
@@ -24,17 +24,18 @@
 | 1 | **Instalar o servidor** com o pacote do banco local (o Bruno entrega o pacote por um canal seguro) | João | A equipe usar o Financeiro com os dados reais | — |
 | 2 | **Datas e responsáveis das entregas do Connect** ([entregas-do-connect](../specs/entregas-do-connect.md)) e a conta `financeiro-dev` | João e o time do Connect | Pagar de verdade, Notas e RPA, adiantamento, o orçamento dos relatórios | PF-58, PF-77, PF-81 |
 | 3 | **Repositório e demonstração públicos?** (Q47) | João | Fechar ou manter o repositório | PF-78 |
-| 4 | **Adiantamento:** como o Financeiro registra (Q63) | João e Vivi | Mostrar o adiantamento e o saldo negativo na tela de pagamento | PF-102, PF-101 |
+| 4 | **Conta `financeiro-prod` no Connect**, por enquanto só com os escopos de leitura (`projects:read,payables:read,interviewers:read,events:read`; os de escrita na virada), com o segredo direto no `deploy/.env` do servidor, e depois o destino do webhook (`webhook-set`, quando a fase 2 estiver no servidor) | João | Rodar `make conferir-connect` em produção e, depois, receber os eventos | — |
 | 5 | **Perguntas da Conferência bancária** (Q44, Q45, Q46) e um extrato de exemplo sem dado real | Vivi | A validação da tela; o teto da conciliação | PF-79, PF-70 |
 | 6 | **LGPD:** prazos de guarda (Q26, Q36), o PDF do comprovante (Q19), a chave Pix (Q22) | DPO | Ligar a limpeza dos registros de login; guardar ou não o PDF | PF-80 |
 | 7 | **Verificação em duas etapas** obrigatória nas contas da empresa, se o Google e a Microsoft voltarem | João | O login por SSO | PF-51 |
 | 8 | **Validação das telas** de Contas a receber, Fluxo de caixa e DRE, e o vínculo das contas com as linhas do DRE | Vivi | Fechar a PF-65 e a parte do DRE | PF-65, PF-76 |
 | 9 | **Quem vê quais empresas** (Q65): o admin já escolhe em Acessos | Vivi | Configurar o acesso de cada pessoa no servidor | — |
-| 10 | **Conferência dos lançamentos do Connect** antes de virar conta a pagar, NF repetida e data de pagamento (Q66) | João e Vivi | O desenho da entrega do Connect | — |
+| 10 | **Confirmar no PR da integração** as decisões que os docs do Connect dão como tomadas (Q4, Q63 e Q66) e a ordem das fases | João | Seguir com as fases 1 a 6 sem refazer | — |
 | 11 | **Começar a usar só o sistema novo** (Q68): zerar e importar de novo, ou completar as baixas | Bruno, João e Marco | Atualizar os dados desde 23/11 e a equipe largar o sistema antigo | — |
 
 ## O que dá para fazer sem esperar ninguém
 
+0. **Integração com o Connect, fases 1 a 6** (ordem do plano do Connect, [ADR 0031](../architecture/adr/0031-integracao-com-o-connect-contrato-copiado-e-trava-de-escrita.md)): 1 adiantamento na baixa (`advanceIds`, saldo por pessoa); 2 webhook, feed a cada 5 min e conferência diária; 3 orçamento, ROC e situação do projeto, diária, NF pendente e chave trocada; 4 desfazer baixa; 5 registro das chamadas e roteiro da virada; 6 empresa, cliente e datas do projeto e a devolução do lançamento. **Condição da virada, fora do plano do Connect:** o lançamento do Connect virar conta a pagar (lançamento agrupado) e a planilha de pagamentos com a chave completa (`payment-data`, só em memória).
 1. **Notas e RPA, a conferência das notas do portal** (PF-68): importar o arquivo exportado do portal, quando o Bruno mandar um (fica em `importar/`, fora do git; os testes usam dados inventados).
 2. **Débitos pequenos:** os anexos ainda não têm antivírus nem a rotina de troca da `FILES_MASTER_KEY`.
 

@@ -1,5 +1,7 @@
 # P+ Connect (DEV): integração com o Financeiro
 
+> **Histórico desde 01/12/2026.** Vale o contrato copiado em `backend/tests/contract/v1/` ([ADR 0031](architecture/adr/0031-integracao-com-o-connect-contrato-copiado-e-trava-de-escrita.md)); os endereços de dev continuam valendo para o roteiro de [testar-com-o-connect-dev](operations/testar-com-o-connect-dev.md).
+
 Guia para testar a integração no ambiente de **dev**. Contrato completo no repositório: `docs/integracao/contrato-api.md`; exemplos de cada rota, erro e evento em `contract/v1/`.
 
 > Dev tem **só dado fictício**. Nunca use dado real aqui.

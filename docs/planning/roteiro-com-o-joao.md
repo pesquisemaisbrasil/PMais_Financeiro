@@ -86,7 +86,7 @@ Resumo, com a proposta de cada uma. O detalhe está na [pauta](pauta-para-o-joao
 |---|---|---|
 | D3 (Q20) | A baixa pede reautenticação para quem entra por Google ou Microsoft? | Sim, sempre, antes de "Confirmar baixa" |
 | D4 (Q18, Q19) | Qual produto substitui o MinIO? O PDF do comprovante fica guardado? | Manter o PDF descartado no fluxo de comprovantes até o DPO responder. **Novo:** a tela Incentivos já anexa o PDF de comprovante ao lançamento (provisório, pedido do Bruno); se o DPO disser "não guardar", essa função sai |
-| D5 (Q4, Q8) | Cancelar baixa existe? A partir de que valor há dupla aprovação? | Não existe até haver uso real; se vier, com dupla aprovação |
+| D5 (Q4, Q8) | Cancelar baixa existe? A partir de que valor há dupla aprovação? | **Q4 decidida** (docs do Connect, adotada em 01/12): existe para a baixa da integração, "aprovado por" opcional; confirmar no PR. Dupla aprovação e quem pode: Q71 (Vivi). Q8 continua |
 | D6 (Q22, Q23) | Pode guardar a chave Pix do respondente e o CPF de fornecedor? | Manter só a chave **mascarada** e só CNPJ de fornecedor |
 | D7 (F3) | Plano de contas completo e linhas do DRE | Vivi e direção entregam a lista oficial |
 | D8 (F23, F25) | Tipo de projeto, "tem incentivo" e prazo se marcam no Connect ou no Financeiro? Entrevistador: um lançamento por projeto e data, ou por ciclo? | Hoje no Financeiro; um lançamento por projeto e data |
