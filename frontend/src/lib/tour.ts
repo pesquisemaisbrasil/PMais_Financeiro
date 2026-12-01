@@ -132,19 +132,19 @@ export const SCREEN_TOURS: Record<string, TourStep[]> = {
     {
       target: "extrato",
       title: "As linhas do extrato",
-      text: "Da mais nova para a mais antiga. De e Até limitam o período, e as abas separam as linhas Pendentes, Conciliadas e Exceções. Conciliar liga a linha a uma conta paga, do mesmo valor. Se nenhuma servir, marque como exceção e escreva o motivo. Desfazer devolve a linha a Pendente.",
+      text: "Da mais nova para a mais antiga. De e Até limitam o período, e as abas separam Pendentes, Conciliadas e Exceções. Clique numa linha para ver ao lado os lançamentos pagos do mesmo valor: conciliar, marcar exceção com o motivo ou desfazer. O selo Sugestão mostra que há um lançamento provável, e Aceitar sugestões concilia de uma vez as seguras, depois de você conferir.",
     },
   ],
   "/divergencias": [
     {
       target: "tela",
       title: "Divergências",
-      text: "Aqui aparecem as baixas que o Connect recusou. O Pix já saiu do banco, mas o Connect não aceitou marcar as entrevistas como pagas. Nada é corrigido sozinho: confira com o time do Connect e decida o que fazer.",
+      text: "Aqui aparecem as baixas que o Connect recusou. O Pix já saiu do banco, mas o Connect não aceitou marcar as entrevistas como pagas. Nada é corrigido sozinho: confira com o time do Connect e, resolvido, marque como resolvida com o que foi feito.",
     },
     {
       target: "lista",
       title: "O que o Connect disse",
-      text: "Cada baixa recusada vira uma linha com o projeto, de quem veio o Pix, o valor, o dia e a resposta do Connect. A referência ajuda o time do Connect a achar a baixa. Sem linhas, toda baixa foi aceita.",
+      text: "Cada baixa recusada vira uma linha com o projeto, de quem veio o Pix, o valor, o dia e a resposta do Connect. A referência ajuda o time do Connect a achar a baixa. Marcar como resolvida só registra: o pagamento não muda. As resolvidas ficam na outra aba.",
     },
   ],
   "/cadastros": [

@@ -133,6 +133,7 @@ def test_a_blocked_screen_is_refused_even_calling_the_api_directly(
         ("contas-a-pagar", "get", "/payables"),
         ("conferencia-bancaria", "get", "/bank-accounts/1/statements"),
         ("divergencias", "get", "/finance/divergences"),
+        ("divergencias", "post", "/finance/divergences/fin-pay-000001/resolve"),
         ("relatorio-projeto", "get", "/reports/projects"),
         ("fluxo-de-caixa", "get", "/reports/cash-flow?start=2026-11-01&end=2026-11-30"),
         ("dre", "get", "/reports/dre?start=2026-11-01&end=2026-11-30"),

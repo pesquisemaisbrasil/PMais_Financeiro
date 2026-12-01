@@ -52,7 +52,7 @@ test("conta bancária com os dados do banco e extrato importado sem duplicar", a
   await expect(account).toContainText("CC");
   await expect(account).toContainText("98765-4");
 
-  // ---- Conferência bancária: importar o extrato (no menu, "Em breve" desde 24/11; abre pelo endereço) ----
+  // ---- Conferência bancária: importar o extrato (no menu de novo desde 30/11) ----
   await page.goto("/conferencia-bancaria");
   await expect(page.getByRole("heading", { name: "Conferência bancária" })).toBeVisible();
   await page.getByRole("combobox", { name: "Conta bancária" }).click();
@@ -130,7 +130,8 @@ test("conta bancária com os dados do banco e extrato importado sem duplicar", a
   await expect(importOther).toBeDisabled();
   await importer.getByLabel(/Conferi: este extrato é mesmo da conta/).check();
   await expect(importOther).toBeEnabled();
-  await importer.getByRole("button", { name: "Cancelar" }).click();
+  await importOther.click(); // o servidor só aceita com a confirmação
+  await expect(page.getByText("1 linha importada.")).toBeVisible();
 
   // O período filtra as linhas e os totais
   await page.getByLabel("De", { exact: true }).fill("2030-03-06");
@@ -138,7 +139,7 @@ test("conta bancária com os dados do banco e extrato importado sem duplicar", a
   await expect(page.getByText("1 linha · página 1 de 1")).toBeVisible();
   await expect(page.getByRole("row", { name: /PIX RECEBIDO Conciliação/ })).toBeVisible();
   await page.getByRole("button", { name: "Limpar período" }).click();
-  await expect(page.getByText("4 linhas · página 1 de 1")).toBeVisible();
+  await expect(page.getByText("5 linhas · página 1 de 1")).toBeVisible();
 
   // Conta com extrato não se exclui: só se inativa
   await page.goto("/cadastros?aba=bankAccounts");
@@ -181,13 +182,13 @@ test("conciliar a última linha da última página volta para a página que exis
   await expect(page.getByText("51 linhas · página 2 de 2")).toBeVisible();
 
   // Marcar a única linha da página 2 como exceção: a lista fica com 50 e volta para a página 1
-  await page.getByRole("button", { name: "Conciliar PIX ENVIADO LINHA 00" }).click();
-  const dialog = page.getByRole("dialog");
-  await dialog.getByRole("tab", { name: "Marcar exceção" }).click();
-  await dialog.getByLabel("Motivo *").fill("Teste de paginação");
-  await dialog.getByRole("combobox", { name: "Classificação" }).click();
+  await page.getByRole("button", { name: "PIX ENVIADO LINHA 00", exact: true }).click();
+  const panel = page.getByRole("complementary", { name: "Linha escolhida" });
+  await panel.getByRole("button", { name: "Marcar exceção" }).click();
+  await panel.getByLabel("Motivo *").fill("Teste de paginação");
+  await panel.getByRole("combobox", { name: "Classificação" }).click();
   await page.getByRole("option", { name: "Tarifa", exact: true }).click();
-  await dialog.getByRole("button", { name: "Marcar exceção" }).last().click();
+  await panel.getByRole("button", { name: "Confirmar exceção" }).click();
   await expect(page.getByText("Linha marcada como exceção.")).toBeVisible();
 
   await expect(page.getByRole("tab", { name: "Pendentes 50" })).toBeVisible();

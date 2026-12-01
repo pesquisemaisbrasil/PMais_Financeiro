@@ -2,17 +2,20 @@
 import itertools
 import logging
 from collections.abc import Callable
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from models.bank_reconciliation import BankReconciliation, BankReconciliationEvent
 from models.payable import Payable
+from models.period_closing import PeriodClosing
 from models.reference import Customer, ExpenseCategory, Supplier
 from models.user import User
+from services import bank_reconciliation
 from services.auth import create_access_token
 from services.payable import today
 from tests.test_bank_statements import NAME, ofx, rows, send
@@ -65,8 +68,9 @@ def paid(
     back: int = 1,
     description: str = "Impressão de questionários",
     account: Any = None,
+    **fields: Any,
 ) -> int:
-    payable = create(client, auth, world, amount=amount, description=description)
+    payable = create(client, auth, world, amount=amount, description=description, **fields)
     response = client.post(
         f"/payables/{payable['id']}/payments",
         json=payment(
@@ -820,3 +824,194 @@ def test_the_reconciliation_routes_need_a_finance_login(
                 path, headers=header, **({"json": payload} if payload else {})
             )
             assert response.status_code == expected, (method, path, expected)
+
+
+# ---------------------------------------- sugestões seguras, em lote
+
+
+def invoice(number: str = "5521") -> dict[str, str]:
+    """A nota preenchida no lançamento: com ela a sugestão já vem classificada como "nf"."""
+    return {"documentType": "NF", "documentNumber": number, "documentDate": day(2).isoformat()}
+
+
+def strong(client: TestClient, auth: dict[str, str], account_id: int) -> list[dict[str, Any]]:
+    response = client.get(f"/bank-accounts/{account_id}/strong-suggestions", headers=auth)
+    assert response.status_code == 200, response.text
+    return list(response.json())
+
+
+def accept(client: TestClient, auth: dict[str, str], account_id: int, chosen: list[Any]) -> Any:
+    items = [
+        {
+            "transactionId": item["transactionId"],
+            "targetKind": item["suggestion"]["targetKind"],
+            "targetId": item["suggestion"]["targetId"],
+            "itemId": item["suggestion"]["itemId"],
+        }
+        for item in chosen
+    ]
+    return client.post(
+        f"/bank-accounts/{account_id}/accept-suggestions", json={"items": items}, headers=auth
+    )
+
+
+def test_only_the_safe_suggestions_can_be_accepted_in_batch(
+    client: TestClient, auth: dict[str, str], world: dict[str, Any], db_session: Session
+) -> None:
+    account = world["account"].id
+    same_day = paid(client, auth, world, amount="100.00", back=0, **invoice())
+    named = paid(client, auth, world, amount="101.00", back=1, **invoice())
+    paid(client, auth, world, amount="102.00", back=1, **invoice())  # outro dia, sem nome
+    paid(client, auth, world, amount="103.00", back=0, **invoice("1"))  # empate entre duas
+    paid(client, auth, world, amount="103.00", back=0, **invoice("2"))
+    paid(client, auth, world, amount="104.00", back=0)  # sem classificação
+    # nota sem número (lançamento antigo; a tela hoje exige o número ao marcar NF)
+    no_number = paid(client, auth, world, amount="105.00", back=0)
+    db_session.get(Payable, no_number).documentType = "NF"  # type: ignore[union-attr]
+    db_session.commit()
+    paid(client, auth, world, amount="106.00", back=0, **invoice())  # duas linhas para uma
+    first, second, *others = load(
+        client,
+        auth,
+        db_session,
+        account,
+        (day(0), "-100.00", "PIX ENVIADO"),
+        (day(0), "-101.00", "PIX ENVIADO PONTO CERTO"),
+        (day(0), "-102.00", "PIX ENVIADO"),
+        (day(0), "-103.00", "PIX ENVIADO"),
+        (day(0), "-104.00", "PIX ENVIADO"),
+        (day(0), "-105.00", "PIX ENVIADO"),
+        (day(0), "-106.00", "PIX ENVIADO"),
+        (day(0), "-106.00", "OUTRO PIX"),
+        (day(0), "-999.00", "SEM PAR"),
+    )
+
+    found = strong(client, auth, account)
+    assert [(i["transactionId"], i["suggestion"]["targetId"]) for i in found] == [
+        (first, same_day),
+        (second, named),
+    ]
+    assert found[0]["suggestion"]["classification"] == "nf"
+    counts = {
+        item["id"]: item["suggestionCount"] for item in listed(client, auth, account)["items"]
+    }
+    assert [counts[i] for i in (first, second, *others)] == [1, 1, 1, 2, 1, 1, 1, 1, 0]
+
+    done = accept(client, auth, account, found)
+    assert (done.status_code, done.json()) == (200, {"accepted": 2})
+    rows_ = db_session.query(BankReconciliation).order_by(BankReconciliation.id).all()
+    assert [(r.bank_transaction_id, r.payable_id, r.classification, r.nfNumber) for r in rows_] == [
+        (first, same_day, "nf", "5521"),
+        (second, named, "nf", "5521"),
+    ]
+    assert db_session.query(BankReconciliationEvent).count() == 2
+    after = {item["id"]: item for item in listed(client, auth, account)["items"]}
+    assert after[first]["suggestionCount"] == 0
+    assert strong(client, auth, account) == []
+
+
+def test_the_batch_is_all_or_nothing_and_refuses_what_changed(
+    client: TestClient, auth: dict[str, str], world: dict[str, Any], db_session: Session
+) -> None:
+    account = world["account"].id
+    paid(client, auth, world, amount="100.00", back=0, **invoice())
+    paid(client, auth, world, amount="101.00", back=0, **invoice())
+    load(client, auth, db_session, account, (day(0), "-100.00", "A"), (day(0), "-101.00", "B"))
+    first, second = strong(client, auth, account)
+
+    # alvo trocado, a mesma linha duas vezes e linha que outra pessoa conciliou: nada é gravado
+    swapped = {**second, "suggestion": first["suggestion"]}
+    for chosen in ([first, swapped], [first, first]):
+        refused = accept(client, auth, account, chosen)
+        assert (refused.status_code, refused.json()["detail"]) == (409, bank_reconciliation.CHANGED)
+        assert db_session.query(BankReconciliation).count() == 0
+    manual = reconcile(
+        client,
+        auth,
+        second["transactionId"],
+        targetId=second["suggestion"]["targetId"],
+    )
+    assert manual.status_code == 204, manual.text
+    refused = accept(client, auth, account, [first, second])
+    assert (refused.status_code, refused.json()["detail"]) == (409, bank_reconciliation.CHANGED)
+    assert db_session.query(BankReconciliation).count() == 1
+
+
+def test_a_launch_that_another_line_could_take_stays_out_of_the_batch(
+    client: TestClient, auth: dict[str, str], world: dict[str, Any], db_session: Session
+) -> None:
+    """Revisão de 01/12: a outra linha conta mesmo sem ser segura ou fora do período De/Até."""
+    account = world["account"].id
+    paid(client, auth, world, amount="500.00", back=3, **invoice())
+    load(
+        client,
+        auth,
+        db_session,
+        account,
+        (day(3), "-500.00", "PIX ENVIADO"),  # mesmo dia: seria segura sozinha
+        (day(1), "-500.00", "PIX ENVIADO"),  # 2 dias depois, sem nome: só uma sugestão
+    )
+    assert strong(client, auth, account) == []
+    until = day(3).isoformat()
+    period = client.get(f"/bank-accounts/{account}/strong-suggestions?to={until}", headers=auth)
+    assert (period.status_code, period.json()) == (200, [])
+
+
+def test_the_batch_rereads_the_launch_after_locking_it(
+    client: TestClient,
+    auth: dict[str, str],
+    world: dict[str, Any],
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Revisão de 01/12: o que foi lido para montar as sugestões pode mudar até a trava."""
+    account = world["account"].id
+    target = paid(client, auth, world, amount="100.00", back=0, **invoice())
+    load(client, auth, db_session, account, (day(0), "-100.00", "A"))
+    (chosen,) = strong(client, auth, account)
+    original = bank_reconciliation.strong_suggestions
+
+    def then_someone_cancels(db: Session, *args: Any) -> list[dict[str, Any]]:
+        found = original(db, *args)
+        # outra pessoa cancela o lançamento sem passar por esta sessão
+        db.execute(
+            update(Payable)
+            .where(Payable.id == target)
+            .values(canceledAt=datetime.now(UTC))
+            .execution_options(synchronize_session=False)
+        )
+        return found
+
+    monkeypatch.setattr(bank_reconciliation, "strong_suggestions", then_someone_cancels)
+    refused = accept(client, auth, account, [chosen])
+    assert (refused.status_code, refused.json()["detail"]) == (
+        409,
+        "Esse lançamento está cancelado",
+    )
+    assert db_session.query(BankReconciliation).count() == 0
+
+
+def test_a_closed_month_leaves_the_batch_and_the_routes_need_login_and_account(
+    client: TestClient, auth: dict[str, str], world: dict[str, Any], db_session: Session
+) -> None:
+    account = world["account"].id
+    paid(client, auth, world, amount="100.00", back=0, **invoice())
+    load(client, auth, db_session, account, (day(0), "-100.00", "A"))
+    assert len(strong(client, auth, account)) == 1
+    user = db_session.query(User).first()
+    assert user is not None
+    db_session.add(
+        PeriodClosing(
+            company_id=world["company"].id, month=day(0).strftime("%Y-%m"), closed_by_id=user.id
+        )
+    )
+    db_session.commit()
+    assert strong(client, auth, account) == []
+
+    url = f"/bank-accounts/{account}"
+    assert client.get(f"{url}/strong-suggestions").status_code == 401
+    assert client.post(f"{url}/accept-suggestions", json={"items": []}).status_code == 401
+    empty = client.post(f"{url}/accept-suggestions", json={"items": []}, headers=auth)
+    assert empty.status_code == 422
+    missing = client.get("/bank-accounts/999999/strong-suggestions", headers=auth)
+    assert (missing.status_code, missing.json()["detail"]) == (404, "Conta bancária não encontrada")

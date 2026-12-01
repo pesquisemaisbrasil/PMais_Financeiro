@@ -1,6 +1,6 @@
 "use client";
 
-import { FileUp, Landmark } from "lucide-react";
+import { CheckCheck, FileUp, Landmark } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -16,26 +16,29 @@ import { ApiError, listRecords } from "@/lib/api";
 import { currentMonth } from "@/lib/bank-month";
 import {
   PAGE_SIZE,
-  SITUATION_LABELS,
+  acceptSuggestions,
   bankLine,
   importedText,
+  lineBadge,
   listStatements,
+  listStrongSuggestions,
   listTransactions,
-  situationOf,
   undoReconciliation,
   type LineSituation,
   type StatementRow,
+  type StrongSuggestion,
   type Transaction,
   type TransactionList,
 } from "@/lib/bank";
 import { brl, formatDate, formatDateTime, plural, type RecordRow } from "@/lib/payables";
 import { cn } from "@/lib/utils";
+import { AcceptDialog } from "./accept-dialog";
 import { BalanceView } from "./balance-view";
 import { ClosingView } from "./closing-view";
 import { DifferenceView } from "./difference-view";
 import { ImportStatementDialog } from "./import-statement-dialog";
+import { LinePanel } from "./line-panel";
 import { MonthNav } from "./month-nav";
-import { ReconcileDialog } from "./reconcile-dialog";
 
 type View = "conciliacao" | "diferenca" | "saldo" | "fechamento";
 
@@ -68,7 +71,11 @@ export default function BankReconciliationPage() {
   const [accountsError, setAccountsError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const [situation, setSituation] = useState<LineSituation | null>(null);
-  const [reconciling, setReconciling] = useState<Transaction | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [strong, setStrong] = useState<StrongSuggestion[]>([]);
+  // as sugestões conferidas na janela: uma cópia, para a lista não mudar com a janela aberta
+  const [accepting, setAccepting] = useState<StrongSuggestion[] | null>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const [undoing, setUndoing] = useState<Transaction | null>(null);
   const [view, setView] = useState<View>("conciliacao");
   const [month, setMonth] = useState(currentMonth);
@@ -101,9 +108,11 @@ export default function BankReconciliationPage() {
     const mine = ++latest.current;
     setError(null);
     try {
-      const [transactions, statements] = await Promise.all([
+      const [transactions, statements, safe] = await Promise.all([
         listTransactions(accountId, { start, end, page, situation }),
         listStatements(accountId),
+        // sem as sugestões em lote a tela continua: só o botão não aparece
+        listStrongSuggestions(accountId, { start, end }).catch(() => []),
       ]);
       if (mine !== latest.current) return;
       const lastPage = Math.max(1, Math.ceil(transactions.total / PAGE_SIZE));
@@ -113,6 +122,7 @@ export default function BankReconciliationPage() {
       }
       setData(transactions);
       setHistory(statements);
+      setStrong(safe);
     } catch (err) {
       if (mine !== latest.current) return;
       setData(null);
@@ -125,11 +135,18 @@ export default function BankReconciliationPage() {
     void load();
   }, [load]);
 
+  // no celular o painel fica acima da lista: a tela vai até ele
+  useEffect(() => {
+    if (selectedId !== null) panel.current?.scrollIntoView({ block: "nearest" });
+  }, [selectedId]);
+
   const account = accounts?.find((row) => row.id === accountId) ?? null;
+  // a linha que saiu da lista (conciliada com o filtro de pendentes, por exemplo) fecha o painel
+  const selected = data?.items.find((row) => row.id === selectedId) ?? null;
   const pages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
 
   return (
-    <main className="mx-auto w-full max-w-[1280px] px-6 pb-16 pt-8">
+    <main className="mx-auto w-full max-w-[1600px] px-6 pb-16 pt-8">
       <PageHeader
         section="Financeiro"
         title="Conferência bancária"
@@ -189,6 +206,8 @@ export default function BankReconciliationPage() {
                   setAccountId(Number(next));
                   setData(null);
                   setHistory([]);
+                  setStrong([]);
+                  setSelectedId(null);
                   setSituation(null);
                   setPage(1);
                 }}
@@ -218,6 +237,7 @@ export default function BankReconciliationPage() {
             <Tile label="Saídas" value={data ? brl(data.expense) : "—"} tone="vermelho" />
           </div>
 
+          <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
           <div data-tour="extrato" className={CARD}>
             <div className="flex flex-wrap items-end gap-3 px-4 py-4">
               <Field label="De" id="extrato-de">
@@ -255,6 +275,7 @@ export default function BankReconciliationPage() {
               )}
             </div>
 
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 pb-3">
             {data && (
               <Tabs
                 value={situation ?? "todas"}
@@ -262,7 +283,6 @@ export default function BankReconciliationPage() {
                   setSituation(next === "todas" ? null : (next as LineSituation));
                   setPage(1);
                 }}
-                className="px-4 pb-3"
               >
                 <TabsList className="h-auto flex-wrap justify-start">
                   <TabsTrigger value="todas">
@@ -274,6 +294,13 @@ export default function BankReconciliationPage() {
                 </TabsList>
               </Tabs>
             )}
+            {strong.length > 0 && (
+              <Button variant="outline" size="sm" onClick={() => setAccepting(strong)}>
+                <CheckCheck size={14} aria-hidden />
+                Aceitar {plural(strong.length, "sugestão", "sugestões")}
+              </Button>
+            )}
+            </div>
 
             {!data ? (
               !error && (
@@ -290,53 +317,42 @@ export default function BankReconciliationPage() {
                       <TableHead className={TH}>Descrição</TableHead>
                       <TableHead className={cn(TH, NUM)}>Valor</TableHead>
                       <TableHead className={TH}>Situação</TableHead>
-                      <TableHead className={TH}>
-                        <span className="sr-only">Ações</span>
-                      </TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {data.items.map((line) => {
-                      const state = situationOf(line);
+                      const badge = lineBadge(line);
                       const done = line.reconciliation;
+                      const open = line.id === selectedId;
                       return (
-                        <TableRow key={line.id}>
+                        <TableRow
+                          key={line.id}
+                          className="cursor-pointer"
+                          data-state={open ? "selected" : undefined}
+                          onClick={() => setSelectedId(line.id)}
+                        >
                           <TableCell className={cn(TD, "whitespace-nowrap")}>{formatDate(line.postedOn)}</TableCell>
-                          <TableCell className={cn(TD, "whitespace-normal")}>{line.description}</TableCell>
+                          <TableCell className={cn(TD, "whitespace-normal")}>
+                            {/* o clique no botão chega à linha, que abre o painel */}
+                            <Button
+                              variant="link"
+                              aria-pressed={open}
+                              className="h-auto justify-start whitespace-normal p-0 text-left text-[13px] font-medium text-brand-cinza-escuro"
+                            >
+                              {line.description}
+                            </Button>
+                          </TableCell>
                           <TableCell className={cn(TD, NUM, Number(line.amount) < 0 && "text-[#b91c1c]")}>
                             {brl(line.amount)}
                           </TableCell>
                           <TableCell className={cn(TD, "whitespace-normal")}>
-                            <Tag color={state === "pendente" ? "ambar" : state === "conciliada" ? "verde" : "cinza"}>
-                              {SITUATION_LABELS[state]}
-                            </Tag>
+                            <Tag color={badge.color}>{badge.label}</Tag>
                             {done && (
                               <span className="mt-1 block text-xs text-muted-foreground">
                                 {done.label}
                                 {done.classificationLabel ? ` · ${done.classificationLabel}` : ""}
                                 {done.nfNumber ? ` · NF ${done.nfNumber}` : ""}
                               </span>
-                            )}
-                          </TableCell>
-                          <TableCell className={cn(TD, "text-right")}>
-                            {done ? (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                aria-label={`Desfazer a conciliação de ${line.description}`}
-                                onClick={() => setUndoing(line)}
-                              >
-                                Desfazer
-                              </Button>
-                            ) : (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                aria-label={`Conciliar ${line.description}`}
-                                onClick={() => setReconciling(line)}
-                              >
-                                Conciliar
-                              </Button>
                             )}
                           </TableCell>
                         </TableRow>
@@ -372,6 +388,46 @@ export default function BankReconciliationPage() {
                     : "Nenhum extrato importado nesta conta ainda. Use Importar extrato."}
               </p>
             )}
+          </div>
+
+          {/* parado abaixo da faixa das abas (69px), com rolagem própria: o botão não some numa lista longa */}
+          <div
+            ref={panel}
+            data-tour="linha"
+            className={cn(
+              "scroll-mt-[calc(var(--faixa,0px)+77px)] lg:sticky lg:top-[calc(var(--faixa,0px)+77px)] lg:max-h-[calc(100vh-var(--faixa,0px)-85px)] lg:overflow-y-auto",
+              selected ? "order-first lg:order-none" : "hidden lg:block"
+            )}
+          >
+            {selected ? (
+              <LinePanel
+                key={`${selected.id}-${selected.reconciliation ? "feita" : "pendente"}`}
+                line={selected}
+                onClose={() => setSelectedId(null)}
+                onUndo={() => setUndoing(selected)}
+                onDone={(message) => {
+                  toast.success(message);
+                  void load();
+                }}
+              />
+            ) : (
+              <div className={cn(CARD, "px-4 py-5 text-sm text-muted-foreground")}>
+                <p className="mb-2 font-semibold text-brand-cinza-escuro">No sistema</p>
+                <p>Clique numa linha do extrato para ver a origem dela: conciliar, marcar exceção ou desfazer.</p>
+                <ul className="mt-3 flex flex-col gap-2 text-xs">
+                  <li>
+                    <Tag color="roxo">Sugestão</Tag> há um lançamento provável
+                  </li>
+                  <li>
+                    <Tag color="cinza">Sem par</Tag> nenhuma conta paga nesta conta bancária com esse valor, até 3 dias
+                  </li>
+                  <li>
+                    <Tag color="ambar">Exceção</Tag> resolvida com um motivo
+                  </li>
+                </ul>
+              </div>
+            )}
+          </div>
           </div>
 
           {history.length > 0 && (
@@ -412,13 +468,17 @@ export default function BankReconciliationPage() {
         </>
       ))}
 
-      {reconciling && (
-        <ReconcileDialog
-          line={reconciling}
-          onClose={() => setReconciling(null)}
-          onDone={(message) => {
-            setReconciling(null);
-            toast.success(message);
+      {accepting && accountId !== null && (
+        <AcceptDialog
+          items={accepting}
+          onClose={() => {
+            setAccepting(null);
+            void load();
+          }}
+          onConfirm={async () => {
+            const { accepted } = await acceptSuggestions(accountId, { start, end }, accepting);
+            setAccepting(null);
+            toast.success(plural(accepted, "linha conciliada.", "linhas conciliadas."));
             void load();
           }}
         />

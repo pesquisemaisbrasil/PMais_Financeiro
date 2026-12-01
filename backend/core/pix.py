@@ -30,6 +30,23 @@ def is_valid_cpf(digits: str) -> bool:
     return True
 
 
+# Pedaços de texto livre com cara de CPF ou de chave Pix (e-mail, telefone, chave aleatória).
+_CPF_IN_TEXT = re.compile(r"(?<!\d)\d{3}\.?\d{3}\.?\d{3}-?\d{2}(?!\d)")
+_EMAIL_IN_TEXT = re.compile(r"[^\s@]+@[^\s@]+\.[A-Za-z]{2,}")
+_EVP_IN_TEXT = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE
+)
+_PHONE_IN_TEXT = re.compile(r"(?<!\d)(?:\+?55[\s-]?)?\(?\d{2}\)?[\s-]?9?\d{4}[\s-]?\d{4}(?!\d)")
+
+
+def has_cpf_or_pix_key(text: str) -> bool:
+    """O texto livre traz um CPF válido ou algo com cara de chave Pix? Para recusar, antes de
+    guardar, uma nota que viraria lugar de dado pessoal (AGENTS.md, regra 9)."""
+    if any(is_valid_cpf(re.sub(r"\D", "", found.group())) for found in _CPF_IN_TEXT.finditer(text)):
+        return True
+    return any(pattern.search(text) for pattern in (_EMAIL_IN_TEXT, _EVP_IN_TEXT, _PHONE_IN_TEXT))
+
+
 def normalize_pix_key(raw: str) -> str:
     """Forma canônica da chave:
     - e-mail: minúsculas, sem espaços nas pontas;

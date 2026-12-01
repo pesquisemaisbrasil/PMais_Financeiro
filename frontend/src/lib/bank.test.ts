@@ -6,8 +6,10 @@ import {
   bankLine,
   checkReconcile,
   checkStatement,
+  classificationLabel,
   importLabel,
   importedText,
+  lineBadge,
   needsInvoice,
   parseBalance,
   reasonsText,
@@ -122,5 +124,32 @@ describe("extrato bancário", () => {
     expect(accountTypeLabel("interna")).toBe("Interna");
     expect(accountTypeLabel("credito")).toBe("Crédito");
     expect(accountTypeLabel(null)).toBe("CC");
+  });
+});
+
+describe("o selo da linha do extrato", () => {
+  const done = {
+    kind: "lancamento" as const,
+    classification: "nf",
+    classificationLabel: "Pagamento com NF",
+    label: "Gráfica",
+    targetKind: "payable" as const,
+    targetId: 1,
+    nfNumber: "1",
+    nfIssuedOn: "2026-11-01",
+    by: "Pessoa",
+    at: "2026-11-30T12:00:00Z",
+  };
+
+  it("pendente diz se há lançamento provável; feita diz o que foi feito", () => {
+    expect(lineBadge({ reconciliation: null, suggestionCount: 2 })).toEqual({ label: "Sugestão", color: "roxo" });
+    expect(lineBadge({ reconciliation: null, suggestionCount: 0 })).toEqual({ label: "Sem par", color: "cinza" });
+    expect(lineBadge({ reconciliation: done, suggestionCount: 0 }).label).toBe("Conciliada");
+    expect(lineBadge({ reconciliation: { ...done, kind: "excecao" }, suggestionCount: 0 }).label).toBe("Exceção");
+  });
+
+  it("a classificação pelo nome", () => {
+    expect(classificationLabel("incentivo")).toBe("Incentivo");
+    expect(classificationLabel(null)).toBe("—");
   });
 });

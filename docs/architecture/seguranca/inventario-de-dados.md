@@ -39,6 +39,7 @@ Hoje nada apaga `login_events` nem `refresh_tokens`. A rotina de limpeza **já e
 | Quem recebeu (id da pessoa no Connect) | `payment_receipts.connect_interviewer_id`, `connect_payable_items.connect_interviewer_id` | Número, sem nome | Ligar a baixa à pessoa sem copiar o cadastro dela | A definir com o DPO |
 
 | Dia em que a pessoa foi paga no lançamento | `payable_items.paidOn`, `connect_interviewer_id` | Data e número, sem nome nem chave | Mostrar quem já foi paga em cada lançamento | A definir com o DPO |
+| Divergência resolvida: quem marcou, quando e **o que foi feito** (texto livre) | `payment_requests.resolvedAt`, `resolved_by_id`, `resolutionNote` | Em claro. O servidor recusa texto com CPF ou com cara de chave Pix (e-mail, telefone, chave aleatória) | Saber o que se fez com a baixa recusada | A definir com o DPO |
 
 **O que o comprovante não guarda:** o PDF (lido em memória e descartado), o CPF do recebedor, agência e conta, o bloco do pagador, o código de autenticação e o texto bruto. Nada disso vai para log.
 

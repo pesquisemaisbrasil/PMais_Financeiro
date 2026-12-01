@@ -27,9 +27,17 @@ export function screenOf(href: string): string | null {
   return SCREENS.find((screen) => path === `/${screen}`) ?? null;
 }
 
-export function screenAllowed(user: { blockedScreens?: string[] }, href: string): boolean {
+/** Telas que juntam todas as empresas: o servidor recusa (403) quem vê só algumas, então ela some do menu. */
+const ALL_COMPANIES_SCREENS = ["divergencias"];
+
+export function screenAllowed(
+  user: { blockedScreens?: string[]; companyIds?: number[] | null },
+  href: string
+): boolean {
   const screen = screenOf(href);
-  return !screen || !(user.blockedScreens ?? []).includes(screen);
+  if (!screen) return true;
+  if (ALL_COMPANIES_SCREENS.includes(screen) && user.companyIds) return false;
+  return !(user.blockedScreens ?? []).includes(screen);
 }
 
 type WithCompanies = { companyIds?: number[] | null } | null | undefined;

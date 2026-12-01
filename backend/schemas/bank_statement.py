@@ -59,6 +59,8 @@ class TransactionOut(BaseModel):
     statementId: int
     # o que se fez com a linha; vazio = pendente
     reconciliation: ReconciliationOut | None = None
+    # quantos lançamentos podem ser a origem da linha pendente
+    suggestionCount: int = 0
 
 
 class TransactionCounts(BaseModel):

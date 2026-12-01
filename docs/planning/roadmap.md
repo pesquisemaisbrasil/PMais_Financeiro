@@ -271,6 +271,17 @@ Pedido do Bruno ([registro](../transcricoes/2026-11-30-dre-em-porcentagem.md)): 
 2. Um mês sem receita não mostra %.
 3. **Exportar Excel**: depois de cada mês vem a coluna **%**.
 
+## Conferência bancária e Divergências (30/11/2026)
+
+Pedido do Bruno ([registro](../transcricoes/2026-11-30-conferencia-e-divergencias.md)): a Conferência bancária como no protótipo (linha ao lado, selos e **Aceitar sugestões**) e **Marcar como resolvida** em Divergências, que voltou ao menu.
+
+**Como testar** (http://localhost:3010, só com extrato fictício):
+
+1. Em **Financeiro → Conferência bancária**, importe um OFX fictício. As linhas pendentes mostram **Sugestão** ou **Sem par**.
+2. Clique numa linha: ao lado aparecem as sugestões; concilie, marque exceção ou **Desfazer**.
+3. **Aceitar sugestões** aparece quando há conta paga no mesmo dia (ou com o nome na descrição) e classificação preenchida. Confira a lista e confirme.
+4. Em **Financeiro → Divergências**, uma baixa recusada pelo Connect pode ser marcada como resolvida, com o que foi feito.
+
 ## Como testar
 
 Cada módulo, ao ser entregue, ganha aqui o roteiro manual de teste (como no roadmap do Connect).

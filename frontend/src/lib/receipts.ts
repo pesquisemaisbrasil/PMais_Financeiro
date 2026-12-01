@@ -1,5 +1,5 @@
 import { PDFDocument } from "pdf-lib";
-import { postNoContent, remove, request, send, upload } from "./api";
+import { postJsonNoContent, postNoContent, remove, request, send, upload } from "./api";
 
 // ---- Tipos (iguais aos do backend: schemas/receipt.py) ----
 
@@ -79,6 +79,10 @@ export interface Divergence {
   paidOn: string | null;
   code: string | null;
   message: string;
+  /** Marcada como resolvida: quando, por quem e o que foi feito. */
+  resolvedAt: string | null;
+  resolvedBy: string | null;
+  resolutionNote: string | null;
 }
 
 export function unreadCount(notices: Notice[]): number {
@@ -222,6 +226,11 @@ export function readNotice(id: number): Promise<void> {
 
 export function listDivergences(): Promise<Divergence[]> {
   return request<Divergence[]>("/finance/divergences");
+}
+
+/** Só registra o que foi feito: o pagamento e a reserva das entrevistas não mudam. */
+export function resolveDivergence(paymentRef: string, note: string): Promise<void> {
+  return postJsonNoContent(`/finance/divergences/${encodeURIComponent(paymentRef)}/resolve`, { note });
 }
 
 /**

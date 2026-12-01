@@ -26,6 +26,13 @@ describe("telas bloqueadas", () => {
     expect(screenAllowed(user, "/")).toBe(true);
     expect(screenAllowed({}, "/cadastros")).toBe(true);
   });
+
+  it("Divergências junta todas as empresas: some para quem vê só algumas", () => {
+    expect(screenAllowed({ companyIds: [1] }, "/divergencias")).toBe(false);
+    expect(screenAllowed({ companyIds: [1] }, "/contas-a-pagar")).toBe(true);
+    expect(screenAllowed({ companyIds: null }, "/divergencias")).toBe(true);
+    expect(screenAllowed({}, "/divergencias")).toBe(true);
+  });
 });
 
 describe("anexo da demanda", () => {

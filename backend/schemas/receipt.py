@@ -100,6 +100,14 @@ class DivergenceItem(BaseModel):
     paidOn: date | None
     code: str | None
     message: str
+    # marcada como resolvida: quando, por quem e o que foi feito
+    resolvedAt: datetime | None
+    resolvedBy: str | None
+    resolutionNote: str | None
+
+
+class ResolveDivergenceIn(BaseModel):
+    note: str = Field(default="", max_length=500)
 
 
 class ProjectOut(BaseModel):

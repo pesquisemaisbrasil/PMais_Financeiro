@@ -24,6 +24,7 @@ from schemas.receipt import (
     PartResult,
     ProjectOut,
     ReceiptItem,
+    ResolveDivergenceIn,
 )
 from services import batches, confirmation, connect_sync, mfa
 from services import payable as payable_service
@@ -293,6 +294,36 @@ def list_divergences(
 @limiter.limit("60/minute")
 def all_divergences(request: Request, db: DbSession, _: FinanceUser) -> list[dict[str, object]]:
     return confirmation.divergences(db)
+
+
+@shared.post(
+    "/finance/divergences/{payment_ref}/resolve",
+    dependencies=[DIVERGENCIAS, ALL_COMPANIES],
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    description="Marca a baixa recusada como resolvida, com o que foi feito. Só registra: o "
+    "pagamento e a reserva das entrevistas não mudam",
+)
+@limiter.limit("30/minute")
+def resolve_divergence(
+    request: Request,
+    payment_ref: str,
+    body: ResolveDivergenceIn,
+    db: DbSession,
+    user: FinanceUser,
+) -> Response:
+    try:
+        confirmation.resolve_divergence(db, payment_ref, body.note, user)
+    except confirmation.DivergenceNotFound as exc:
+        db.rollback()
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Divergência não encontrada") from exc
+    except payable_service.PayableConflict as exc:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    except payable_service.PayableInvalid as exc:
+        db.rollback()
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 def _projects(db: Session) -> list[dict[str, Any]]:

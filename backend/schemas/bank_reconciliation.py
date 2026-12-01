@@ -25,6 +25,35 @@ class SuggestionOut(BaseModel):
     nfIssuedOn: date | None
 
 
+class StrongSuggestionOut(BaseModel):
+    """Uma linha pendente com a sugestão segura, para conferir antes de aceitar em lote."""
+
+    transactionId: int
+    postedOn: date
+    description: str
+    amount: Decimal
+    suggestion: SuggestionOut
+
+
+class AcceptItem(BaseModel):
+    transactionId: int
+    targetKind: Literal["payable", "receivable"]
+    targetId: int
+    itemId: int | None = None
+
+
+class AcceptIn(BaseModel):
+    """As sugestões que a pessoa conferiu, com o mesmo período da lista."""
+
+    start: date | None = None
+    end: date | None = None
+    items: list[AcceptItem] = Field(min_length=1, max_length=200)
+
+
+class AcceptOut(BaseModel):
+    accepted: int
+
+
 class ReconcileIn(BaseModel):
     targetKind: Literal["payable", "receivable"]
     targetId: int

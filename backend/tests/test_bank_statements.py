@@ -374,6 +374,32 @@ def test_a_statement_that_looks_like_another_account_gets_a_warning(
     assert send(client, auth, account.id, STATEMENT, path="/preview").json()["warnings"] == []
 
 
+def test_another_accounts_statement_only_enters_with_the_confirmation(
+    client: TestClient, auth: dict[str, str], world: dict[str, Any], db_session: Session
+) -> None:
+    account = db_session.get(BankAccount, world["account"].id)
+    account.accountNumber = "99999-9"
+    db_session.commit()
+    refused = send(client, auth, account.id, STATEMENT)
+    assert (refused.status_code, refused.json()["detail"]) == (
+        409,
+        bank_statement.CONFIRM_OTHER_ACCOUNT,
+    )
+    assert rows(db_session) == []
+
+    confirmed = client.post(
+        f"/bank-accounts/{account.id}/statements",
+        files={"file": ("extrato.ofx", STATEMENT)},
+        data={"otherAccountConfirmed": "true"},
+        headers=auth,
+    )
+    assert (confirmed.status_code, confirmed.json()["newLines"]) == (201, 3)
+    assert len(rows(db_session)) == 3
+    # quem passou por cima do aviso fica no histórico da conta
+    (event,) = db_session.query(RecordEvent).filter_by(kind="bankAccounts").all()
+    assert event.text.endswith(", mesmo parecendo de outra conta")
+
+
 def test_a_file_that_is_not_a_statement_answers_422_and_writes_nothing(
     client: TestClient, auth: dict[str, str], world: dict[str, Any], db_session: Session
 ) -> None:

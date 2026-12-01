@@ -357,6 +357,21 @@ def test_a_restricted_person_cannot_change_anything_of_another_company(
             {"json": {"active": False}},
         ),
         ("delete", f"/records/bankAccounts/{hidden['account_id']}", {}),
+        (
+            "post",
+            f"/bank-accounts/{hidden['account_id']}/accept-suggestions",
+            {
+                "json": {
+                    "items": [
+                        {
+                            "transactionId": hidden["transaction_id"],
+                            "targetKind": "payable",
+                            "targetId": p,
+                        }
+                    ]
+                }
+            },
+        ),
     ]
     for method, path, kwargs in attempts:
         response = getattr(client, method)(path, headers=headers, **kwargs)
@@ -430,6 +445,10 @@ def test_the_connect_receipts_ask_for_every_company(
         refused = client.get(path, headers=restricted[1])
         assert refused.status_code == 403, path
         assert "todas as empresas" in refused.json()["detail"]
+    resolve = client.post(
+        "/finance/divergences/fin-pay-000001/resolve", json={"note": "x"}, headers=restricted[1]
+    )
+    assert resolve.status_code == 403 and "todas as empresas" in resolve.json()["detail"]
     assert client.get("/finance/projects", headers=admin).status_code == 200
 
 

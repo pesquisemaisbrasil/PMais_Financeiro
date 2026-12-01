@@ -68,7 +68,7 @@ def ofx(*lines: tuple[date, str, str, str], account: str = "98765-4") -> bytes:
     )
     return (
         "OFXHEADER:100\nDATA:OFXSGML\nVERSION:102\nCHARSET:1252\n\n"
-        "<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKACCTFROM><BANKID>341\n<ACCTID>98765-4\n"
+        f"<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKACCTFROM><BANKID>341\n<ACCTID>{account}\n"
         f"</BANKACCTFROM><BANKTRANLIST>\n{body}</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1>"
         "</OFX>\n"
     ).encode("latin1")

@@ -148,3 +148,8 @@ class PaymentRequest(Base):
     sentAt = Column(DateTime(timezone=True), nullable=True)
     appliedAt = Column(DateTime(timezone=True), nullable=True)
     createdAt = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    # Divergência (recusada) que uma pessoa marcou como resolvida, com o que foi feito. Só registra:
+    # o pagamento e a reserva das entrevistas não mudam (30/11/2026).
+    resolvedAt = Column(DateTime(timezone=True), nullable=True)
+    resolved_by_id = Column(Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=True)
+    resolutionNote = Column(String(500), nullable=True)

@@ -131,6 +131,8 @@ export interface Transaction {
   statementId: number;
   /** Vazio = pendente. */
   reconciliation: Reconciliation | null;
+  /** Quantos lançamentos podem ser a origem da linha pendente. */
+  suggestionCount: number;
 }
 
 export interface TransactionCounts {
@@ -168,6 +170,15 @@ export interface Suggestion {
   nfIssuedOn: string | null;
 }
 
+/** Uma linha pendente com a sugestão segura, para conferir antes de aceitar em lote. */
+export interface StrongSuggestion {
+  transactionId: number;
+  postedOn: string;
+  description: string;
+  amount: string;
+  suggestion: Suggestion;
+}
+
 export interface ReconcileBody {
   targetKind: TargetKind;
   targetId: number;
@@ -188,6 +199,21 @@ export const SITUATION_LABELS: Record<LineSituation, string> = {
   conciliada: "Conciliada",
   excecao: "Exceção",
 };
+
+/** O selo da linha: o que foi feito com ela ou, pendente, se há lançamento provável. */
+export function lineBadge(line: Pick<Transaction, "reconciliation" | "suggestionCount">): {
+  label: string;
+  color: "verde" | "ambar" | "roxo" | "cinza";
+} {
+  const state = situationOf(line);
+  if (state === "conciliada") return { label: SITUATION_LABELS.conciliada, color: "verde" };
+  if (state === "excecao") return { label: SITUATION_LABELS.excecao, color: "ambar" };
+  return line.suggestionCount ? { label: "Sugestão", color: "roxo" } : { label: "Sem par", color: "cinza" };
+}
+
+export function classificationLabel(id: string | null): string {
+  return CLASSIFICATIONS.find((option) => option.id === id)?.label ?? "—";
+}
 
 /** "valor igual, mesmo dia, nome na descrição": por que o sistema sugeriu este lançamento. */
 export function reasonsText(suggestion: Pick<Suggestion, "reasons">): string {
@@ -245,8 +271,11 @@ export function previewStatement(accountId: number, file: File): Promise<Stateme
   return upload<StatementPreview>(`/bank-accounts/${accountId}/statements/preview`, "POST", fileForm(file));
 }
 
-export function importStatement(accountId: number, file: File): Promise<StatementResult> {
-  return upload<StatementResult>(`/bank-accounts/${accountId}/statements`, "POST", fileForm(file));
+/** `otherAccountConfirmed`: a pessoa conferiu que o extrato, que parece de outra conta, é desta. */
+export function importStatement(accountId: number, file: File, otherAccountConfirmed = false): Promise<StatementResult> {
+  const form = fileForm(file);
+  if (otherAccountConfirmed) form.append("otherAccountConfirmed", "true");
+  return upload<StatementResult>(`/bank-accounts/${accountId}/statements`, "POST", form);
 }
 
 export function listStatements(accountId: number): Promise<StatementRow[]> {
@@ -262,6 +291,38 @@ export function listTransactions(
   if (filter.end) params.set("to", filter.end);
   if (filter.situation) params.set("situation", filter.situation);
   return request<TransactionList>(`/bank-accounts/${accountId}/transactions?${params}`);
+}
+
+export function listStrongSuggestions(
+  accountId: number,
+  period: { start: string; end: string }
+): Promise<StrongSuggestion[]> {
+  const params = new URLSearchParams();
+  if (period.start) params.set("from", period.start);
+  if (period.end) params.set("to", period.end);
+  return request<StrongSuggestion[]>(`/bank-accounts/${accountId}/strong-suggestions?${params}`);
+}
+
+/** Concilia de uma vez as sugestões conferidas, com o mesmo período em que foram listadas. */
+export function acceptSuggestions(
+  accountId: number,
+  period: { start: string; end: string },
+  items: StrongSuggestion[]
+): Promise<{ accepted: number }> {
+  return request<{ accepted: number }>(`/bank-accounts/${accountId}/accept-suggestions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      start: period.start || null,
+      end: period.end || null,
+      items: items.map(({ transactionId, suggestion }) => ({
+        transactionId,
+        targetKind: suggestion.targetKind,
+        targetId: suggestion.targetId,
+        itemId: suggestion.itemId,
+      })),
+    }),
+  });
 }
 
 export function listSuggestions(transactionId: number): Promise<Suggestion[]> {

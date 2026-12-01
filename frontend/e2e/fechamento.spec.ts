@@ -82,13 +82,13 @@ test("extrato × sistema, saldo do mês e fechamento: fechar, a trava, a planilh
     ["TARIFA MANUTENCAO CONTA", "Tarifa do banco", "Tarifa"],
     ["RENDIMENTO APLICACAO AUTOMATICA", "Rendimento da aplicação", "Outro"],
   ] as const) {
-    await page.getByRole("button", { name: `Conciliar ${description}` }).click();
-    const dialog = page.getByRole("dialog");
-    await dialog.getByRole("tab", { name: "Marcar exceção" }).click();
-    await dialog.getByLabel("Motivo *").fill(reason);
-    await dialog.getByRole("combobox", { name: "Classificação *" }).click();
+    await page.getByRole("button", { name: description, exact: true }).click();
+    const panel = page.getByRole("complementary", { name: "Linha escolhida" });
+    await panel.getByRole("button", { name: "Marcar exceção" }).click();
+    await panel.getByLabel("Motivo *").fill(reason);
+    await panel.getByRole("combobox", { name: "Classificação *" }).click();
     await page.getByRole("option", { name: option, exact: true }).click();
-    await dialog.getByRole("button", { name: "Marcar exceção" }).last().click();
+    await panel.getByRole("button", { name: "Confirmar exceção" }).click();
     await expect(page.getByRole("row", { name: new RegExp(description) })).toContainText(`Exceção: ${reason}`);
   }
 
@@ -122,7 +122,8 @@ test("extrato × sistema, saldo do mês e fechamento: fechar, a trava, a planilh
 
   // ---- A trava: com o mês fechado, a linha dele não se desfaz ----
   await page.getByRole("tab", { name: /^Conferência/ }).click();
-  await page.getByRole("button", { name: "Desfazer a conciliação de TARIFA MANUTENCAO CONTA" }).click();
+  await page.getByRole("button", { name: "TARIFA MANUTENCAO CONTA", exact: true }).click();
+  await page.getByRole("complementary", { name: "Linha escolhida" }).getByRole("button", { name: "Desfazer" }).click();
   await page.getByRole("dialog").getByLabel("Motivo *").fill("Quero desfazer");
   await page.getByRole("dialog").getByRole("button", { name: "Desfazer", exact: true }).click();
   await expect(page.getByRole("dialog").getByText(/O período de .* está fechado\. Só um administrador pode reabrir/)).toBeVisible();
