@@ -335,7 +335,8 @@ def test_edit_changes_the_classification_document_and_extras_with_one_audit_line
         documentNumber="123",
         documentDate="2026-11-01",
         barcode="23793381286000000000000000000000000000000000",
-        competence="2026-12",
+        # um mês que nunca é o padrão (o de hoje): em dezembro de 2026, "2026-12" não mudava nada
+        competence="2025-06",
         docsReceivedOn="2026-11-02",
         notes="Combinado por telefone",
         isTransfer=True,
@@ -355,7 +356,7 @@ def test_edit_changes_the_classification_document_and_extras_with_one_audit_line
         "2026-11-01",
     )
     assert (detail["competence"], detail["docsReceivedOn"], detail["notes"]) == (
-        "2026-12",
+        "2025-06",
         "2026-11-02",
         "Combinado por telefone",
     )
