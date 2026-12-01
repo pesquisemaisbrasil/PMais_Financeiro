@@ -32,9 +32,8 @@ export const NAV: Entry[] = [
       { href: "/contas-a-pagar", label: "Contas a pagar", counted: true },
       { href: "/contas-a-receber", label: "Contas a receber" },
       { href: "/notas-e-rpa", label: "Notas e RPA" },
-      // Em breve no menu (pedido do Bruno, 24/11); as telas abrem pelo endereço
-      { label: "Conferência bancária" },
-      { label: "Divergências" },
+      { href: "/conferencia-bancaria", label: "Conferência bancária" },
+      { href: "/divergencias", label: "Divergências" },
     ],
   },
   {

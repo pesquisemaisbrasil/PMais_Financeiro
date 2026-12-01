@@ -118,8 +118,6 @@ export function sync(state: TabsState, current: ScreenTab | null): TabsState {
 const OFF_MENU: Record<string, string> = {
   "/cadastros": "Cadastros",
   "/incentivos": "Incentivos",
-  "/conferencia-bancaria": "Conferência bancária",
-  "/divergencias": "Divergências",
   "/relatorios/fluxo-de-caixa": "Fluxo de caixa",
   "/relatorios/fluxo-mensal": "Fluxo mensal",
   "/relatorios/recebimentos-projetos": "Recebimentos × ano",

@@ -96,7 +96,7 @@ export function ImportStatementDialog({
     setError(null);
     setBusy("Importando…");
     try {
-      onDone(await importStatement(accountId, file));
+      onDone(await importStatement(accountId, file, needsAcknowledge && acknowledged));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Não foi possível importar o extrato agora. Tente de novo.");
       setBusy(null);
