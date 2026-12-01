@@ -22,7 +22,7 @@ from models.reference import PaymentMethod
 from models.user import User
 from services import batches, connect_sync, payments, period_lock
 from services import payable as payable_service
-from services.connect_gateway import ConnectGateway
+from services.connect_gateway import ConnectGateway, ConnectWritesOff
 from services.payable import PayableConflict, PayableInvalid
 
 logger = logging.getLogger(__name__)
@@ -130,6 +130,9 @@ def confirm_batch(
 ) -> dict[str, object]:
     if batch.status == "confirmado":
         raise batches.BatchAlreadyConfirmed
+    if not connect.writes_enabled:
+        # antes da virada (ADR 0031): nada fica pago só do lado do Financeiro
+        raise ConnectWritesOff
     if (
         db.query(batches.ReceiptBatchPart).filter_by(batch_id=batch.id).count()
         < batch.partsExpected

@@ -58,9 +58,10 @@ def main() -> int:
         print(f"Recusado: {host} só com https://. Com http o segredo iria em claro.")
         return 2
 
-    connect = HttpConnect(base, client_id, secret)
+    # o roteiro do dev dá baixa e desfaz a baixa de itens fictícios: escrita ligada
+    connect = HttpConnect(base, client_id, secret, writes_enabled=True)
     # o mesmo cliente com um token de escopo mínimo: o Connect tem de recusar a baixa dele
-    restricted = HttpConnect(base, client_id, secret, scope="projects:read")
+    restricted = HttpConnect(base, client_id, secret, scope="projects:read", writes_enabled=True)
     check = DevCheck(
         connect, restricted=restricted, today=datetime.now(ZoneInfo("America/Sao_Paulo")).date()
     )

@@ -44,6 +44,13 @@ PAYMENT_DISPATCH_SECONDS = int(os.getenv("PAYMENT_DISPATCH_SECONDS", "0"))
 CONNECT_BASE_URL = os.getenv("CONNECT_BASE_URL", "")
 CONNECT_CLIENT_ID = os.getenv("CONNECT_CLIENT_ID", "")
 CONNECT_CLIENT_SECRET = os.getenv("CONNECT_CLIENT_SECRET", "")
+# Escrita no Connect (baixa, cancelamento, chave completa). Desligada até a virada (ADR 0031):
+# com o Connect de produção ligado, a API só lê.
+CONNECT_WRITES_ENABLED = os.getenv("CONNECT_WRITES_ENABLED", "false").strip().lower() in {
+    "1",
+    "true",
+    "sim",
+}
 
 # Consulta de CNPJ para preencher o cadastro (services/cnpj_lookup.py): "brasilapi" (padrão, dados
 # públicos da Receita, sem chave), "simulated" (dados de mentira, só fora de produção) ou outro

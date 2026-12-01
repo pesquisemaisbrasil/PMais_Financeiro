@@ -62,6 +62,9 @@ def _describe(exc: Exception) -> str:
         return f"o Connect respondeu fora do contrato{where}; a baixa pode ter sido aplicada"
     if isinstance(exc, ConnectTimeout):
         return "a resposta não voltou (a baixa pode ter sido aplicada)"
+    if isinstance(exc, ConnectUnavailable) and str(exc):
+        # a leitura pelo contrato diz só o caminho do campo, nunca o valor (ADR 0031)
+        return f"o Connect respondeu fora do contrato (campo: {exc})"
     if isinstance(exc, ConnectUnavailable):
         return (
             "o Connect não respondeu como esperado (fora do ar, sem permissão ou resposta inválida)"
