@@ -11,33 +11,23 @@ from sqlalchemy.orm import Session
 
 from models.connect_payable_item import ConnectPayableItem
 from models.project_ref import ProjectRef
-from models.reference import Project
-from services.connect_gateway import ConnectGateway, ConnectPayable, ConnectProject
+from services.connect_gateway import ConnectGateway, ConnectPayable
 
 # `covered`: o adiantamento já pagou a entrevista inteira; nunca é oferecida para pagar.
 # Status que o Financeiro não conhece vira cancelado: não paga (regra de versão do v1).
 STATUS = {"to_pay": "a_pagar", "covered": "adiantamento", "paid": "pago", "removed": "cancelado"}
 
 
-def _upsert_financial_project(db: Session, project: ConnectProject) -> None:
-    """O projeto do Connect também vira projeto de Contas a pagar e do relatório: ele chega sozinho
-    (spec projetos-financeiros). O código é o ID do Connect (PRJ-1820). O que o financeiro marcou
-    aqui (tipo, incentivo) e a situação não mudam: só o título acompanha o Connect."""
-    code = str(project.id)
-    # shortcut: o mesmo número pode estar em duas empresas (24/11); fica o primeiro cadastrado,
-    # até o contrato com o Connect dizer a empresa do projeto
-    row = db.query(Project).filter_by(code=code).order_by(Project.id).first()
-    if row is None:
-        db.add(Project(code=code, title=project.title[:200]))
-    else:
-        row.title = project.title[:200]
-
-
 def sync_projects(db: Session, connect: ConnectGateway) -> int:
-    """Traz os projetos do Connect. Devolve quantos existem agora no espelho."""
+    """Traz os projetos do Connect para o espelho dos comprovantes (`project_refs`). Devolve quantos
+    existem agora no espelho.
+
+    **Não mexe nos projetos de Contas a pagar** (ADR 0031, revisão de 01/12): o número do Connect
+    pode coincidir com o código de um projeto importado do sistema antigo, até de outra empresa, e
+    trocaria o título dele. A ligação volta, já com a empresa, quando o contrato trouxer o `company`
+    para o cadastro (fase 6 da integração)."""
     now = datetime.now(UTC)
     for project in connect.list_projects():
-        _upsert_financial_project(db, project)
         ref = db.query(ProjectRef).filter_by(connect_project_id=project.id).first()
         if ref is None:
             ref = ProjectRef(connect_project_id=project.id)
