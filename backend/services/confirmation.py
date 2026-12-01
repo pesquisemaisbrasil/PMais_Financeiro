@@ -12,6 +12,7 @@ from decimal import Decimal
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from core.pix import has_cpf_or_pix_key
 from core.text import format_brl
 from models.connect_payable_item import ConnectPayableItem
 from models.payable import Payable, PayableItem, PayablePayment
@@ -22,6 +23,7 @@ from models.user import User
 from services import batches, connect_sync, payments, period_lock
 from services import payable as payable_service
 from services.connect_gateway import ConnectGateway
+from services.payable import PayableConflict, PayableInvalid
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +32,10 @@ ZERO = Decimal("0")
 
 class ConfirmConflict(Exception):
     """Outro envio pagou um dos Pix no mesmo instante."""
+
+
+class DivergenceNotFound(Exception):
+    """Não há baixa recusada com essa referência."""
 
 
 def _mark_people_paid(db: Session, payable: Payable, paid: list[PaymentReceipt]) -> None:
@@ -228,12 +234,13 @@ def confirm_batch(
 
 def divergences(db: Session, project_id: int | None = None) -> list[dict[str, object]]:
     """Pedidos que o Connect recusou: ficam aqui para uma pessoa decidir. Nada é corrigido
-    sozinho."""
+    sozinho. O resolvido continua na lista, com quem marcou e o que foi feito."""
     query = (
-        db.query(PaymentRequest, PaymentReceipt, ReceiptBatch, ProjectRef)
+        db.query(PaymentRequest, PaymentReceipt, ReceiptBatch, ProjectRef, User.name)
         .join(PaymentReceipt, PaymentReceipt.id == PaymentRequest.receipt_id)
         .join(ReceiptBatch, ReceiptBatch.id == PaymentReceipt.batch_id)
         .join(ProjectRef, ProjectRef.id == ReceiptBatch.project_ref_id)
+        .outerjoin(User, User.id == PaymentRequest.resolved_by_id)
         .filter(PaymentRequest.status == payments.REFUSED)
     )
     if project_id is not None:
@@ -252,6 +259,39 @@ def divergences(db: Session, project_id: int | None = None) -> list[dict[str, ob
             "paidOn": receipt.paidOn,
             "code": request.lastError,
             "message": payments.refusal_message(request.lastError),
+            "resolvedAt": request.resolvedAt,
+            "resolvedBy": resolver,
+            "resolutionNote": request.resolutionNote,
         }
-        for request, receipt, batch, project in rows
+        for request, receipt, batch, project, resolver in rows
     ]
+
+
+def resolve_divergence(db: Session, payment_ref: str, note: str, user: User) -> None:
+    """Marca a divergência como resolvida, com o que foi feito. Só registra: o pagamento e a reserva
+    das entrevistas continuam como estão, e nada é reenviado ao Connect."""
+    request = (
+        db.query(PaymentRequest)
+        .filter(
+            PaymentRequest.paymentRef == payment_ref,
+            PaymentRequest.status == payments.REFUSED,
+        )
+        .with_for_update()
+        .first()
+    )
+    if request is None:
+        raise DivergenceNotFound
+    if request.resolvedAt is not None:
+        raise PayableConflict("Essa divergência já foi marcada como resolvida")
+    clean = note.strip()
+    if not clean:
+        raise PayableInvalid("Diga o que foi feito")
+    if has_cpf_or_pix_key(clean):
+        # a nota fica guardada e aparece para todos que veem a tela: nunca CPF nem chave Pix
+        raise PayableInvalid(
+            "Não escreva CPF nem chave Pix no que foi feito: eles não são guardados"
+        )
+    request.resolvedAt = datetime.now(UTC)
+    request.resolved_by_id = user.id
+    request.resolutionNote = clean[:500]
+    db.commit()
