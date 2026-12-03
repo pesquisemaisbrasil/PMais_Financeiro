@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime
 
+from schemas.connect_contract import FiscalStatusAnswer, FiscalStatusRow
 from services.connect_gateway import (
     ConnectPayable,
     ConnectProject,
@@ -35,12 +36,15 @@ class FakeConnect:
         projects: list[ConnectProject] | None = None,
         payables: list[ConnectPayable] | None = None,
         names: dict[int, str] | None = None,
+        fiscal: dict[int, tuple[str | None, str | None]] | None = None,
     ) -> None:
         self.known = known or {}
         self.down = down
         self.projects = projects or []
         self.payables = payables or []
         self.names = names or {}
+        # {pessoa: (modelo fiscal, situação da nota)} de todos os projetos
+        self.fiscal = fiscal or {}
         self.refuse: str | None = None
         self.lose_response = False
         self.lose_request = False
@@ -48,14 +52,23 @@ class FakeConnect:
         self.calls: list[tuple[int, dict[str, str]]] = []
         self.orders: list[PaymentOrder] = []
         self.applied: dict[str, PaymentApplied] = {}
+        # o `updated_since` de cada leitura de projetos (a busca periódica)
+        self.projects_since: list[datetime | None] = []
+        # o (projeto, `updated_since`) de cada leitura da folha do projeto inteiro
+        self.payables_since: list[tuple[int, datetime | None]] = []
 
     def _check(self) -> None:
         if self.down:
             raise ConnectUnavailable
 
-    def list_projects(self) -> list[ConnectProject]:
+    def list_projects(self, updated_since: datetime | None = None) -> list[ConnectProject]:
         self._check()
-        return list(self.projects)
+        self.projects_since.append(updated_since)
+        return [
+            p
+            for p in self.projects
+            if updated_since is None or p.updated_at is None or p.updated_at >= updated_since
+        ]
 
     def list_payables(
         self, connect_project_id: int, interviewer_ids: list[int]
@@ -66,6 +79,33 @@ class FakeConnect:
             for p in self.payables
             if p.project_id == connect_project_id and p.interviewer_id in interviewer_ids
         ]
+
+    def list_project_payables(
+        self,
+        connect_project_id: int,
+        status: str | None = "to_pay",
+        updated_since: datetime | None = None,
+    ) -> list[ConnectPayable]:
+        self._check()
+        self.payables_since.append((connect_project_id, updated_since))
+        return [
+            p
+            for p in self.payables
+            if p.project_id == connect_project_id
+            and (status is None or p.status == status)
+            and (updated_since is None or p.updated_at >= updated_since)
+        ]
+
+    def fiscal_status(self, connect_project_id: int) -> FiscalStatusAnswer:
+        self._check()
+        people = {p.interviewer_id for p in self.payables if p.project_id == connect_project_id}
+        return FiscalStatusAnswer(
+            items=[
+                FiscalStatusRow(interviewerId=i, fiscalModel=model, invoiceStatus=status)
+                for i, (model, status) in self.fiscal.items()
+                if i in people
+            ]
+        )
 
     def interviewer_names(self, interviewer_ids: list[int]) -> dict[int, str]:
         self._check()

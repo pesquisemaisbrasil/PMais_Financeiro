@@ -21,6 +21,7 @@ for _key in (
     "CONNECT_CLIENT_ID",
     "CONNECT_CLIENT_SECRET",
     "CONNECT_MODE",
+    "CONNECT_WRITES_ENABLED",
     # a consulta de CNPJ de verdade (BrasilAPI) também não: cada teste liga o que precisa
     "CNPJ_LOOKUP_MODE",
     # e a busca de feriados (BrasilAPI) idem
@@ -34,6 +35,12 @@ for _key in (
 ):
     os.environ[_key] = ""
 os.environ["PAYMENT_DISPATCH_SECONDS"] = "0"
+# e a busca periódica dos projetos do Connect (ADR 0031): cada teste chama a rodada que quer
+os.environ["CONNECT_PROJECTS_SYNC_SECONDS"] = "0"
+# e a folha do Connect (03/12): desligada, como no servidor; o teste que a quer liga na chamada
+os.environ["CONNECT_PAYROLL_ENABLED"] = "false"
+# sem a data de corte a folha não roda: cada teste passa a sua
+os.environ["CONNECT_PAYROLL_FROM"] = ""
 # Navegador liberado desligado nos testes em geral: eles limpam os cookies para simular uma sessão
 # nova, e isso viraria um navegador novo. tests/test_navegador_liberado.py liga e cobre a regra.
 os.environ["DEVICE_APPROVAL_ENABLED"] = "false"

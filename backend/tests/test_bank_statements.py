@@ -542,6 +542,75 @@ def test_the_transactions_come_newest_first_with_the_totals_of_the_period(
     )
 
 
+def test_the_transactions_sort_by_any_column_across_the_pages(
+    client: TestClient, auth: dict[str, str], world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """02/12, Bruno: "as tabelas têm que sempre ter colunas ordenadas". A lista é paginada, então a
+    ordem vem do servidor (ordenar só a página na tela enganaria). A descrição é cifrada no banco e
+    ordena na memória, sem pesar acento nem caixa."""
+    account_id = world["account"].id
+    content = ofx(
+        ("20261103", "-50.00", "S1", "Tarifa do mês"),
+        ("20261104", "1200.00", "S2", "Ávila pagou"),
+        ("20261105", "-300.00", "S3", "boleto energia"),
+        ("20261105", "75.00", "S4", "PIX RECEBIDO Zeca"),
+    )
+    assert send(client, auth, account_id, content).status_code == 201
+    exception = next(
+        row
+        for row in client.get(f"/bank-accounts/{account_id}/transactions", headers=auth).json()[
+            "items"
+        ]
+        if row["amount"] == "-300.00"
+    )
+    marked = client.post(
+        f"/bank-transactions/{exception['id']}/exception",
+        json={"reason": "Conta de luz", "classification": "outro"},
+        headers=auth,
+    )
+    assert marked.status_code == 204, marked.text
+
+    def order(query: str, field: str = "description") -> list[str]:
+        url = f"/bank-accounts/{account_id}/transactions?{query}"
+        response = client.get(url, headers=auth)
+        assert response.status_code == 200, response.text
+        return [item[field] for item in response.json()["items"]]
+
+    newest = ["PIX RECEBIDO Zeca", "boleto energia", "Ávila pagou", "Tarifa do mês"]
+    assert order("") == newest  # sem escolha: da mais nova para a mais antiga, como antes
+    assert order("sort=data&descending=false") == newest[::-1]
+    assert order("sort=valor&descending=false", "amount") == [
+        "-300.00",
+        "-50.00",
+        "75.00",
+        "1200.00",
+    ]
+    assert order("sort=valor&descending=true", "amount") == [
+        "1200.00",
+        "75.00",
+        "-50.00",
+        "-300.00",
+    ]
+    alphabetical = ["Ávila pagou", "boleto energia", "PIX RECEBIDO Zeca", "Tarifa do mês"]
+    assert order("sort=descricao&descending=false") == alphabetical
+    assert order("sort=descricao&descending=true") == alphabetical[::-1]
+    # situação: pendentes (da mais nova para a mais antiga), depois a exceção
+    pending = ["PIX RECEBIDO Zeca", "Ávila pagou", "Tarifa do mês"]
+    assert order("sort=situacao&descending=false") == [*pending, "boleto energia"]
+    assert order("sort=situacao&descending=true") == ["boleto energia", *pending]
+    # com o filtro de situação junto (a tabela já ligada às conciliações) não quebra
+    assert order("situation=excecao&sort=situacao") == ["boleto energia"]
+    assert order("situation=pendente&sort=situacao&descending=false") == pending
+
+    # a ordem vale para a lista inteira, não só para a página
+    monkeypatch.setattr(bank_statement, "PAGE_SIZE", 2)
+    assert order("sort=descricao&descending=false&page=2") == alphabetical[2:]
+    assert order("sort=valor&descending=true&page=2", "amount") == ["-50.00", "-300.00"]
+
+    refused = client.get(f"/bank-accounts/{account_id}/transactions?sort=nome", headers=auth)
+    assert refused.status_code == 422
+
+
 def test_the_import_history_says_who_imported_what(
     client: TestClient, auth: dict[str, str], world: dict[str, Any]
 ) -> None:

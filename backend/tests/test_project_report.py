@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
 from core.file_vault import MemoryFileStore
 from models.user import User
@@ -178,6 +179,17 @@ def test_the_list_has_every_project_with_its_totals(
     assert rows["1804"]["payableCount"] == 1  # a provisão não conta
     assert (money(rows["1790"]["launched"]), rows["1790"]["payableCount"]) == (Decimal("0"), 0)
     assert rows["1700"]["status"] == "encerrado"
+
+
+def test_the_list_says_which_projects_came_from_the_connect(
+    client: TestClient, auth: dict[str, str], world: dict[str, Any], db_session: Session
+) -> None:
+    # 02/12, pedido do Bruno: filtro de origem no relatório do projeto, como em Cadastros
+    world["other_project"].connect_project_id = 55
+    db_session.commit()
+    rows = {row["code"]: row for row in client.get("/reports/projects", headers=auth).json()}
+    assert rows["1790"]["connectProjectId"] == 55
+    assert rows["1804"]["connectProjectId"] is None
 
 
 def test_an_unknown_project_is_404(client: TestClient, auth: dict[str, str]) -> None:

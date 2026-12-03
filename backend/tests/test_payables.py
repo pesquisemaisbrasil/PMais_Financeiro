@@ -744,6 +744,9 @@ def test_reversal_returns_the_amount_and_keeps_both_lines(
         headers=auth,
     ).json()
     payment_id = paid["payments"][0]["id"]
+    # quem lançou a baixa e quando (pedido do Bruno, 03/12)
+    assert paid["payments"][0]["createdByName"] == "Ana"
+    assert paid["payments"][0]["createdAt"]
     path = f"/payables/{created['id']}/payments/{payment_id}/reverse"
     reversed_ = client.post(path, json={"kind": "estorno", "reason": "Errado"}, headers=auth).json()
     assert reversed_["pending"] == "1000.00"
