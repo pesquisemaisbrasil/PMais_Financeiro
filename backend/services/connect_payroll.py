@@ -12,7 +12,7 @@ acerta valores e pessoas.
 - A conta é sempre refeita a partir do espelho, então o que a conciliação gravou nele também chega.
 - Projeto sem unidade ou centro de custo em Cadastros espera: a conta entra quando o financeiro
   completar o cadastro (decisão do Bruno, 03/12). Projeto encerrado também espera (Q74).
-- Conta com baixa, ou lançada num mês fechado, não é recalculada.
+- Conta com baixa não é recalculada; conta nova não entra com o mês de hoje fechado.
 - Só lê o Connect; a baixa continua pelo PDF de comprovantes, travada até a virada.
 - Leitura e gravação separadas: nenhuma chamada ao Connect com transação aberta.
 """
@@ -25,7 +25,7 @@ from decimal import Decimal
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from core.text import SAO_PAULO_TZ, format_brl, launch_date
+from core.text import format_brl
 from models.connect_payable_item import ConnectPayableItem
 from models.payable import Payable, PayableAllocation, PayableEvent, PayableItem
 from models.project_ref import ProjectRef
@@ -70,8 +70,8 @@ class _Linked:
     connect_id: int
     ready: bool
     since: datetime | None
-    people: set[int]  # quem tem entrevista a pagar no espelho
-    named: set[int]  # quem já tem linha numa conta do projeto
+    people: set[tuple[date, int]]  # (vencimento, pessoa) a pagar no espelho
+    named: set[tuple[date, int]]  # (vencimento, pessoa) que já tem linha na conta
     items: list[ConnectPayable] = field(default_factory=list)
     names: dict[int, str] = field(default_factory=dict)
     # None: não relida nesta rodada, as linhas guardam o que já tinham
@@ -87,8 +87,9 @@ def _as_utc(value: datetime) -> datetime:
 
 
 def _start(launched_from: date) -> datetime:
-    """O primeiro instante do dia de corte em São Paulo (em UTC, como o espelho guarda)."""
-    return datetime.combine(launched_from, time.min, tzinfo=SAO_PAULO_TZ).astimezone(UTC)
+    """O dia de corte como o espelho guarda o dia do lançamento: o Connect manda só a data
+    (`launchedOn`, o dia em São Paulo) e o cliente a grava como meia-noite UTC."""
+    return datetime.combine(launched_from, time.min, tzinfo=UTC)
 
 
 def _since(db: Session, ref_id: int) -> datetime | None:
@@ -146,9 +147,12 @@ def _linked(db: Session, incremental: bool, launched_from: date) -> list[_Linked
             connect_id=ref.connect_project_id,
             ready=_ready(project),
             since=_since(db, ref.id) if incremental else None,
-            people={row.connect_interviewer_id for row in _mirror(db, ref.id, launched_from)},
+            people={
+                (row.dueOn, row.connect_interviewer_id)
+                for row in _mirror(db, ref.id, launched_from)
+            },
             named={
-                item.connect_interviewer_id
+                (payable.dueDate, item.connect_interviewer_id)
                 for payable in _connect_payables(db, ref.connect_project_id)
                 for item in payable.items
             },
@@ -169,12 +173,12 @@ def _read(
         )
         if not project.ready:
             continue
-        people = project.people | {
-            i.interviewer_id
+        lines = project.people | {
+            (i.due_on, i.interviewer_id)
             for i in project.items
             if i.status == "to_pay" and _as_utc(i.launched_at) >= start
         }
-        missing = people if not incremental else people - project.named
+        missing = {person for _, person in (lines if not incremental else lines - project.named)}
         if not missing:
             continue
         project.names = connect.interviewer_names(sorted(missing))
@@ -206,7 +210,7 @@ def _groups(
     """{vencimento: ({pessoa: valor}, dia do lançamento mais antigo)} a partir do espelho."""
     groups: dict[date, tuple[dict[int, Decimal], date]] = {}
     for row in _mirror(db, ref_id, launched_from):
-        launched = launch_date(row.launchedAt)
+        launched = _as_utc(row.launchedAt).date()  # meia-noite UTC = o dia em São Paulo
         people, first = groups.get(row.dueOn, ({}, launched))
         person = row.connect_interviewer_id
         people[person] = people.get(person, ZERO) + Decimal(row.amount)
@@ -249,7 +253,9 @@ def _rebuild(
     result: PayrollSync,
 ) -> None:
     project = db.get(Project, linked.project_id)
-    assert project is not None
+    if project is None or not _ready(project):
+        result.waiting += 1  # mudou durante as chamadas ao Connect: a próxima rodada vê
+        return
     unit = db.get(BusinessUnit, project.unit_id)
     assert unit is not None  # FK
     category, method = refs
@@ -295,7 +301,8 @@ def _rebuild(
             result.created += 1
         elif payable.deletedAt is not None:
             continue
-        elif payable.payments or period_lock.is_closed(db, payable.company_id, payable.issueDate):
+        elif payable.payments:
+            # como a edição à mão, que não olha o mês fechado: só a baixa trava a conta (Q77)
             result.frozen += 1
             continue
         elif total <= 0:
@@ -372,19 +379,19 @@ def sync_payroll(
     linked = _linked(db, incremental, launched_from)
     db.commit()  # nada de chamada ao Connect com transação aberta
     _read(connect, linked, incremental, launched_from)
-    for project in linked:
-        ref = db.get(ProjectRef, project.ref_id)
-        assert ref is not None
-        fresh = _fresh(db, project.items)
-        result.read += len(fresh)
-        for item in fresh:
-            apply_item(db, ref, item)
-        db.flush()
-        if not project.ready:
-            result.waiting += bool(_mirror(db, project.ref_id, launched_from))
-            continue
-        _rebuild(db, project, refs, launched_from, result)
     try:
+        for project in linked:
+            ref = db.get(ProjectRef, project.ref_id)
+            assert ref is not None
+            fresh = _fresh(db, project.items)
+            result.read += len(fresh)
+            for item in fresh:
+                apply_item(db, ref, item)
+            db.flush()
+            if not project.ready:
+                result.waiting += bool(_mirror(db, project.ref_id, launched_from))
+                continue
+            _rebuild(db, project, refs, launched_from, result)
         db.commit()
     except IntegrityError as exc:
         # duas rodadas criaram a mesma conta ao mesmo tempo: a próxima acerta
