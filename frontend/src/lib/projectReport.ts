@@ -8,6 +8,8 @@ export interface ProjectSummary {
   code: string;
   title: string;
   status: string;
+  /** O id do projeto no P+ Connect; null no cadastrado aqui (filtro de origem, 02/12). */
+  connectProjectId?: number | null;
   launched: string;
   paid: string;
   pending: string;
