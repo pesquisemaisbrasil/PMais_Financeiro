@@ -5,21 +5,31 @@ Um dado mais velho que o já gravado é ignorado (`connectUpdatedAt`), para que 
 fora de ordem não desfaça o que já se sabe.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
-from sqlalchemy import func, or_
+from sqlalchemy import exists, func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from models.connect_payable_item import ConnectPayableItem
 from models.project_ref import ProjectRef
+from models.receipt import ReceiptAllocation
 from models.reference import Company, Project
-from services.connect_gateway import ConnectGateway, ConnectPayable, ConnectProject
+from services.connect_gateway import (
+    ConnectAdvance,
+    ConnectGateway,
+    ConnectPayable,
+    ConnectProject,
+)
 
 # `covered`: o adiantamento já pagou a entrevista inteira; nunca é oferecida para pagar.
 # Status que o Financeiro não conhece vira cancelado: não paga (regra de versão do v1).
 STATUS = {"to_pay": "a_pagar", "covered": "adiantamento", "paid": "pago", "removed": "cancelado"}
+# o adiantamento: a pagar ou pago; desconhecido = não pagar
+ADVANCE_STATUS = {"to_pay": "a_pagar", "paid": "pago"}
 
 
 class SyncConflict(Exception):
@@ -164,31 +174,89 @@ def _as_utc(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
-def apply_item(db: Session, project: ProjectRef, payable: ConnectPayable) -> None:
-    """Grava no espelho um item lido do Connect, sem desfazer o que já se sabe de mais novo."""
-    row = db.query(ConnectPayableItem).filter_by(connect_interview_id=payable.interview_id).first()
-    updated_at = _as_utc(payable.updated_at)
+def _upsert(
+    db: Session,
+    row: ConnectPayableItem | None,
+    make: Callable[[], ConnectPayableItem],
+    status: str,
+    updated_at: datetime,
+    **values: Any,
+) -> None:
+    """Grava no espelho o que o Connect disse, sem desfazer o que já se sabe de mais novo."""
     if row is not None and _as_utc(row.connectUpdatedAt) > updated_at:
         return  # já temos coisa mais nova
     if row is None:
-        row = ConnectPayableItem(
-            connect_interview_id=payable.interview_id, project_ref_id=project.id
-        )
+        row = make()
         db.add(row)
-    elif row.status == "pago" and payable.status == "to_pay":
+    elif row.status == "pago" and status == "a_pagar":
         # o Financeiro já aplicou a baixa; o Connect ainda não refletiu. Só a data avança, para a
         # mesma leitura não voltar a cada rodada
         row.connectUpdatedAt = updated_at
         return
-    row.connect_interviewer_id = payable.interviewer_id
-    # sem a parte que o adiantamento já pagou: a conciliação e a baixa somam este valor
-    row.amount = payable.net_amount
-    row.launchedAt = payable.launched_at
-    row.dueOn = payable.due_on
-    row.status = STATUS.get(payable.status, "cancelado")
-    row.paidOn = payable.paid_on
+    for name, value in values.items():
+        setattr(row, name, value)
+    row.status = status
     row.connectUpdatedAt = updated_at
     row.syncedAt = datetime.now(UTC)
+
+
+def apply_item(db: Session, project: ProjectRef, payable: ConnectPayable) -> None:
+    """Grava no espelho uma entrevista lida do Connect."""
+    _upsert(
+        db,
+        db.query(ConnectPayableItem).filter_by(connect_interview_id=payable.interview_id).first(),
+        lambda: ConnectPayableItem(
+            kind="entrevista", connect_interview_id=payable.interview_id, project_ref_id=project.id
+        ),
+        STATUS.get(payable.status, "cancelado"),
+        _as_utc(payable.updated_at),
+        connect_interviewer_id=payable.interviewer_id,
+        # sem a parte que o adiantamento já pagou: a conciliação e a baixa somam este valor
+        amount=payable.net_amount,
+        launchedAt=payable.launched_at,
+        dueOn=payable.due_on,
+        paidOn=payable.paid_on,
+    )
+
+
+def apply_advance(db: Session, project: ProjectRef, advance: ConnectAdvance) -> None:
+    """Grava no espelho um adiantamento lido do Connect (fase 1, Q63): ele entra na mesma fila
+    das entrevistas e é pago pela mesma baixa."""
+    _upsert(
+        db,
+        db.query(ConnectPayableItem).filter_by(connect_advance_id=advance.advance_id).first(),
+        lambda: ConnectPayableItem(
+            kind="adiantamento", connect_advance_id=advance.advance_id, project_ref_id=project.id
+        ),
+        ADVANCE_STATUS.get(advance.status, "cancelado"),
+        _as_utc(advance.updated_at),
+        connect_interviewer_id=advance.interviewer_id,
+        amount=advance.amount,
+        launchedAt=advance.launched_at,
+        dueOn=advance.due_on,
+        paidOn=advance.paid_on,
+    )
+
+
+def retire_missing_advances(
+    db: Session, project: ProjectRef, seen: set[int], people: set[int] | None = None
+) -> None:
+    """O adiantamento apagado no Connect some de `/advances`, que vem inteiro, sem paginação. O
+    que estava a pagar aqui, sem Pix reservado, deixa de ser pago. `people` limita às pessoas que
+    a leitura cobriu."""
+    query = db.query(ConnectPayableItem).filter(
+        ConnectPayableItem.project_ref_id == project.id,
+        ConnectPayableItem.kind == "adiantamento",
+        ConnectPayableItem.status == "a_pagar",
+        ConnectPayableItem.connect_advance_id.notin_(seen),
+        ~exists().where(ReceiptAllocation.payable_item_id == ConnectPayableItem.id),
+    )
+    if people is not None:
+        query = query.filter(ConnectPayableItem.connect_interviewer_id.in_(people))
+    for row in query:
+        row.status = "cancelado"
+        row.syncedAt = datetime.now(UTC)
+    db.flush()  # a conta da folha é refeita logo depois, a partir do espelho
 
 
 def sync_items(
@@ -199,7 +267,16 @@ def sync_items(
     if not interviewer_ids:
         return 0
     payables = connect.list_payables(project.connect_project_id, sorted(interviewer_ids))
+    advances = [
+        a
+        for a in connect.list_advances(project.connect_project_id)
+        if a.interviewer_id in interviewer_ids
+    ]
     for payable in payables:
         apply_item(db, project, payable)
+    for advance in advances:
+        apply_advance(db, project, advance)
+    db.flush()
+    retire_missing_advances(db, project, {a.advance_id for a in advances}, interviewer_ids)
     db.commit()
-    return len(payables)
+    return len(payables) + len(advances)

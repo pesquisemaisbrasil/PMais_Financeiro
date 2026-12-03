@@ -8,7 +8,7 @@ import logging
 from dataclasses import dataclass
 from decimal import Decimal
 
-from sqlalchemy import func
+from sqlalchemy import case, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -315,7 +315,8 @@ def notify_out_of_project(db: Session, batch: ReceiptBatch) -> None:
 
 
 def _queues(db: Session, project_id: int, interviewer_ids: set[int]) -> dict[int, list[QueueItem]]:
-    """Itens a pagar de cada pessoa, do mais antigo para o mais novo."""
+    """Itens a pagar de cada pessoa, do mais antigo para o mais novo: entrevistas e adiantamentos
+    numa fila só (fase 1, decisão do Bruno de 03/12); no mesmo dia, o adiantamento vem antes."""
     if not interviewer_ids:
         return {}
     rows = (
@@ -327,7 +328,13 @@ def _queues(db: Session, project_id: int, interviewer_ids: set[int]) -> dict[int
             # já alocado a um Pix (a baixa espera o Connect): não entra em outra conta
             ConnectPayableItem.id.notin_(db.query(ReceiptAllocation.payable_item_id)),
         )
-        .order_by(ConnectPayableItem.launchedAt, ConnectPayableItem.connect_interview_id)
+        .order_by(
+            ConnectPayableItem.launchedAt,
+            case((ConnectPayableItem.kind == "adiantamento", 0), else_=1),
+            func.coalesce(
+                ConnectPayableItem.connect_advance_id, ConnectPayableItem.connect_interview_id
+            ),
+        )
         .all()
     )
     queues: dict[int, list[QueueItem]] = {}
@@ -385,6 +392,38 @@ def _names(connect: ConnectGateway | None, ids: set[int]) -> dict[int, str]:
         return {}
 
 
+def _balances(
+    connect: ConnectGateway | None, project_id: int, names: dict[int, str], people: set[int]
+) -> list[dict] | None:  # type: ignore[type-arg]
+    """O saldo de cada pessoa do envio no Connect, na hora (fase 1, Q63). Sem Connect, None."""
+    if connect is None:
+        return None
+    if not people:
+        return []
+    try:
+        rows = connect.balances(project_id)
+    except ConnectUnavailable:
+        return None
+    return [
+        {
+            "interviewerId": row.interviewerId,
+            "name": names.get(row.interviewerId),
+            "earned": row.earned,
+            "paid": row.paid,
+            "advanced": row.advancedValue,
+            "netPayable": row.netPayable,
+            "advanceToPay": row.advanceToPay,
+            # Connect sem o campo novo: a soma dos dois
+            "totalToPay": row.totalToPay
+            if row.totalToPay is not None
+            else row.netPayable + row.advanceToPay,
+            "negativeValue": row.negativeValue if row.negativeBalance else Decimal("0"),
+        }
+        for row in rows
+        if row.interviewerId in people
+    ]
+
+
 def get_batch_detail(
     db: Session, batch: ReceiptBatch, connect: ConnectGateway | None = None
 ) -> dict:  # type: ignore[type-arg]
@@ -408,10 +447,11 @@ def get_batch_detail(
         .filter(PaymentRequest.receipt_id.in_([r.id for r in receipts] or [0]))
         .all()
     }
-    names = _names(
-        connect,
-        {r.connect_interviewer_id for r in receipts if r.group == GROUP_IN_PROJECT} - {None},
-    )
+    people = {r.connect_interviewer_id for r in receipts if r.group == GROUP_IN_PROJECT} - {None}
+    names = _names(connect, people)
+    project = db.get(ProjectRef, batch.project_ref_id)
+    assert project is not None
+    balances = _balances(connect, project.connect_project_id, names, people)
     items = []
     for receipt in receipts:
         rec = reconciliation.get(receipt.id)
@@ -446,7 +486,12 @@ def get_batch_detail(
                 else None,
             }
         )
-    return {**batch_progress(db, batch), "receipts": items, "partErrors": part_errors}
+    return {
+        **batch_progress(db, batch),
+        "receipts": items,
+        "partErrors": part_errors,
+        "balances": balances,
+    }
 
 
 def list_batches(db: Session, project_id: int) -> list[dict]:  # type: ignore[type-arg]

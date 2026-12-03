@@ -7,8 +7,11 @@ um por projeto × data de pagamento, com uma linha por pessoa. A chave do lança
 acerta valores e pessoas.
 
 - O valor de cada pessoa é a parte do Financeiro (`amount − advanceCovered`) das entrevistas a
-  pagar lançadas a partir de `CONNECT_PAYROLL_FROM`. Sem essa data a folha não roda: o que o
-  sistema antigo já pagou continua "a pagar" no Connect até a virada e seria pago de novo.
+  pagar lançadas a partir de `CONNECT_PAYROLL_FROM`. O adiantamento a pagar entra como outra linha
+  da pessoa, "Adiantamento", na conta do vencimento dele (fase 1, decisão do Bruno de 03/12),
+  menos para quem ainda tem entrevista de antes do corte sem baixa no Connect (Q79).
+  Sem essa data a folha não roda: o que o sistema antigo já pagou continua "a pagar" no Connect
+  até a virada e seria pago de novo.
 - A conta é sempre refeita a partir do espelho, então o que a conciliação gravou nele também chega.
 - Projeto sem unidade ou centro de custo em Cadastros espera: a conta entra quando o financeiro
   completar o cadastro (decisão do Bruno, 03/12). Projeto encerrado também espera (Q74).
@@ -31,8 +34,14 @@ from models.payable import Payable, PayableAllocation, PayableEvent, PayableItem
 from models.project_ref import ProjectRef
 from models.reference import BusinessUnit, ExpenseCategory, PaymentMethod, Project
 from services import period_lock
-from services.connect_gateway import ConnectGateway, ConnectPayable
-from services.connect_sync import SINCE_MARGIN, SyncConflict, apply_item
+from services.connect_gateway import ConnectAdvance, ConnectGateway, ConnectPayable
+from services.connect_sync import (
+    SINCE_MARGIN,
+    SyncConflict,
+    apply_advance,
+    apply_item,
+    retire_missing_advances,
+)
 from services.payable import today
 
 logger = logging.getLogger(__name__)
@@ -47,6 +56,7 @@ ZERO = Decimal("0")
 IN_PAYROLL = ("a_pagar",)
 FISCAL = {"NF": "NF", "RPA": "RPA"}
 INVOICE = {"received": "Recebida", "pending": "Pendente"}
+ADVANCE = "Adiantamento"  # o tipo da linha do adiantamento na conta (coluna Nota)
 
 
 @dataclass
@@ -58,6 +68,7 @@ class PayrollSync:
     updated: int = 0  # contas que mudaram de valor, de pessoas ou de cadastro
     waiting: int = 0  # projetos esperando unidade e centro de custo, ou encerrados
     frozen: int = 0  # contas com baixa ou de mês fechado: não recalculadas
+    held: int = 0  # pessoas com o adiantamento fora da conta: entrevista de antes do corte (Q79)
 
 
 @dataclass
@@ -73,6 +84,7 @@ class _Linked:
     people: set[tuple[date, int]]  # (vencimento, pessoa) a pagar no espelho
     named: set[tuple[date, int]]  # (vencimento, pessoa) que já tem linha na conta
     items: list[ConnectPayable] = field(default_factory=list)
+    advances: list[ConnectAdvance] = field(default_factory=list)
     names: dict[int, str] = field(default_factory=dict)
     # None: não relida nesta rodada, as linhas guardam o que já tinham
     fiscal: dict[int, tuple[str | None, str | None]] | None = None
@@ -171,13 +183,24 @@ def _read(
         project.items = connect.list_project_payables(
             project.connect_id, status=None, updated_since=project.since
         )
+        # shortcut: /advances não tem `updatedSince`, então vem o projeto inteiro a cada rodada;
+        # com muitos projetos, trocar pelo evento `advances.changed` (fase 2)
+        project.advances = connect.list_advances(project.connect_id)
         if not project.ready:
             continue
-        lines = project.people | {
-            (i.due_on, i.interviewer_id)
-            for i in project.items
-            if i.status == "to_pay" and _as_utc(i.launched_at) >= start
-        }
+        lines = (
+            project.people
+            | {
+                (i.due_on, i.interviewer_id)
+                for i in project.items
+                if i.status == "to_pay" and _as_utc(i.launched_at) >= start
+            }
+            | {
+                (a.due_on, a.interviewer_id)
+                for a in project.advances
+                if a.status == "to_pay" and _as_utc(a.launched_at) >= start
+            }
+        )
         missing = {person for _, person in (lines if not incremental else lines - project.named)}
         if not missing:
             continue
@@ -204,38 +227,93 @@ def _fresh(db: Session, items: list[ConnectPayable]) -> list[ConnectPayable]:
     ]
 
 
+def _fresh_advances(db: Session, advances: list[ConnectAdvance]) -> list[ConnectAdvance]:
+    """O mesmo para o adiantamento, que vem inteiro a cada rodada."""
+    if not advances:
+        return []
+    known = dict(
+        db.query(ConnectPayableItem.connect_advance_id, ConnectPayableItem.connectUpdatedAt)
+        .filter(ConnectPayableItem.connect_advance_id.in_([a.advance_id for a in advances]))
+        .all()
+    )
+    return [
+        a
+        for a in advances
+        if a.advance_id not in known or _as_utc(a.updated_at) > _as_utc(known[a.advance_id])
+    ]
+
+
+Line = tuple[int, bool]  # (pessoa, é o adiantamento): uma linha da conta
+
+
+def _before_cutoff(db: Session, ref_id: int, launched_from: date) -> set[int]:
+    """Quem tem entrevista de antes do corte ainda sem baixa no Connect (a pagar, ou coberta pelo
+    adiantamento). O Connect usa o adiantamento nas entrevistas sem baixa, da mais antiga para a
+    mais nova, e não sabe do que o sistema antigo pagou: o adiantamento dessa pessoa pode ter
+    coberto entrevista já paga lá e não ser descontado de nada aqui."""
+    rows = (
+        db.query(ConnectPayableItem.connect_interviewer_id)
+        .filter(
+            ConnectPayableItem.project_ref_id == ref_id,
+            ConnectPayableItem.kind == "entrevista",
+            ConnectPayableItem.status.in_(("a_pagar", "adiantamento")),
+            ConnectPayableItem.launchedAt < _start(launched_from),
+        )
+        .distinct()
+    )
+    return {int(person) for (person,) in rows}
+
+
 def _groups(
     db: Session, ref_id: int, launched_from: date
-) -> dict[date, tuple[dict[int, Decimal], date]]:
-    """{vencimento: ({pessoa: valor}, dia do lançamento mais antigo)} a partir do espelho."""
-    groups: dict[date, tuple[dict[int, Decimal], date]] = {}
+) -> tuple[dict[date, tuple[dict[Line, Decimal], date]], set[int]]:
+    """{vencimento: ({linha: valor}, dia do lançamento mais antigo)} a partir do espelho: as
+    entrevistas de cada pessoa somam numa linha e o adiantamento dela fica noutra. Devolve também
+    quem teve o adiantamento deixado de fora (Q79: espera, para não pagar duas vezes)."""
+    old = _before_cutoff(db, ref_id, launched_from)
+    groups: dict[date, tuple[dict[Line, Decimal], date]] = {}
+    held: set[int] = set()
     for row in _mirror(db, ref_id, launched_from):
+        person, advance = int(row.connect_interviewer_id), row.kind == "adiantamento"
+        if advance and person in old:
+            held.add(person)
+            continue
         launched = _as_utc(row.launchedAt).date()  # meia-noite UTC = o dia em São Paulo
-        people, first = groups.get(row.dueOn, ({}, launched))
-        person = row.connect_interviewer_id
-        people[person] = people.get(person, ZERO) + Decimal(row.amount)
-        groups[row.dueOn] = (people, min(first, launched))
-    return groups
+        lines, first = groups.get(row.dueOn, ({}, launched))
+        lines[(person, advance)] = lines.get((person, advance), ZERO) + Decimal(row.amount)
+        groups[row.dueOn] = (lines, min(first, launched))
+    return groups, held
+
+
+def _line(item: PayableItem) -> Line:
+    return (int(item.connect_interviewer_id), item.documentType == ADVANCE)
 
 
 def _payee(count: int) -> str:
     return f"{count} entrevistador" if count == 1 else f"{count} entrevistadores"
 
 
-def _fill_items(payable: Payable, people: dict[int, Decimal], linked: _Linked) -> None:
-    """As pessoas da conta, uma linha cada, mexendo só no que mudou."""
-    current = {item.connect_interviewer_id: item for item in payable.items}
-    for person, amount in sorted(people.items()):
-        item = current.pop(person, None)
+def _fill_items(payable: Payable, lines: dict[Line, Decimal], linked: _Linked) -> None:
+    """As linhas da conta (as entrevistas de cada pessoa e, à parte, o adiantamento dela),
+    mexendo só no que mudou."""
+    current = {_line(item): item for item in payable.items}
+    known = {line[0]: item.name for line, item in current.items()}
+    for (person, advance), amount in sorted(lines.items()):
+        item = current.pop((person, advance), None)
         if item is None:
-            item = PayableItem(connect_interviewer_id=person, documentType="Sem NF")
+            item = PayableItem(
+                connect_interviewer_id=person, documentType=ADVANCE if advance else "Sem NF"
+            )
             payable.items.append(item)
-        item.name = (linked.names.get(person) or item.name or f"Entrevistador nº {person}")[:200]
+        name = linked.names.get(person) or item.name or known.get(person)
+        item.name = (name or f"Entrevistador nº {person}")[:200]
+        item.amount = amount
+        if advance:
+            continue  # adiantamento não tem nota
         if linked.fiscal is not None:
             model, invoice = linked.fiscal.get(person, (None, None))
             item.documentType = FISCAL.get(model or "", "Sem NF")
             item.invoiceStatus = INVOICE.get(invoice or "") if item.documentType == "NF" else None
-        item.amount = amount
     for gone in current.values():
         payable.items.remove(gone)
 
@@ -271,11 +349,13 @@ def _rebuild(
         .with_for_update(of=Payable)
         .populate_existing()
     }
-    groups = _groups(db, linked.ref_id, launched_from)
+    groups, held = _groups(db, linked.ref_id, launched_from)
+    result.held += len(held)
     dues = set(groups) | {p.dueDate for p in existing.values()}
     for due in sorted(dues):
-        people, launched = groups.get(due, ({}, due))
-        total = sum(people.values(), ZERO)
+        lines, launched = groups.get(due, ({}, due))
+        total = sum(lines.values(), ZERO)
+        people = len({person for person, _ in lines})
         payable = existing.get(_key(linked.connect_id, due))
         if payable is None:
             if total <= 0:
@@ -297,7 +377,7 @@ def _rebuild(
                 allocations=[PayableAllocation(project_id=project.id, amount=total)],
             )
             db.add(payable)
-            _event(payable, f"Lançada pelo P+ Connect: {_payee(len(people))}, {format_brl(total)}")
+            _event(payable, f"Lançada pelo P+ Connect: {_payee(people)}, {format_brl(total)}")
             result.created += 1
         elif payable.deletedAt is not None:
             continue
@@ -314,7 +394,7 @@ def _rebuild(
                 result.updated += 1
             continue
         else:
-            current = {i.connect_interviewer_id: Decimal(i.amount) for i in payable.items}
+            current = {_line(i): Decimal(i.amount) for i in payable.items}
             moved = (payable.unit_id, payable.cost_center_id, payable.description) != (
                 unit.id,
                 project.cost_center_id,
@@ -322,12 +402,12 @@ def _rebuild(
             )
             if payable.canceledAt is not None:
                 _event(payable, f"Voltou pelo P+ Connect: {format_brl(total)}")
-            elif current != people:
+            elif current != lines:
                 before = format_brl(Decimal(payable.amount))
                 _event(payable, f"Mudou no P+ Connect: {before} → {format_brl(total)}")
             elif moved:
                 _event(payable, "Mudou o cadastro do projeto: unidade, centro de custo ou nome")
-            result.updated += payable.canceledAt is not None or current != people or moved
+            result.updated += payable.canceledAt is not None or current != lines or moved
             payable.canceledAt = None
             payable.amount = total
             for allocation in payable.allocations:
@@ -337,8 +417,8 @@ def _rebuild(
         payable.unit_id = unit.id
         payable.cost_center_id = project.cost_center_id
         payable.description = description
-        payable.payeeName = _payee(len(people))
-        _fill_items(payable, people, linked)
+        payable.payeeName = _payee(people)
+        _fill_items(payable, lines, linked)
 
 
 def _refs(db: Session, warn: bool) -> tuple[ExpenseCategory, PaymentMethod] | None:
@@ -384,10 +464,14 @@ def sync_payroll(
             ref = db.get(ProjectRef, project.ref_id)
             assert ref is not None
             fresh = _fresh(db, project.items)
-            result.read += len(fresh)
+            fresh_advances = _fresh_advances(db, project.advances)
+            result.read += len(fresh) + len(fresh_advances)
             for item in fresh:
                 apply_item(db, ref, item)
+            for advance in fresh_advances:
+                apply_advance(db, ref, advance)
             db.flush()
+            retire_missing_advances(db, ref, {a.advance_id for a in project.advances})
             if not project.ready:
                 result.waiting += bool(_mirror(db, project.ref_id, launched_from))
                 continue

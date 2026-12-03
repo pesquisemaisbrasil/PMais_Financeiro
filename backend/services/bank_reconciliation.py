@@ -55,7 +55,14 @@ CLASSIFICATIONS: dict[str, str] = {
     "outro": "Outro",
 }
 # O tipo de documento da pessoa do lançamento já diz como classificar a linha dela.
-ITEM_CLASSIFICATION = {"Incentivo": "incentivo", "NF": "nf", "RPA": "rpa", "Sem NF": "sem_nf"}
+ITEM_CLASSIFICATION = {
+    "Incentivo": "incentivo",
+    "NF": "nf",
+    "RPA": "rpa",
+    "Sem NF": "sem_nf",
+    # a linha do adiantamento na conta Do Connect (fase 1, 03/12)
+    "Adiantamento": "adiantamento",
+}
 
 
 class TransactionNotFound(Exception):

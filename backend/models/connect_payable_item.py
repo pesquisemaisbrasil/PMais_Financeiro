@@ -1,20 +1,45 @@
-from sqlalchemy import Column, Date, DateTime, ForeignKey, Integer, Numeric, String, func
+from sqlalchemy import (
+    CheckConstraint,
+    Column,
+    Date,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    func,
+)
 
 from db.connection import Base
 
 
 class ConnectPayableItem(Base):
-    """Entrevista a pagar, espelhada do Connect. Sem nome nem chave Pix.
+    """Entrevista ou adiantamento a pagar, espelhado do Connect. Sem nome nem chave Pix.
+
+    O adiantamento (fase 1 da integração, 03/12) mora aqui também: a alocação do Pix, a fila da
+    conciliação e a baixa tratam os dois do mesmo jeito; só o pedido ao Connect os separa
+    (`interviewIds` e `advanceIds`).
 
     No handoff/04 esta tabela se chama `payable_items`, nome que já é de outra coisa em
     Contas a pagar (as pessoas de um lançamento): ver "Ajustes" da spec comprovantes-e-baixa.
     """
 
     __tablename__ = "connect_payable_items"
+    __table_args__ = (
+        CheckConstraint(
+            "(kind = 'entrevista' AND connect_interview_id IS NOT NULL "
+            "AND connect_advance_id IS NULL) OR (kind = 'adiantamento' "
+            "AND connect_advance_id IS NOT NULL AND connect_interview_id IS NULL)",
+            name="ck_connect_payable_items_kind",
+        ),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
-    # uma linha por entrevista: a sincronização repetida não duplica
-    connect_interview_id = Column(Integer, nullable=False, unique=True)
+    # entrevista | adiantamento
+    kind = Column(String(20), nullable=False, default="entrevista", server_default="entrevista")
+    # uma linha por entrevista ou por adiantamento: a sincronização repetida não duplica
+    connect_interview_id = Column(Integer, nullable=True, unique=True)
+    connect_advance_id = Column(Integer, nullable=True, unique=True)
     project_ref_id = Column(
         Integer, ForeignKey("project_refs.id", ondelete="RESTRICT"), nullable=False, index=True
     )

@@ -193,7 +193,7 @@ class PayableItem(Base):
         Integer, ForeignKey("payables.id", ondelete="CASCADE"), nullable=False, index=True
     )
     name = Column(String(200), nullable=False)
-    # NF | RPA | Incentivo | Sem NF
+    # NF | RPA | Incentivo | Sem NF | Adiantamento (o da folha do Connect, fase 1)
     documentType = Column(String(20), nullable=False)
     amount = Column(Numeric(10, 2), nullable=False)
     # RPA: `amount` é o líquido a pagar, e aqui fica o bruto.

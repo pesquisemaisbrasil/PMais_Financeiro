@@ -761,10 +761,12 @@ def export_items_xlsx(db: Session, payable_id: int, user: User) -> tuple[bytes, 
     people = sorted(payable.items, key=lambda item: item.id)
     if not people:
         raise PayableInvalid("Esse lançamento não tem pessoas")
+    # na folha do Connect a pessoa pode ter duas linhas (entrevistas e adiantamento)
+    count = len({item.connect_interviewer_id or -item.id for item in people})
     projects = ", ".join(f"PRJ-{a.project.code}" for a in payable.allocations) or "sem projeto"
     title = (
         f"{payable.description} · {projects} · vence {format_date_br(payable.dueDate)} · "
-        f"{len(people)} {'pessoa' if len(people) == 1 else 'pessoas'}"
+        f"{count} {'pessoa' if count == 1 else 'pessoas'}"
     )
     rows = [
         [
@@ -777,7 +779,7 @@ def export_items_xlsx(db: Session, payable_id: int, user: User) -> tuple[bytes, 
         ]
         for item in people
     ]
-    audit(db, payable, user, f"Documento baixado: planilha das pessoas ({len(people)} pessoas)")
+    audit(db, payable, user, f"Documento baixado: planilha das pessoas ({count} pessoas)")
     db.commit()
     code = payable.allocations[0].project.code if len(payable.allocations) == 1 else None
     kind = "incentivos" if payable.origin == "incentivo" else "pessoas"

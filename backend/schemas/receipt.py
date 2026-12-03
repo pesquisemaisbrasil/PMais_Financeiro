@@ -67,9 +67,26 @@ class ReceiptItem(BaseModel):
     paymentMessage: str | None = None
 
 
+class BalanceOut(BaseModel):
+    """O saldo da pessoa no Connect (`/balances`, fase 1, Q63): só ids e valores, e o nome que a
+    tela já mostra. `negativeValue` é o adiantamento que passou do que ela fez."""
+
+    interviewerId: int
+    name: str | None
+    earned: Decimal
+    paid: Decimal
+    advanced: Decimal
+    netPayable: Decimal
+    advanceToPay: Decimal
+    totalToPay: Decimal
+    negativeValue: Decimal
+
+
 class BatchDetail(BatchProgress):
     receipts: list[ReceiptItem]
     partErrors: list[PartError]
+    # None: o Connect não respondeu agora (a tela diz que o saldo não está disponível)
+    balances: list[BalanceOut] | None = None
 
 
 class ConfirmIn(BaseModel):

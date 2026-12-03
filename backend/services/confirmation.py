@@ -9,6 +9,7 @@ import logging
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -23,6 +24,7 @@ from models.user import User
 from services import batches, connect_sync, payments, period_lock
 from services import payable as payable_service
 from services.connect_gateway import ConnectGateway, ConnectWritesOff
+from services.connect_payroll import ADVANCE
 from services.payable import PayableConflict, PayableInvalid
 
 logger = logging.getLogger(__name__)
@@ -38,25 +40,33 @@ class DivergenceNotFound(Exception):
     """Não há baixa recusada com essa referência."""
 
 
-def _mark_people_paid(db: Session, payable: Payable, paid: list[PaymentReceipt]) -> None:
-    """Quem do lançamento foi pago pelos Pix desta confirmação. O valor de cada Pix vai
-    consumindo as pessoas, da mais antiga à mais nova; a que não fecha fica a pagar."""
-    totals: dict[int, Decimal] = {}
+def _mark_people_paid(
+    db: Session, payable: Payable, paid: list[PaymentReceipt], advance_parts: dict[int, Decimal]
+) -> None:
+    """Quem do lançamento foi pago pelos Pix desta confirmação. A parte de cada Pix que pagou
+    adiantamento consome a linha "Adiantamento" da pessoa; o resto consome as outras linhas dela,
+    da mais antiga à mais nova. A que não fecha fica a pagar."""
+    totals: dict[tuple[int, bool], Decimal] = {}
     days: dict[int, date] = {}
     for receipt in paid:
         person = receipt.connect_interviewer_id
         if person is None:
             continue
-        totals[person] = totals.get(person, ZERO) + Decimal(receipt.amount or 0)
+        advance = advance_parts.get(receipt.id, ZERO)
+        for is_advance, part in ((True, advance), (False, Decimal(receipt.amount or 0) - advance)):
+            if part:
+                totals[(person, is_advance)] = totals.get((person, is_advance), ZERO) + part
         day = receipt.paidOn or payable_service.today()
         days[person] = max(days.get(person, day), day)
-    for person, total in totals.items():
+    for (person, is_advance), total in totals.items():
+        kind = func.coalesce(PayableItem.documentType, "")
         items = (
             db.query(PayableItem)
             .filter(
                 PayableItem.payable_id == payable.id,
                 PayableItem.connect_interviewer_id == person,
                 PayableItem.paidOn.is_(None),
+                kind == ADVANCE if is_advance else kind != ADVANCE,
             )
             .order_by(PayableItem.id)
             .all()
@@ -75,6 +85,7 @@ def _payable_payments(
     user: User,
     bank_account_id: int | None,
     payment_method_id: int | None,
+    advance_parts: dict[int, Decimal],
 ) -> None:
     """As baixas do lançamento de onde o PDF veio: uma por Pix, com o ID da transação."""
     if not paid or batch.payable_id is None:
@@ -111,7 +122,7 @@ def _payable_payments(
                 created_by_user_id=user.id,
             )
         )
-    _mark_people_paid(db, payable, paid)
+    _mark_people_paid(db, payable, paid, advance_parts)
     payable_service.audit(
         db,
         payable,
@@ -173,6 +184,7 @@ def confirm_batch(
             receipt.group = batches.GROUP_DUPLICATE
 
     paid: list[PaymentReceipt] = []
+    advance_parts: dict[int, Decimal] = {}  # quanto de cada Pix pagou adiantamento
     items_paid = 0
     total = ZERO
     for receipt in receipts:
@@ -187,6 +199,9 @@ def confirm_batch(
         )
         # regra do valor exato: nunca existe resto nem pagamento parcial
         assert sum((Decimal(i.amount) for i in items), ZERO) == Decimal(receipt.amount or 0)
+        advance_parts[receipt.id] = sum(
+            (Decimal(i.amount) for i in items if i.kind == "adiantamento"), ZERO
+        )
         for item in items:
             db.add(
                 ReceiptAllocation(
@@ -200,7 +215,7 @@ def confirm_batch(
         items_paid += len(items)
         total += Decimal(receipt.amount or 0)
 
-    _payable_payments(db, batch, paid, user, bank_account_id, payment_method_id)
+    _payable_payments(db, batch, paid, user, bank_account_id, payment_method_id, advance_parts)
     batch.status = "confirmado"
     batch.confirmed_by_user_id = user.id
     batch.confirmedAt = datetime.now(UTC)
