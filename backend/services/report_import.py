@@ -809,7 +809,7 @@ def _line(line: Row, fields: ReportFields) -> dict[str, Any]:
         "net": line.net,
         "paid": line.paid,
         "classification": _classification(line),
-        "account": line.account.name if line.account else None,
+        "account": line.account.label if line.account else None,
         "project": f"PRJ-{line.project.code}" if line.project else None,
         "willPay": _will_pay(line, fields),
         "skipped": line.skipped,

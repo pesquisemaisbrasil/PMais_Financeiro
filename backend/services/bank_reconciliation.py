@@ -10,19 +10,21 @@ como exceção: ficam para a próxima fatia.
 
 import re
 import unicodedata
-from collections import Counter
+from collections import Counter, defaultdict
+from collections.abc import Callable
 from datetime import date, timedelta
 from decimal import Decimal
+from functools import partial
 from typing import Any
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from core.crypto import decrypt_payload
 from core.text import format_brl
 from models.bank_reconciliation import BankReconciliation, BankReconciliationEvent
 from models.bank_statement import BankTransaction
-from models.payable import Payable, PayablePayment
+from models.payable import Payable, PayableAllocation, PayablePayment
 from models.receivable import Receivable, ReceivablePayment
 from models.reference import BankAccount
 from models.user import User
@@ -166,130 +168,250 @@ def _score(days: int, named: bool) -> tuple[int, list[str]]:
     return score, reasons
 
 
-def _outgoing(
-    db: Session, tx: BankTransaction, amount: Decimal, words: set[str]
-) -> list[dict[str, Any]]:
-    low, high = tx.postedOn - timedelta(days=WINDOW_DAYS), tx.postedOn + timedelta(days=WINDOW_DAYS)
-    near = {
-        p.id: p
-        for p in db.query(PayablePayment).filter(
-            PayablePayment.bank_account_id == tx.bank_account_id,
+def _linked_by_payable(
+    db: Session, ids: list[int]
+) -> tuple[dict[int, Decimal], dict[int, set[int]]]:
+    """De uma vez, para vários lançamentos: o que as linhas conciliadas com cada um somam e as
+    pessoas (itens) dele que já têm linha. As contas de `_linked_total` e `_linked_item_ids`."""
+    taken: dict[int, set[int]] = defaultdict(set)
+    if not ids:
+        return {}, taken
+    rows = (
+        db.query(BankReconciliation.payable_id, func.sum(func.abs(BankTransaction.amount)))
+        .join(BankTransaction, BankReconciliation.bank_transaction_id == BankTransaction.id)
+        .filter(BankReconciliation.payable_id.in_(ids))
+        .group_by(BankReconciliation.payable_id)
+    )
+    totals = {payable_id: Decimal(str(total)) for payable_id, total in rows}
+    items = db.query(BankReconciliation.payable_id, BankReconciliation.payable_item_id).filter(
+        BankReconciliation.payable_id.in_(ids), BankReconciliation.payable_item_id.isnot(None)
+    )
+    for payable_id, item_id in items:
+        taken[payable_id].add(item_id)
+    return totals, taken
+
+
+def _linked_by_receivable(db: Session, ids: list[int]) -> dict[int, Decimal]:
+    """O mesmo para os títulos a receber: o que as linhas conciliadas com cada um somam."""
+    if not ids:
+        return {}
+    rows = (
+        db.query(BankReconciliation.receivable_id, func.sum(func.abs(BankTransaction.amount)))
+        .join(BankTransaction, BankReconciliation.bank_transaction_id == BankTransaction.id)
+        .filter(BankReconciliation.receivable_id.in_(ids))
+        .group_by(BankReconciliation.receivable_id)
+    )
+    return {receivable_id: Decimal(str(total)) for receivable_id, total in rows}
+
+
+Hit = Callable[[set[str]], dict[str, Any]]
+
+
+class _Book:
+    """Tudo o que as sugestões das linhas de uma conta precisam, lido de uma vez: as baixas da conta
+    entre `low` e `high`, os lançamentos delas (com baixas, itens, ajustes, rateio, fornecedor e
+    cliente) e o que já está conciliado com cada um. As regras são as da linha sozinha, que também
+    passa por aqui (02/12: com o extrato real do Itaú, 5.178 linhas, a busca uma linha por vez
+    passava de 4 minutos e a Conferência ficava vazia)."""
+
+    def __init__(self, db: Session, account_id: int, low: date, high: date) -> None:
+        paid_ids = select(PayablePayment.payable_id).where(
+            PayablePayment.bank_account_id == account_id,
             PayablePayment.kind == "pagamento",
             PayablePayment.paidOn.between(low, high),
         )
-    }
-    if not near:
-        return []
-    payables = (
-        db.query(Payable)
-        .filter(
-            Payable.id.in_({p.payable_id for p in near.values()}),
-            Payable.deletedAt.is_(None),
-            Payable.canceledAt.is_(None),
-            Payable.replaced_by_id.is_(None),
-        )
-        .all()
-    )
-    found: list[dict[str, Any]] = []
-    for payable in payables:
-        active = [p for p in payable_service._active_payments(payable) if p.id in near]
-        if not active:
-            continue
-        closest = min(active, key=lambda p: abs((p.paidOn - tx.postedOn).days))
-        days = abs((closest.paidOn - tx.postedOn).days)
-        if payable.items:
-            taken = _linked_item_ids(db, payable.id)
-            choices: list[Any] = [
-                i for i in payable.items if i.id not in taken and i.amount == amount
-            ]
-        elif any(p.amount == amount for p in active) and (
-            _linked_total(db, payable_id=payable.id) + amount <= _payable_ceiling(payable)
-        ):
-            choices = [None]
-        else:
-            choices = []
-        for item in choices:
-            who = item.name if item is not None else _payable_who(payable)
-            score, reasons = _score(days, _name_matches(who, words))
-            number = item.invoiceNumber if item is not None else payable.documentNumber
-            issued = item.invoiceDate if item is not None else payable.documentDate
-            found.append(
-                {
-                    "targetKind": "payable",
-                    "targetId": payable.id,
-                    "itemId": item.id if item is not None else None,
-                    "description": payable.description,
-                    "who": who,
-                    "projectCodes": _project_codes(payable),
-                    "amount": amount,
-                    "paidOn": closest.paidOn,
-                    "score": score,
-                    "reasons": reasons,
-                    "days": days,
-                    "named": _name_matches(who, words),
-                    "classification": _payable_classification(payable, item),
-                    "nfNumber": number,
-                    "nfIssuedOn": issued,
-                }
+        payables = (
+            db.query(Payable)
+            .options(
+                selectinload(Payable.payments),
+                selectinload(Payable.items),
+                selectinload(Payable.adjustments),
+                selectinload(Payable.allocations).selectinload(PayableAllocation.project),
+                selectinload(Payable.supplier),
             )
-    return found
+            .filter(
+                Payable.id.in_(paid_ids),
+                Payable.deletedAt.is_(None),
+                Payable.canceledAt.is_(None),
+                Payable.replaced_by_id.is_(None),
+            )
+            .all()
+        )
+        self._payable_total, self._taken = _linked_by_payable(db, [p.id for p in payables])
+        # As baixas válidas de cada lançamento nesta conta; a janela de cada linha filtra a data.
+        self._paid: dict[int, list[PayablePayment]] = {}
+        # Pelo valor: só os lançamentos que podem casar com uma linha desse valor (uma pessoa ainda
+        # sem linha, ou uma baixa, nesse valor). As regras de cada linha conferem tudo de novo.
+        self._payables: dict[Decimal, list[Payable]] = defaultdict(list)
+        for payable in payables:
+            mine = [
+                p
+                for p in payable_service._active_payments(payable)
+                if p.bank_account_id == account_id
+            ]
+            self._paid[payable.id] = mine
+            taken = self._taken.get(payable.id, set())
+            if payable.items:
+                values = {i.amount for i in payable.items if i.id not in taken}
+            else:
+                values = {p.amount for p in mine}
+            for value in values:
+                self._payables[value].append(payable)
 
-
-def _incoming(
-    db: Session, tx: BankTransaction, amount: Decimal, words: set[str]
-) -> list[dict[str, Any]]:
-    low, high = tx.postedOn - timedelta(days=WINDOW_DAYS), tx.postedOn + timedelta(days=WINDOW_DAYS)
-    near = {
-        p.id: p
-        for p in db.query(ReceivablePayment).filter(
-            ReceivablePayment.bank_account_id == tx.bank_account_id,
+        received_ids = select(ReceivablePayment.receivable_id).where(
+            ReceivablePayment.bank_account_id == account_id,
             ReceivablePayment.kind == "recebimento",
             ReceivablePayment.receivedOn.between(low, high),
         )
+        receivables = (
+            db.query(Receivable)
+            .options(
+                selectinload(Receivable.payments),
+                selectinload(Receivable.adjustments),
+                selectinload(Receivable.customer),
+                selectinload(Receivable.project),
+            )
+            .filter(
+                Receivable.id.in_(received_ids),
+                Receivable.deletedAt.is_(None),
+                Receivable.canceledAt.is_(None),
+            )
+            .all()
+        )
+        self._receivable_total = _linked_by_receivable(db, [r.id for r in receivables])
+        self._received: dict[int, list[ReceivablePayment]] = {}
+        self._receivables: dict[Decimal, list[Receivable]] = defaultdict(list)
+        for receivable in receivables:
+            received = [
+                p
+                for p in receivable_service._active_receipts(receivable)
+                if p.bank_account_id == account_id
+            ]
+            self._received[receivable.id] = received
+            for value in {p.amount for p in received}:
+                self._receivables[value].append(receivable)
+
+    def suggest(self, tx: BankTransaction) -> list[dict[str, Any]]:
+        """As sugestões de uma linha pendente, da mais provável para a menos provável."""
+        amount = abs(tx.amount)
+        low = tx.postedOn - timedelta(days=WINDOW_DAYS)
+        high = tx.postedOn + timedelta(days=WINDOW_DAYS)
+        hits = (
+            self._outgoing(tx, amount, low, high)
+            if tx.amount < 0
+            else self._incoming(tx, amount, low, high)
+        )
+        if not hits:
+            return []
+        words = _words(description_of(tx))  # decifrada só quando há com o que comparar
+        found = [build(words) for build in hits]
+        found.sort(key=lambda s: (-s["score"], s["targetId"], s["itemId"] or 0))
+        return found[:MAX_SUGGESTIONS]
+
+    def _outgoing(self, tx: BankTransaction, amount: Decimal, low: date, high: date) -> list[Hit]:
+        hits: list[Hit] = []
+        for payable in self._payables.get(amount, ()):
+            active = [p for p in self._paid[payable.id] if low <= p.paidOn <= high]
+            if not active:
+                continue
+            closest = min(active, key=lambda p: abs((p.paidOn - tx.postedOn).days))
+            days = abs((closest.paidOn - tx.postedOn).days)
+            if payable.items:
+                taken = self._taken.get(payable.id, set())
+                choices: list[Any] = [
+                    i for i in payable.items if i.id not in taken and i.amount == amount
+                ]
+            elif any(p.amount == amount for p in active) and (
+                self._payable_total.get(payable.id, ZERO) + amount <= _payable_ceiling(payable)
+            ):
+                choices = [None]
+            else:
+                choices = []
+            hits.extend(
+                partial(_payable_suggestion, payable, item, amount, closest.paidOn, days)
+                for item in choices
+            )
+        return hits
+
+    def _incoming(self, tx: BankTransaction, amount: Decimal, low: date, high: date) -> list[Hit]:
+        hits: list[Hit] = []
+        for receivable in self._receivables.get(amount, ()):
+            active = [p for p in self._received[receivable.id] if low <= p.receivedOn <= high]
+            if not active or not any(p.amount == amount for p in active):
+                continue
+            linked = self._receivable_total.get(receivable.id, ZERO)
+            if linked + amount > receivable_service.net_amount(receivable):
+                continue
+            closest = min(active, key=lambda p: abs((p.receivedOn - tx.postedOn).days))
+            days = abs((closest.receivedOn - tx.postedOn).days)
+            hits.append(
+                partial(_receivable_suggestion, receivable, amount, closest.receivedOn, days)
+            )
+        return hits
+
+
+def _payable_suggestion(
+    payable: Payable, item: Any | None, amount: Decimal, paid_on: date, days: int, words: set[str]
+) -> dict[str, Any]:
+    who = item.name if item is not None else _payable_who(payable)
+    named = _name_matches(who, words)
+    score, reasons = _score(days, named)
+    return {
+        "targetKind": "payable",
+        "targetId": payable.id,
+        "itemId": item.id if item is not None else None,
+        "description": payable.description,
+        "who": who,
+        "projectCodes": _project_codes(payable),
+        "amount": amount,
+        "paidOn": paid_on,
+        "score": score,
+        "reasons": reasons,
+        "days": days,
+        "named": named,
+        "classification": _payable_classification(payable, item),
+        "nfNumber": item.invoiceNumber if item is not None else payable.documentNumber,
+        "nfIssuedOn": item.invoiceDate if item is not None else payable.documentDate,
     }
-    if not near:
-        return []
-    receivables = (
-        db.query(Receivable)
-        .filter(
-            Receivable.id.in_({p.receivable_id for p in near.values()}),
-            Receivable.deletedAt.is_(None),
-            Receivable.canceledAt.is_(None),
-        )
-        .all()
-    )
-    found: list[dict[str, Any]] = []
-    for receivable in receivables:
-        active = [p for p in receivable_service._active_receipts(receivable) if p.id in near]
-        if not active or not any(p.amount == amount for p in active):
-            continue
-        if _linked_total(db, receivable_id=receivable.id) + amount > receivable_service.net_amount(
-            receivable
-        ):
-            continue
-        closest = min(active, key=lambda p: abs((p.receivedOn - tx.postedOn).days))
-        days = abs((closest.receivedOn - tx.postedOn).days)
-        who = receivable.customer.nickname if receivable.customer else None
-        score, reasons = _score(days, _name_matches(who, words))
-        found.append(
-            {
-                "targetKind": "receivable",
-                "targetId": receivable.id,
-                "itemId": None,
-                "description": receivable.description,
-                "who": who,
-                "projectCodes": [receivable.project.code] if receivable.project else [],
-                "amount": amount,
-                "paidOn": closest.receivedOn,
-                "score": score,
-                "reasons": reasons,
-                "days": days,
-                "named": _name_matches(who, words),
-                "classification": "nf" if receivable.documentType == "NF" else "recebimento",
-                "nfNumber": receivable.documentNumber,
-                "nfIssuedOn": receivable.documentDate,
-            }
-        )
+
+
+def _receivable_suggestion(
+    receivable: Receivable, amount: Decimal, received_on: date, days: int, words: set[str]
+) -> dict[str, Any]:
+    who = receivable.customer.nickname if receivable.customer else None
+    named = _name_matches(who, words)
+    score, reasons = _score(days, named)
+    return {
+        "targetKind": "receivable",
+        "targetId": receivable.id,
+        "itemId": None,
+        "description": receivable.description,
+        "who": who,
+        "projectCodes": [receivable.project.code] if receivable.project else [],
+        "amount": amount,
+        "paidOn": received_on,
+        "score": score,
+        "reasons": reasons,
+        "days": days,
+        "named": named,
+        "classification": "nf" if receivable.documentType == "NF" else "recebimento",
+        "nfNumber": receivable.documentNumber,
+        "nfIssuedOn": receivable.documentDate,
+    }
+
+
+def _suggest_all(db: Session, lines: list[BankTransaction]) -> dict[int, list[dict[str, Any]]]:
+    """As sugestões de várias linhas pendentes, com uma leitura só por conta."""
+    by_account: dict[int, list[BankTransaction]] = defaultdict(list)
+    for tx in lines:
+        by_account[tx.bank_account_id].append(tx)
+    reach = timedelta(days=WINDOW_DAYS)
+    found: dict[int, list[dict[str, Any]]] = {}
+    for account_id, group in by_account.items():
+        low = min(tx.postedOn for tx in group) - reach
+        high = max(tx.postedOn for tx in group) + reach
+        book = _Book(db, account_id, low, high)
+        found.update({tx.id: book.suggest(tx) for tx in group})
     return found
 
 
@@ -299,11 +421,7 @@ def suggestions(db: Session, transaction_id: int) -> list[dict[str, Any]]:
     tx = _transaction(db, transaction_id)
     if db.query(BankReconciliation.id).filter_by(bank_transaction_id=tx.id).first():
         return []
-    amount = abs(tx.amount)
-    words = _words(description_of(tx))
-    found = _outgoing(db, tx, amount, words) if tx.amount < 0 else _incoming(db, tx, amount, words)
-    found.sort(key=lambda s: (-s["score"], s["targetId"], s["itemId"] or 0))
-    return found[:MAX_SUGGESTIONS]
+    return _suggest_all(db, [tx])[tx.id]
 
 
 def _strong(found: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -329,10 +447,11 @@ def _target(suggestion: dict[str, Any]) -> tuple[str, int, int | None]:
 
 def attach_suggestion_counts(db: Session, items: list[dict[str, Any]]) -> None:
     """Quantas sugestões tem cada linha pendente da lista (para o selo "Sugestão" ou "Sem par")."""
-    # shortcut: uma busca por linha pendente da página (até 50); juntar numa só se ficar lento
+    pending = [item["id"] for item in items if item.get("reconciliation") is None]
+    lines = db.query(BankTransaction).filter(BankTransaction.id.in_(pending)).all()
+    counts = {tx_id: len(found) for tx_id, found in _suggest_all(db, lines).items()}
     for item in items:
-        pending = item.get("reconciliation") is None
-        item["suggestionCount"] = len(suggestions(db, item["id"])) if pending else 0
+        item["suggestionCount"] = counts.get(item["id"], 0)
 
 
 def strong_suggestions(
@@ -341,7 +460,8 @@ def strong_suggestions(
     """As linhas pendentes da conta (no período) com sugestão segura, da mais antiga para a mais
     nova. Lançamento que seria a resposta de duas linhas não entra: aí quem decide é a pessoa. Linha
     de mês fechado também não."""
-    if db.query(BankAccount.id).filter(BankAccount.id == account_id).first() is None:
+    account = db.get(BankAccount, account_id)
+    if account is None:
         raise RecordNotFound
     done = select(BankReconciliation.bank_transaction_id)
     # Um lançamento casa com linhas até WINDOW_DAYS antes ou depois dele: a linha que disputa o
@@ -355,8 +475,7 @@ def strong_suggestions(
     if end:
         query = query.filter(BankTransaction.postedOn <= end + reach)
     window = query.order_by(BankTransaction.postedOn, BankTransaction.id).all()
-    # shortcut: uma busca de sugestões por linha pendente da janela; juntar numa só se ficar lento
-    candidates = {tx.id: suggestions(db, tx.id) for tx in window}
+    candidates = _suggest_all(db, window)
     # Lançamento que serviria a duas linhas fica de fora, mesmo que a outra linha não seja segura
     # ou esteja fora do período: aí quem decide é a pessoa (Ajuste de 30/11, revisão de 01/12).
     claimed = Counter(
@@ -368,10 +487,12 @@ def strong_suggestions(
         if (start is None or tx.postedOn >= start) and (end is None or tx.postedOn <= end)
     ]
     found: list[dict[str, Any]] = []
+    closed: dict[str, bool] = {}  # mês fechado da empresa da conta: uma consulta por mês
     for tx in in_period[:MAX_BULK]:
-        try:
-            _period_open(db, tx)
-        except PayableConflict:
+        month = tx.postedOn.strftime("%Y-%m")
+        if month not in closed:
+            closed[month] = period_lock.is_closed(db, account.company_id, tx.postedOn)
+        if closed[month]:
             continue
         best = _strong(candidates[tx.id])
         if best is None or claimed[_target(best)] != 1:

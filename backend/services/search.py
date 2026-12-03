@@ -332,7 +332,7 @@ def search(db: Session, term: str) -> list[Group]:
             f"/cadastros?aba=bankAccounts&busca={link}",
             accounts,
             lambda a: Hit(
-                title=a.name,
+                title=a.label,
                 subtitle=(
                     " · ".join(
                         part

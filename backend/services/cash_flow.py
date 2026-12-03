@@ -110,7 +110,7 @@ def _load(db: Session, end: date) -> _Data:
         .all()
     )
     data = _Data(accounts=accounts)
-    names = {a.id: a.name for a in accounts}
+    names = {a.id: a.label for a in accounts}
 
     undone_out = {
         r
@@ -308,7 +308,7 @@ def report(db: Session, start: date, end: date, group: str) -> dict[str, Any]:
         accounts.append(
             {
                 "id": a.id,
-                "name": a.name,
+                "name": a.label,
                 "opening": account_opening,
                 "inflow": inflow,
                 "outflow": outflow,

@@ -116,7 +116,7 @@ def _payable_payments(
         db,
         payable,
         user,
-        f"Baixa de {format_brl(total)} por comprovante Pix ({len(paid)} Pix, {account.name})",
+        f"Baixa de {format_brl(total)} por comprovante Pix ({len(paid)} Pix, {account.label})",
     )
 
 

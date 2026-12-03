@@ -66,7 +66,7 @@ def _pending(db: Session, company: Company, month: str) -> dict[str, Any]:
         ).filter(BankReconciliation.bank_transaction_id.in_([i for i, _ in lines] or [0]))
     }
     active = [a for a in accounts if a.active]
-    not_imported = [a.name for a in active if a.id not in with_lines]
+    not_imported = [a.label for a in active if a.id not in with_lines]
     without_pair = sum(1 for line_id, _ in lines if line_id not in done)
     without_class = sum(1 for classification in done.values() if not classification)
     return {
@@ -173,7 +173,7 @@ def sheet(db: Session, company_id: int, month: str, user: User) -> tuple[bytes, 
     company = _company(db, company_id)
     first, last = month_bounds(month)
     accounts = {
-        a.id: a.name for a in db.query(BankAccount).filter(BankAccount.company_id == company.id)
+        a.id: a.label for a in db.query(BankAccount).filter(BankAccount.company_id == company.id)
     }
     transactions = (
         db.query(BankTransaction)
