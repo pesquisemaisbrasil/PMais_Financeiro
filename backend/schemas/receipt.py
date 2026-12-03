@@ -116,6 +116,18 @@ class ProjectOut(BaseModel):
     title: str
 
 
+class ProjectSyncOut(BaseModel):
+    """O que "Atualizar do Connect" fez em Cadastros → Projetos (ADR 0031). Só números."""
+
+    read: int
+    created: int
+    updated: int
+    withoutCompany: int
+    unmapped: int
+    clashes: int
+    mirror: int
+
+
 class NotificationOut(BaseModel):
     id: int
     type: str

@@ -108,6 +108,8 @@ def list_projects(db: Session) -> list[dict[str, Any]]:
             "code": project.code,
             "title": project.title,
             "status": project.status,
+            # para o filtro de origem da lista (02/12): o projeto que veio do P+ Connect
+            "connectProjectId": project.connect_project_id,
             **totals.get(project.id, empty),
         }
         for project in company_scope.visible_projects(db, db.query(Project))

@@ -13,6 +13,7 @@ from pathlib import Path
 BACKEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND))
 
+import main as _app  # noqa: E402,F401 (registra todos os modelos, como o app)
 from core.config import (  # noqa: E402
     CONNECT_BASE_URL,
     CONNECT_CLIENT_ID,

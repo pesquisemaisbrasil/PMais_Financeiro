@@ -23,6 +23,7 @@ from schemas.receipt import (
     NotificationOut,
     PartResult,
     ProjectOut,
+    ProjectSyncOut,
     ReceiptItem,
     ResolveDivergenceIn,
 )
@@ -108,6 +109,13 @@ def _handle(db: Session, action: Callable[[], T]) -> T:
     except batches.PartOutOfRange as exc:
         raise _fail(
             db, status.HTTP_422_UNPROCESSABLE_ENTITY, "Parte fora do intervalo deste envio", exc
+        ) from exc
+    except connect_sync.SyncConflict as exc:
+        raise _fail(
+            db,
+            status.HTTP_409_CONFLICT,
+            "Outra atualização dos projetos acabou de rodar: tente de novo",
+            exc,
         ) from exc
     except ConnectWritesOff as exc:
         raise _fail(db, status.HTTP_409_CONFLICT, WRITES_OFF, exc) from exc
@@ -360,7 +368,8 @@ def list_projects(request: Request, db: DbSession, _: FinanceUser) -> list[dict[
     "/finance/connect/sync",
     dependencies=[ALL_COMPANIES],
     response_model=list[ProjectOut],
-    description="Traz os projetos do Connect para o espelho",
+    description="Traz os projetos do Connect: o espelho e, com a empresa do Connect ligada a uma "
+    "empresa daqui, os projetos de Cadastros (ADR 0031)",
 )
 @limiter.limit("10/minute")
 def sync_projects(
@@ -368,6 +377,30 @@ def sync_projects(
 ) -> list[dict[str, Any]]:
     _handle(db, lambda: connect_sync.sync_projects(db, connect))
     return _projects(db)
+
+
+@shared.post(
+    "/finance/connect/projects/sync",
+    # grava em Cadastros: quem tem a tela bloqueada não cria projeto por aqui (revisão de 02/12)
+    dependencies=[ALL_COMPANIES, require_screen("cadastros")],
+    response_model=ProjectSyncOut,
+    description="Traz os projetos do Connect: o espelho e, com a empresa do Connect ligada a uma "
+    "empresa daqui, os projetos de Cadastros (ADR 0031)",
+)
+@limiter.limit("10/minute")
+def sync_connect_projects(
+    request: Request, db: DbSession, connect: Connect, _: FinanceUser
+) -> dict[str, int]:
+    done = _handle(db, lambda: connect_sync.sync_projects(db, connect))
+    return {
+        "read": done.read,
+        "created": done.created,
+        "updated": done.updated,
+        "withoutCompany": done.without_company,
+        "unmapped": done.unmapped,
+        "clashes": done.clashes,
+        "mirror": done.mirror,
+    }
 
 
 @shared.get(

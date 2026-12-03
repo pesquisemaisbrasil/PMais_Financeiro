@@ -11,6 +11,7 @@ class ProjectSummary(BaseModel):
     code: str
     title: str
     status: str
+    connectProjectId: int | None = None
     launched: Decimal
     paid: Decimal
     pending: Decimal
