@@ -1,0 +1,400 @@
+"""A folha do Connect em Contas a pagar (spec contas-a-pagar, "Do Connect"; antecipada em 03/12).
+
+Para cada projeto do Connect ligado a um projeto de Cadastros, lê os itens a pagar do projeto
+inteiro, grava no espelho (`connect_payable_items`) e monta o **lançamento agrupado "Do Connect"**:
+um por projeto × data de pagamento, com uma linha por pessoa. A chave do lançamento fica em
+`payables.importKey` (`connect:<projeto do Connect>:<data>`), que não repete: rodar de novo só
+acerta valores e pessoas.
+
+- O valor de cada pessoa é a parte do Financeiro (`amount − advanceCovered`) das entrevistas a
+  pagar lançadas a partir de `CONNECT_PAYROLL_FROM`. Sem essa data a folha não roda: o que o
+  sistema antigo já pagou continua "a pagar" no Connect até a virada e seria pago de novo.
+- A conta é sempre refeita a partir do espelho, então o que a conciliação gravou nele também chega.
+- Projeto sem unidade ou centro de custo em Cadastros espera: a conta entra quando o financeiro
+  completar o cadastro (decisão do Bruno, 03/12). Projeto encerrado também espera (Q74).
+- Conta com baixa não é recalculada; conta nova não entra com o mês de hoje fechado.
+- Só lê o Connect; a baixa continua pelo PDF de comprovantes, travada até a virada.
+- Leitura e gravação separadas: nenhuma chamada ao Connect com transação aberta.
+"""
+
+import logging
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, time
+from decimal import Decimal
+
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from core.text import format_brl
+from models.connect_payable_item import ConnectPayableItem
+from models.payable import Payable, PayableAllocation, PayableEvent, PayableItem
+from models.project_ref import ProjectRef
+from models.reference import BusinessUnit, ExpenseCategory, PaymentMethod, Project
+from services import period_lock
+from services.connect_gateway import ConnectGateway, ConnectPayable
+from services.connect_sync import SINCE_MARGIN, SyncConflict, apply_item
+from services.payable import today
+
+logger = logging.getLogger(__name__)
+
+# Decisões do Bruno de 03/12: toda folha do Connect no 006.047 (Ps_Entrevistador). A forma de
+# pagamento ainda vai ser confirmada (Q73); até lá, PIX, como os entrevistadores recebem.
+CATEGORY_CODE = "006.047"
+PAYMENT_METHOD = "PIX"
+
+ZERO = Decimal("0")
+# o que entra na conta: só o que está a pagar (pago, adiantamento inteiro e devolvido ficam fora)
+IN_PAYROLL = ("a_pagar",)
+FISCAL = {"NF": "NF", "RPA": "RPA"}
+INVOICE = {"received": "Recebida", "pending": "Pendente"}
+
+
+@dataclass
+class PayrollSync:
+    """O que uma rodada fez, para o log (só números)."""
+
+    read: int = 0  # itens novos ou mudados que o Connect devolveu
+    created: int = 0  # contas novas em Contas a pagar
+    updated: int = 0  # contas que mudaram de valor, de pessoas ou de cadastro
+    waiting: int = 0  # projetos esperando unidade e centro de custo, ou encerrados
+    frozen: int = 0  # contas com baixa ou de mês fechado: não recalculadas
+
+
+@dataclass
+class _Linked:
+    """Um projeto ligado, como estava no banco antes de ler o Connect (só ids: a transação da
+    leitura é fechada antes das chamadas)."""
+
+    project_id: int
+    ref_id: int
+    connect_id: int
+    ready: bool
+    since: datetime | None
+    people: set[tuple[date, int]]  # (vencimento, pessoa) a pagar no espelho
+    named: set[tuple[date, int]]  # (vencimento, pessoa) que já tem linha na conta
+    items: list[ConnectPayable] = field(default_factory=list)
+    names: dict[int, str] = field(default_factory=dict)
+    # None: não relida nesta rodada, as linhas guardam o que já tinham
+    fiscal: dict[int, tuple[str | None, str | None]] | None = None
+
+
+def _key(connect_id: int, due: date) -> str:
+    return f"connect:{connect_id}:{due.isoformat()}"
+
+
+def _as_utc(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+def _start(launched_from: date) -> datetime:
+    """O dia de corte como o espelho guarda o dia do lançamento: o Connect manda só a data
+    (`launchedOn`, o dia em São Paulo) e o cliente a grava como meia-noite UTC."""
+    return datetime.combine(launched_from, time.min, tzinfo=UTC)
+
+
+def _since(db: Session, ref_id: int) -> datetime | None:
+    last = (
+        db.query(ConnectPayableItem.connectUpdatedAt)
+        .filter_by(project_ref_id=ref_id)
+        .order_by(ConnectPayableItem.connectUpdatedAt.desc())
+        .limit(1)
+        .scalar()
+    )
+    return _as_utc(last) - SINCE_MARGIN if last else None
+
+
+def _ready(project: Project) -> bool:
+    return (
+        project.unit_id is not None
+        and project.cost_center_id is not None
+        and project.status != "encerrado"
+    )
+
+
+def _connect_payables(db: Session, connect_id: int) -> list[Payable]:
+    return (
+        db.query(Payable)
+        .filter(Payable.origin == "connect", Payable.importKey.like(f"connect:{connect_id}:%"))
+        .all()
+    )
+
+
+def _mirror(db: Session, ref_id: int, launched_from: date) -> list[ConnectPayableItem]:
+    return (
+        db.query(ConnectPayableItem)
+        .filter(
+            ConnectPayableItem.project_ref_id == ref_id,
+            ConnectPayableItem.status.in_(IN_PAYROLL),
+            ConnectPayableItem.amount > 0,
+            ConnectPayableItem.launchedAt >= _start(launched_from),
+        )
+        .all()
+    )
+
+
+def _linked(db: Session, incremental: bool, launched_from: date) -> list[_Linked]:
+    rows = (
+        db.query(Project, ProjectRef)
+        .join(ProjectRef, ProjectRef.connect_project_id == Project.connect_project_id)
+        .filter(Project.connect_project_id.isnot(None))
+        .order_by(Project.id)
+        .all()
+    )
+    return [
+        _Linked(
+            project_id=project.id,
+            ref_id=ref.id,
+            connect_id=ref.connect_project_id,
+            ready=_ready(project),
+            since=_since(db, ref.id) if incremental else None,
+            people={
+                (row.dueOn, row.connect_interviewer_id)
+                for row in _mirror(db, ref.id, launched_from)
+            },
+            named={
+                (payable.dueDate, item.connect_interviewer_id)
+                for payable in _connect_payables(db, ref.connect_project_id)
+                for item in payable.items
+            },
+        )
+        for project, ref in rows
+    ]
+
+
+def _read(
+    connect: ConnectGateway, linked: list[_Linked], incremental: bool, launched_from: date
+) -> None:
+    """Toda a leitura do Connect, antes de gravar: os itens que mudaram e, para quem entra numa
+    conta pela primeira vez (ou uma vez por dia, para todos), o nome e a situação fiscal."""
+    start = _start(launched_from)
+    for project in linked:
+        project.items = connect.list_project_payables(
+            project.connect_id, status=None, updated_since=project.since
+        )
+        if not project.ready:
+            continue
+        lines = project.people | {
+            (i.due_on, i.interviewer_id)
+            for i in project.items
+            if i.status == "to_pay" and _as_utc(i.launched_at) >= start
+        }
+        missing = {person for _, person in (lines if not incremental else lines - project.named)}
+        if not missing:
+            continue
+        project.names = connect.interviewer_names(sorted(missing))
+        project.fiscal = {
+            row.interviewerId: (row.fiscalModel, row.invoiceStatus)
+            for row in connect.fiscal_status(project.connect_id).items
+        }
+
+
+def _fresh(db: Session, items: list[ConnectPayable]) -> list[ConnectPayable]:
+    """Só o que o espelho ainda não tem: a margem da leitura devolve de novo os últimos itens."""
+    if not items:
+        return []
+    known = dict(
+        db.query(ConnectPayableItem.connect_interview_id, ConnectPayableItem.connectUpdatedAt)
+        .filter(ConnectPayableItem.connect_interview_id.in_([i.interview_id for i in items]))
+        .all()
+    )
+    return [
+        i
+        for i in items
+        if i.interview_id not in known or _as_utc(i.updated_at) > _as_utc(known[i.interview_id])
+    ]
+
+
+def _groups(
+    db: Session, ref_id: int, launched_from: date
+) -> dict[date, tuple[dict[int, Decimal], date]]:
+    """{vencimento: ({pessoa: valor}, dia do lançamento mais antigo)} a partir do espelho."""
+    groups: dict[date, tuple[dict[int, Decimal], date]] = {}
+    for row in _mirror(db, ref_id, launched_from):
+        launched = _as_utc(row.launchedAt).date()  # meia-noite UTC = o dia em São Paulo
+        people, first = groups.get(row.dueOn, ({}, launched))
+        person = row.connect_interviewer_id
+        people[person] = people.get(person, ZERO) + Decimal(row.amount)
+        groups[row.dueOn] = (people, min(first, launched))
+    return groups
+
+
+def _payee(count: int) -> str:
+    return f"{count} entrevistador" if count == 1 else f"{count} entrevistadores"
+
+
+def _fill_items(payable: Payable, people: dict[int, Decimal], linked: _Linked) -> None:
+    """As pessoas da conta, uma linha cada, mexendo só no que mudou."""
+    current = {item.connect_interviewer_id: item for item in payable.items}
+    for person, amount in sorted(people.items()):
+        item = current.pop(person, None)
+        if item is None:
+            item = PayableItem(connect_interviewer_id=person, documentType="Sem NF")
+            payable.items.append(item)
+        item.name = (linked.names.get(person) or item.name or f"Entrevistador nº {person}")[:200]
+        if linked.fiscal is not None:
+            model, invoice = linked.fiscal.get(person, (None, None))
+            item.documentType = FISCAL.get(model or "", "Sem NF")
+            item.invoiceStatus = INVOICE.get(invoice or "") if item.documentType == "NF" else None
+        item.amount = amount
+    for gone in current.values():
+        payable.items.remove(gone)
+
+
+def _event(payable: Payable, text: str) -> None:
+    # sem usuário: o histórico mostra "P+ Connect" (services/payable.py, SYSTEM_NAME)
+    payable.events.append(PayableEvent(user_id=None, text=text[:500]))
+
+
+def _rebuild(
+    db: Session,
+    linked: _Linked,
+    refs: tuple[ExpenseCategory, PaymentMethod],
+    launched_from: date,
+    result: PayrollSync,
+) -> None:
+    project = db.get(Project, linked.project_id)
+    if project is None or not _ready(project):
+        result.waiting += 1  # mudou durante as chamadas ao Connect: a próxima rodada vê
+        return
+    unit = db.get(BusinessUnit, project.unit_id)
+    assert unit is not None  # FK
+    category, method = refs
+    description = f"Entrevistadores do Connect · {project.code} {project.title}"[:255]
+    # a mesma trava da baixa (services/payable.py, _get): conta em pagamento espera a baixa acabar
+    existing = {
+        p.importKey: p
+        for p in db.query(Payable)
+        .filter(
+            Payable.origin == "connect",
+            Payable.importKey.like(f"connect:{linked.connect_id}:%"),
+        )
+        .with_for_update(of=Payable)
+        .populate_existing()
+    }
+    groups = _groups(db, linked.ref_id, launched_from)
+    dues = set(groups) | {p.dueDate for p in existing.values()}
+    for due in sorted(dues):
+        people, launched = groups.get(due, ({}, due))
+        total = sum(people.values(), ZERO)
+        payable = existing.get(_key(linked.connect_id, due))
+        if payable is None:
+            if total <= 0:
+                continue
+            # como o lançamento à mão: o mês fechado é o do lançamento, que é hoje
+            if period_lock.is_closed(db, unit.company_id, today()):
+                result.frozen += 1
+                continue
+            payable = Payable(
+                type="real",
+                origin="connect",
+                importKey=_key(linked.connect_id, due),
+                category_id=category.id,
+                payment_method_id=method.id,
+                issueDate=today(),
+                dueDate=due,
+                competence=launched.strftime("%Y-%m"),
+                amount=total,
+                allocations=[PayableAllocation(project_id=project.id, amount=total)],
+            )
+            db.add(payable)
+            _event(payable, f"Lançada pelo P+ Connect: {_payee(len(people))}, {format_brl(total)}")
+            result.created += 1
+        elif payable.deletedAt is not None:
+            continue
+        elif payable.payments:
+            # como a edição à mão, que não olha o mês fechado: só a baixa trava a conta (Q77)
+            result.frozen += 1
+            continue
+        elif total <= 0:
+            # tudo devolvido ou removido no Connect: a conta sai das contas sem ser apagada, com o
+            # valor e as pessoas que tinha
+            if payable.canceledAt is None:
+                payable.canceledAt = datetime.now(UTC)
+                _event(payable, "Cancelada pelo P+ Connect: as entrevistas saíram da folha")
+                result.updated += 1
+            continue
+        else:
+            current = {i.connect_interviewer_id: Decimal(i.amount) for i in payable.items}
+            moved = (payable.unit_id, payable.cost_center_id, payable.description) != (
+                unit.id,
+                project.cost_center_id,
+                description,
+            )
+            if payable.canceledAt is not None:
+                _event(payable, f"Voltou pelo P+ Connect: {format_brl(total)}")
+            elif current != people:
+                before = format_brl(Decimal(payable.amount))
+                _event(payable, f"Mudou no P+ Connect: {before} → {format_brl(total)}")
+            elif moved:
+                _event(payable, "Mudou o cadastro do projeto: unidade, centro de custo ou nome")
+            result.updated += payable.canceledAt is not None or current != people or moved
+            payable.canceledAt = None
+            payable.amount = total
+            for allocation in payable.allocations:
+                allocation.amount = total
+        # sem baixa a conta segue o cadastro do projeto, como no lançamento
+        payable.company_id = unit.company_id
+        payable.unit_id = unit.id
+        payable.cost_center_id = project.cost_center_id
+        payable.description = description
+        payable.payeeName = _payee(len(people))
+        _fill_items(payable, people, linked)
+
+
+def _refs(db: Session, warn: bool) -> tuple[ExpenseCategory, PaymentMethod] | None:
+    categories = db.query(ExpenseCategory).filter_by(code=CATEGORY_CODE, active=True).all()
+    method = db.query(PaymentMethod).filter_by(name=PAYMENT_METHOD, active=True).first()
+    if len(categories) != 1 or method is None:
+        if warn:
+            logger.warning(
+                "Folha do Connect parada: plano de contas %s (%d achados) ou forma %s ausente",
+                CATEGORY_CODE,
+                len(categories),
+                PAYMENT_METHOD,
+            )
+        return None
+    return categories[0], method
+
+
+def sync_payroll(
+    db: Session,
+    connect: ConnectGateway,
+    *,
+    incremental: bool = True,
+    launched_from: date | None = None,
+) -> PayrollSync:
+    """Uma rodada: lê o banco, fecha a transação, lê o Connect e grava espelho e contas numa
+    transação só. `incremental=False` relê todos os itens, nomes e notas (uma vez por dia).
+    `launched_from` é o `CONNECT_PAYROLL_FROM`: sem ele, nada entra."""
+    result = PayrollSync()
+    full = not incremental
+    if launched_from is None:
+        if full:
+            logger.warning("Folha do Connect parada: falta CONNECT_PAYROLL_FROM")
+        return result
+    refs = _refs(db, warn=full)
+    if refs is None:
+        db.rollback()
+        return result
+    linked = _linked(db, incremental, launched_from)
+    db.commit()  # nada de chamada ao Connect com transação aberta
+    _read(connect, linked, incremental, launched_from)
+    try:
+        for project in linked:
+            ref = db.get(ProjectRef, project.ref_id)
+            assert ref is not None
+            fresh = _fresh(db, project.items)
+            result.read += len(fresh)
+            for item in fresh:
+                apply_item(db, ref, item)
+            db.flush()
+            if not project.ready:
+                result.waiting += bool(_mirror(db, project.ref_id, launched_from))
+                continue
+            _rebuild(db, project, refs, launched_from, result)
+        db.commit()
+    except IntegrityError as exc:
+        # duas rodadas criaram a mesma conta ao mesmo tempo: a próxima acerta
+        db.rollback()
+        raise SyncConflict from exc
+    return result

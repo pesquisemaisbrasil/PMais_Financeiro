@@ -4,6 +4,7 @@ import { CheckCircle2, ClipboardList, Download, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { CARD, ErrorBox, PageHeader, TD, TH, Tag } from "@/components/finance";
+import { SortHead, useSort } from "@/components/RecordParts";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -23,8 +24,21 @@ import { useAuth } from "@/lib/auth-context";
 import { saveBlob } from "@/lib/documents";
 import { pageLabel } from "@/lib/feedback";
 import { formatDateTime } from "@/lib/payables";
+import { arrange } from "@/lib/sort";
 
 const KIND_COLORS: Record<string, "azul" | "vermelho" | "ambar"> = { nova: "azul", bug: "vermelho", regra: "ambar" };
+
+type Column = "createdAt" | "kind" | "description" | "page" | "sender" | "status";
+
+/** A situação ordena da aberta para a concluída. */
+function sortValue(row: DemandRow, column: Column): string | number {
+  if (column === "createdAt") return row.createdAt;
+  if (column === "kind") return row.kindLabel;
+  if (column === "description") return row.description;
+  if (column === "page") return pageLabel(row.page);
+  if (column === "sender") return row.sender;
+  return row.doneAt ? 1 : 0;
+}
 
 /** As demandas que a equipe abriu, da mais nova para a mais antiga. Só o super admin (19/11/2026). */
 export default function DemandsPage() {
@@ -45,6 +59,7 @@ function DemandList() {
   const [error, setError] = useState<string | null>(null);
   const [concluding, setConcluding] = useState<DemandRow | null>(null);
   const [busy, setBusy] = useState(false);
+  const [sort, changeSort] = useSort<Column>();
 
   const load = useCallback(async () => {
     setError(null);
@@ -114,17 +129,17 @@ function DemandList() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className={TH}>Aberta em</TableHead>
-                <TableHead className={TH}>Tipo</TableHead>
-                <TableHead className={TH}>Descrição</TableHead>
-                <TableHead className={TH}>Tela</TableHead>
-                <TableHead className={TH}>Quem abriu</TableHead>
-                <TableHead className={TH}>Situação</TableHead>
+                <SortHead label="Aberta em" column="createdAt" sort={sort} onSort={changeSort} />
+                <SortHead label="Tipo" column="kind" sort={sort} onSort={changeSort} />
+                <SortHead label="Descrição" column="description" sort={sort} onSort={changeSort} />
+                <SortHead label="Tela" column="page" sort={sort} onSort={changeSort} />
+                <SortHead label="Quem abriu" column="sender" sort={sort} onSort={changeSort} />
+                <SortHead label="Situação" column="status" sort={sort} onSort={changeSort} />
                 <TableHead className={TH} />
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map((row) => (
+              {arrange(rows, sort, sortValue).map((row) => (
                 <TableRow key={row.id}>
                   <TableCell className={`${TD} whitespace-nowrap tabular-nums`}>{formatDateTime(row.createdAt)}</TableCell>
                   <TableCell className={TD}>

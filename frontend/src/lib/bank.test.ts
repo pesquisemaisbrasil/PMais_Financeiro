@@ -3,12 +3,15 @@ import {
   MAX_STATEMENT_BYTES,
   accountTypeLabel,
   balanceText,
+  bankAccountLabel,
   bankLine,
   checkReconcile,
   checkStatement,
   classificationLabel,
   importLabel,
   importedText,
+  lastStatementDay,
+  transactionsQuery,
   lineBadge,
   needsInvoice,
   parseBalance,
@@ -38,6 +41,42 @@ const result = (newLines: number, duplicateLines: number): StatementResult => ({
   duplicateLines,
   periodStart: "2026-11-05",
   periodEnd: "2026-11-09",
+});
+
+describe("a conta bancária com o código", () => {
+  it("mostra o código e o nome, e só o nome sem código", () => {
+    expect(bankAccountLabel({ name: "Banco Itaú", legacyCode: "1" })).toBe("1 · Banco Itaú");
+    expect(bankAccountLabel({ name: "Banco Itau", legacyCode: " 22 " })).toBe("22 · Banco Itau");
+    expect(bankAccountLabel({ name: "Conta nova", legacyCode: null })).toBe("Conta nova");
+    expect(bankAccountLabel({ name: "Conta nova", legacyCode: "" })).toBe("Conta nova");
+    expect(bankAccountLabel({ name: "Conta nova" })).toBe("Conta nova");
+  });
+});
+
+describe("a ordem da lista do extrato", () => {
+  const base = { start: "2026-11-01", end: "2026-11-30", page: 2 };
+
+  it("sem escolha, ou da mais nova para a mais antiga, não manda a ordem (é a do servidor)", () => {
+    expect(transactionsQuery(base).toString()).toBe("page=2&from=2026-11-01&to=2026-11-30");
+    expect(transactionsQuery({ ...base, sort: { column: "data", descending: true } }).has("sort")).toBe(false);
+  });
+
+  it("manda a coluna e o sentido escolhidos", () => {
+    const query = transactionsQuery({ ...base, situation: "pendente", sort: { column: "valor", descending: false } });
+    expect(query.get("sort")).toBe("valor");
+    expect(query.get("descending")).toBe("false");
+    expect(query.get("situation")).toBe("pendente");
+    expect(transactionsQuery({ ...base, sort: { column: "data", descending: false } }).get("sort")).toBe("data");
+  });
+});
+
+describe("o período da Conferência", () => {
+  it("parte do último dia do extrato importado, não do último importado", () => {
+    expect(lastStatementDay([])).toBeNull();
+    // o extrato de outubro importado depois do de novembro não puxa o período para trás
+    expect(lastStatementDay([{ periodEnd: "2026-11-30" }, { periodEnd: "2026-10-31" }])).toBe("2026-11-30");
+    expect(lastStatementDay([{ periodEnd: "2026-10-31" }, { periodEnd: "2026-11-30" }])).toBe("2026-11-30");
+  });
 });
 
 describe("extrato bancário", () => {

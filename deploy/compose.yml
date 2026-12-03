@@ -101,6 +101,12 @@ services:
       CONNECT_CLIENT_SECRET: ${CONNECT_CLIENT_SECRET:-}
       # escrita no Connect (baixa, cancelamento, chave completa): só na virada (ADR 0031)
       CONNECT_WRITES_ENABLED: ${CONNECT_WRITES_ENABLED:-false}
+      # busca dos projetos que mudaram no Connect, em segundos (0 = desligada; ADR 0031)
+      CONNECT_PROJECTS_SYNC_SECONDS: ${CONNECT_PROJECTS_SYNC_SECONDS:-0}
+      # folha do Connect em Contas a pagar, na mesma busca: só na virada, ou quando a folha sair do
+      # sistema antigo (senão aparece duas vezes)
+      CONNECT_PAYROLL_ENABLED: ${CONNECT_PAYROLL_ENABLED:-false}
+      CONNECT_PAYROLL_FROM: ${CONNECT_PAYROLL_FROM:-}
       PAYMENT_DISPATCH_SECONDS: ${PAYMENT_DISPATCH_SECONDS:-0}
       CNPJ_LOOKUP_MODE: ${CNPJ_LOOKUP_MODE:-brasilapi}
       HOLIDAYS_LOOKUP_MODE: ${HOLIDAYS_LOOKUP_MODE:-brasilapi}

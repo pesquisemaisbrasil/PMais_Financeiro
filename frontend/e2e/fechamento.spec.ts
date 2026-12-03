@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { signIn } from "./fixtures";
 import { ofx } from "./ofx";
 
@@ -19,6 +19,23 @@ const LABEL = `${MONTHS[PREVIOUS_NUMBER - 1]}/${PREVIOUS_YEAR}`;
 const DAY = (n: number) => `${PREVIOUS.replace("-", "")}${String(n).padStart(2, "0")}`;
 const SHOWN = (n: number) => `${String(n).padStart(2, "0")}/${String(PREVIOUS_NUMBER).padStart(2, "0")}/${PREVIOUS_YEAR}`;
 
+/**
+ * Extrato × sistema, Saldo do mês e Fechamento abrem no mês do último extrato da conta (02/12). Nesta conta pode
+ * haver extrato de outro teste (abril/2030, conciliacao.spec): volta mês a mês até o mês pedido.
+ */
+async function showMonth(page: Page, label: string) {
+  const group = page.getByRole("group", { name: "Mês" });
+  const index = (text: string) => {
+    const [name, year] = text.trim().toLowerCase().split("/");
+    return Number(year) * 12 + MONTHS.indexOf(name);
+  };
+  const shown = (await group.locator("span[aria-live]").textContent()) ?? "";
+  for (let step = index(shown) - index(label); step > 0; step--) {
+    await group.getByRole("button", { name: "Mês anterior" }).click();
+  }
+  await expect(group.getByText(label)).toBeVisible();
+}
+
 const STATEMENT = ofx(
   [DAY(10), "-18.90", "F1", "TARIFA MANUTENCAO CONTA"],
   [DAY(11), "1000.00", "F2", "RENDIMENTO APLICACAO AUTOMATICA"]
@@ -36,11 +53,11 @@ test("extrato × sistema, saldo do mês e fechamento: fechar, a trava, a planilh
   await importer.getByLabel("Extrato do banco").setInputFiles({ name: "extrato-mes-passado.ofx", mimeType: "application/x-ofx", buffer: STATEMENT });
   await importer.getByRole("button", { name: "Importar 2 linhas novas" }).click();
   await expect(page.getByText("2 linhas importadas.")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Extratos importados" })).toContainText("extrato-mes-passado.ofx");
 
   // ---- Extrato × sistema: a saída do extrato não tem baixa, e a tela explica ----
   await page.getByRole("tab", { name: "Extrato × sistema" }).click();
-  await page.getByRole("button", { name: "Mês anterior" }).click();
-  await expect(page.getByRole("group", { name: "Mês" }).getByText(LABEL)).toBeVisible();
+  await showMonth(page, LABEL);
   const difference = page.getByText("explicada ao lado").locator("xpath=..");
   await expect(difference).toContainText("R$ 18,90");
   await expect(difference).toContainText("explicada ao lado");
@@ -65,6 +82,9 @@ test("extrato × sistema, saldo do mês e fechamento: fechar, a trava, a planilh
   await expect(account).toContainText("R$ 18,90"); // saídas
   await expect(account).toContainText("PPlus · CC");
   await expect(page.getByRole("row", { name: /Consolidado/ })).toBeVisible();
+  // as colunas ordenam (02/12)
+  await page.getByRole("button", { name: "A conferir", exact: true }).click();
+  await expect(page.getByRole("columnheader", { name: "A conferir" })).toHaveAttribute("aria-sort", "ascending");
 
   // ---- Fechamento: ainda não dá, e diz por quê ----
   await page.getByRole("tab", { name: "Fechamento" }).click();

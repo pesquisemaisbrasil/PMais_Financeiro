@@ -11,6 +11,7 @@ import {
   Layers,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   Trash2,
 } from "lucide-react";
@@ -21,6 +22,7 @@ import { DateInput } from "@/components/DateInput";
 import { DocumentsPanel } from "@/components/DocumentsPanel";
 import { CARD, ErrorBox, Field, FormError, PageHeader, RedStars, TD, TH, Tag } from "@/components/finance";
 import { ReasonDialog } from "@/components/ReasonDialog";
+import { OriginFilter } from "@/components/OriginFilter";
 import { CountCard, RowButton, SortHead, sortedBy, type SortState } from "@/components/RecordParts";
 import { SearchSelect } from "@/components/SearchSelect";
 import { Button } from "@/components/ui/button";
@@ -66,6 +68,15 @@ import {
   updateRecord,
 } from "@/lib/api";
 import { seesEveryCompany } from "@/lib/access";
+import {
+  CONNECT_COMPANIES,
+  connectCompanyLabel,
+  connectStatusLabel,
+  matchesOrigin,
+  needsCompletion,
+  projectSyncMessage,
+  syncConnectProjects,
+} from "@/lib/connect";
 import { useAuth } from "@/lib/auth-context";
 import { ACCOUNT_TYPES, accountTypeLabel, balanceText, parseBalance } from "@/lib/bank";
 import { DRE_LINES, dreLineLabel } from "@/lib/dre";
@@ -73,9 +84,11 @@ import { place } from "@/lib/nav";
 import { UFS, formatZip, joinPhone, splitPhone, zipDigits, type PhoneParts } from "@/lib/customers";
 import {
   openForLaunch,
+  brl,
   cleanCnpj,
   filterOptions,
   formatCnpj,
+  formatDate,
   looksLikeCnpj,
   plural,
   projectSituation,
@@ -141,7 +154,14 @@ type SortColumn =
   | "nickname"
   | "fullName"
   | "phones"
-  | "emails";
+  | "emails"
+  | "center"
+  | "dreLine"
+  | "accountType"
+  | "bank"
+  | "agency"
+  | "account"
+  | "connect";
 type Sort = SortState<SortColumn>;
 
 /** Uma linha da lista; no plano de contas, `planGroup` marca a linha do grupo (24/11). */
@@ -181,6 +201,16 @@ function recordText(row: RecordRow, column: SortColumn, company: string, code: s
       return phonesOf(row).join(" ");
     case "emails":
       return emailsOf(row).join(" ");
+    case "accountType":
+      return accountTypeLabel(row.accountType);
+    case "bank":
+      return row.bankName ?? "";
+    case "agency":
+      return row.agency ?? "";
+    case "account":
+      return row.accountNumber ?? "";
+    case "connect":
+      return connectCompanyLabel(row.connectCompany) ?? "";
     default:
       return row.nickname ?? row.name;
   }
@@ -258,6 +288,9 @@ function RecordDialog({
   /** Salvou, mas a janela continua aberta (cliente que segue para os documentos): atualiza a lista. */
   onSaved: () => void;
 }) {
+  const { user } = useAuth();
+  // ligar a empresa ao P+ Connect é de quem vê todas as empresas (revisão de 02/12)
+  const linksAllCompanies = seesEveryCompany(user);
   const { error, submitting, run } = useFormAction();
   const [form, setForm] = useState({
     name: record?.name ?? "",
@@ -271,6 +304,8 @@ function RecordDialog({
     document: record?.document ? formatCnpj(record.document) : "",
     // cadastro novo começa como pessoa jurídica (o caminho do CNPJ); o antigo sem tipo fica em branco
     personType: record?.personType ?? (record ? (record.document ? "PJ" : "") : "PJ"),
+    // só na empresa: a empresa do P+ Connect que ela é
+    connectCompany: record?.connectCompany ?? "",
     contactName: record?.contactName ?? "",
     phone: record?.phone ?? "",
     email: record?.email ?? "",
@@ -402,7 +437,9 @@ function RecordDialog({
       return setLocalError("Escolha o centro principal em que o sub-centro fica.");
     }
     // Os dados da conta bancária só vão quando o cadastro é de conta bancária
-    const { bankName, agency, accountNumber, accountType, openingBalance, openingDate, impactsCashFlow, ...common } = form;
+    // Os dados da conta bancária só vão na conta bancária, e a empresa do Connect só na empresa
+    const { bankName, agency, accountNumber, accountType, openingBalance, openingDate, impactsCashFlow, connectCompany, ...common } =
+      form;
     const balance = parseBalance(openingBalance);
     if (kind === "bankAccounts" && balance === null) {
       return setLocalError("Saldo inicial inválido. Use o formato 1.234,56.");
@@ -428,6 +465,7 @@ function RecordDialog({
         dreLine: form.dreLine || null,
         parentId: subCenter && form.parentId ? Number(form.parentId) : null,
         personType: form.personType || null,
+        ...(kind === "companies" && { connectCompany: connectCompany || null }),
         ...(wizard && {
           phone: joinPhone(phones[0]),
           phone2: joinPhone(phones[1]),
@@ -637,12 +675,34 @@ function RecordDialog({
                   <Input id="c-nome" {...input("name")} />
                 </Field>
                 {kind === "companies" && (
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <Field label="IE (inscrição estadual)" id="c-ie">
-                      <Input id="c-ie" {...input("stateRegistration")} />
+                  <>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <Field label="IE (inscrição estadual)" id="c-ie">
+                        <Input id="c-ie" {...input("stateRegistration")} />
+                      </Field>
+                      <LegacyCodeField input={input("legacyCode")} />
+                    </div>
+                    <Field
+                      label="Empresa no P+ Connect"
+                      id="c-connect"
+                      hint={
+                        linksAllCompanies
+                          ? "Os projetos do Connect dessa empresa entram em Cadastros → Projetos nesta empresa."
+                          : "Só quem vê todas as empresas muda esta ligação: ela decide onde entram os projetos do grupo."
+                      }
+                    >
+                      {linksAllCompanies ? (
+                        <SearchSelect
+                          id="c-connect"
+                          value={form.connectCompany}
+                          onChange={(value) => setForm((current) => ({ ...current, connectCompany: value }))}
+                          options={[{ id: "", label: "Nenhuma" }, ...CONNECT_COMPANIES]}
+                        />
+                      ) : (
+                        <Input id="c-connect" disabled value={connectCompanyLabel(form.connectCompany) ?? "Nenhuma"} />
+                      )}
                     </Field>
-                    <LegacyCodeField input={input("legacyCode")} />
-                  </div>
+                  </>
                 )}
                 {wizard && (
                   <div className="grid gap-3 sm:grid-cols-2">
@@ -1046,6 +1106,42 @@ function DeleteDialog({
  * Inativo e Excluir. Escolher o projeto na Nova conta a pagar já preenche a unidade e o centro de
  * custo daqui. A ligação com o projeto do Connect é plano futuro.
  */
+/** O que veio do P+ Connect no projeto, só para ver (02/12): no Financeiro não se altera. */
+function ConnectFacts({ project, reference }: { project: Project; reference: Reference }) {
+  const facts = project.connect;
+  if (!facts) return null;
+  const company = reference.companies.find((c) => c.id === project.companyId)?.name;
+  const rows: [string, string][] = [
+    ["Código no Connect", facts.code ?? `PRJ-${facts.projectId}`],
+    ["ROC", facts.roc ?? "—"],
+    // as duas: se a empresa mudou no Connect depois que o projeto entrou, a diferença aparece (Q72)
+    ["Empresa aqui", company ?? "—"],
+    ["Empresa no Connect", connectCompanyLabel(facts.company) ?? "—"],
+    ["Cliente no Connect", facts.clientName ? `${facts.clientName}${facts.clientCode ? ` (${facts.clientCode})` : ""}` : "—"],
+    ["Início", facts.startDate ? formatDate(facts.startDate) : "—"],
+    ["Fim previsto", facts.finishDate ? formatDate(facts.finishDate) : "—"],
+    ["Situação no Connect", connectStatusLabel(facts.status)],
+    ["Prazo de pagamento", facts.paymentTermDays ? `${facts.paymentTermDays} dias` : "—"],
+    ["Valor por entrevista", facts.valuePerInterview ? brl(facts.valuePerInterview) : "—"],
+    ["Orçamento", facts.budget ? brl(facts.budget) : "Sem limite"],
+  ];
+  return (
+    <section aria-label="Vem do P+ Connect" className="rounded-xl border border-border bg-muted/40 p-3">
+      <p className="mb-2 flex items-center gap-2 text-xs font-semibold text-brand-cinza-escuro">
+        <Tag color="roxo">Do Connect</Tag> Vem do P+ Connect e não se altera aqui
+      </p>
+      <dl className="grid gap-x-4 gap-y-1.5 text-xs sm:grid-cols-2">
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex justify-between gap-2">
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className="text-right font-medium text-brand-cinza-escuro">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
 function ProjectDialog({
   project,
   reference,
@@ -1074,6 +1170,16 @@ function ProjectDialog({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const set = (key: keyof typeof form) => (value: string) => setForm((current) => ({ ...current, [key]: value }));
   const companyName = (id: number) => reference.companies.find((c) => c.id === id)?.name ?? "";
+  // O projeto do P+ Connect (02/12): número, nome, empresa e o resto do que veio de lá não se alteram
+  // aqui; o cadastro se completa com cliente, unidade (da mesma empresa) e centro de custo.
+  const fromConnect = project?.connect ?? null;
+  const units = reference.units.filter((u) => !fromConnect || u.companyId === project?.companyId);
+  const projectCompany = project?.companyId ? companyName(project.companyId) : "";
+  const unitHint = !fromConnect
+    ? "Vem preenchida no lançamento."
+    : units.length
+      ? `Só as unidades da ${projectCompany || "empresa do projeto"}.`
+      : `A ${projectCompany || "empresa do projeto"} ainda não tem unidade: cadastre em Cadastros → Unidades.`;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -1113,26 +1219,49 @@ function ProjectDialog({
           <DialogHeader>
             <DialogTitle>{project ? `Editar projeto · PRJ-${project.code}` : "Novo projeto"}</DialogTitle>
             <DialogDescription>
-              <RedStars text="Os campos com * são obrigatórios. A unidade e o centro de custo entram sozinhos na Nova conta a pagar." />
+              <RedStars
+                text={
+                  fromConnect
+                    ? "Veio do P+ Connect: o que veio de lá não se altera aqui. Complete o cliente, a unidade e o centro de custo (*)."
+                    : "Os campos com * são obrigatórios. A unidade e o centro de custo entram sozinhos na Nova conta a pagar."
+                }
+              />
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-3.5 py-4">
+            {fromConnect && project && <ConnectFacts project={project} reference={reference} />}
             <div className="grid gap-3 sm:grid-cols-[160px_1fr]">
-              <Field label="Código *" id="pj-num" hint="Ex.: 1804">
-                <Input id="pj-num" maxLength={20} value={form.code} onChange={(event) => set("code")(event.target.value)} />
+              <Field label="Código *" id="pj-num" hint={fromConnect ? "Vem do P+ Connect" : "Ex.: 1804"}>
+                <Input
+                  id="pj-num"
+                  maxLength={20}
+                  disabled={Boolean(fromConnect)}
+                  value={form.code}
+                  onChange={(event) => set("code")(event.target.value)}
+                />
               </Field>
-              <Field label="Nome *" id="pj-nome">
-                <Input id="pj-nome" maxLength={200} value={form.title} onChange={(event) => set("title")(event.target.value)} />
+              <Field label="Nome *" id="pj-nome" hint={fromConnect ? "Vem do P+ Connect: muda lá" : undefined}>
+                <Input
+                  id="pj-nome"
+                  maxLength={200}
+                  disabled={Boolean(fromConnect)}
+                  value={form.title}
+                  onChange={(event) => set("title")(event.target.value)}
+                />
               </Field>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Unidade *" id="pj-uni" hint="Vem preenchida no lançamento.">
+              <Field
+                label="Unidade *"
+                id="pj-uni"
+                hint={unitHint}
+              >
                 <SearchSelect
                   id="pj-uni"
                   searchable
                   value={form.unitId}
                   onChange={set("unitId")}
-                  options={reference.units.map((u) => ({ id: u.id, label: `${u.name} · ${companyName(u.companyId)}` }))}
+                  options={units.map((u) => ({ id: u.id, label: `${u.name} · ${companyName(u.companyId)}` }))}
                 />
               </Field>
               <Field label="Cliente *" id="pj-cli">
@@ -1178,7 +1307,8 @@ function ProjectDialog({
             <FormError message={localError ?? error} />
           </div>
           <DialogFooter>
-            {project && (
+            {/* o projeto do Connect não se exclui aqui: ele vem de lá (inative, se precisar) */}
+            {project && !fromConnect && (
               <Button
                 type="button"
                 variant="destructive"
@@ -1237,9 +1367,11 @@ function ProjectDialog({
  * empresa (a da unidade), a unidade e o centro de custo pelo nome. */
 function projectParts(project: Project, reference: Reference | null) {
   const unit = reference?.units.find((u) => u.id === project.unitId);
+  // a empresa do projeto; sem ela, a da unidade (o do Connect chega com a empresa e sem unidade)
+  const companyId = project.companyId ?? unit?.companyId ?? null;
   return {
     customer: reference?.customers.find((c) => c.id === project.customerId)?.name ?? "",
-    company: unit ? (reference?.companies.find((c) => c.id === unit.companyId)?.name ?? "") : "",
+    company: companyId ? (reference?.companies.find((c) => c.id === companyId)?.name ?? "") : "",
     unit: unit?.name ?? "",
     center: reference?.costCenters.find((c) => c.id === project.costCenterId)?.name ?? "",
   };
@@ -1323,6 +1455,9 @@ function Records({ tab, linkedSearch }: { tab: TabId; linkedSearch: string }) {
   const [deleting, setDeleting] = useState<PlanRow | null>(null);
   // `project: null` é o projeto novo
   const [editingProject, setEditingProject] = useState<{ project: Project | null } | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  // Do Connect ou do Financeiro (02/12); o "completar cadastro" é só a etiqueta da linha
+  const [origin, setOrigin] = useState<string>("todas");
 
   const current = TABS.find((option) => option.id === tab) ?? TABS[0];
 
@@ -1351,7 +1486,11 @@ function Records({ tab, linkedSearch }: { tab: TabId; linkedSearch: string }) {
   const shown = useMemo((): PlanRow[] => {
     const all = rows ?? [];
     const companyOf = (id: number | null) => companies.find((c) => c.id === id)?.name ?? "";
-    const text = (row: RecordRow) => recordText(row, sort?.column ?? "name", companyOf(row.companyId), listCode(row));
+    // a linha do DRE ordena pelo que aparece: a da conta ou, sem ela, a herdada do grupo
+    const text = (row: RecordRow) =>
+      sort?.column === "dreLine"
+        ? (dreLineLabel(row.dreLine) ?? dreLineLabel(groups.find((group) => group.id === row.groupId)?.dreLine) ?? "")
+        : recordText(row, sort?.column ?? "name", companyOf(row.companyId), listCode(row));
     const byCode = (a: RecordRow, b: RecordRow) =>
       (a.code ?? "\uffff").localeCompare(b.code ?? "\uffff", "pt-BR", { numeric: true });
     // Centro de custo em árvore: os principais na ordem escolhida (a do código, se nada foi escolhido)
@@ -1398,17 +1537,21 @@ function Records({ tab, linkedSearch }: { tab: TabId; linkedSearch: string }) {
           .join(" "),
       })),
       term
-    ).map(({ project }) => project);
+    )
+      .map(({ project }) => project)
+      .filter((project) => matchesOrigin(Boolean(project.connect), origin));
     const text = (project: Project) =>
       sort?.column === "status"
         ? projectSituation(project)
         : sort?.column === "customer"
           ? projectParts(project, reference).customer
-          : sort?.column === "code"
+          : sort?.column === "center"
+            ? projectParts(project, reference).center
+            : sort?.column === "code"
             ? projectCode(project)
             : project.title;
     return sort ? sortedBy(found, text, sort.descending) : found;
-  }, [reference, term, sort]);
+  }, [reference, term, sort, origin]);
   // Agrupados por empresa e unidade, como no sistema antigo (24/11); o sem unidade fica no fim
   const projectGroups = useMemo(() => {
     const groups = new Map<string, { company: string; unit: string; items: Project[] }>();
@@ -1444,6 +1587,21 @@ function Records({ tab, linkedSearch }: { tab: TabId; linkedSearch: string }) {
   const page = Math.min(requestedPage, pageCount);
   const visible = shown.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
+  /** Os projetos do Connect com empresa ligada aqui entram na lista (fase 6, parte 1; ADR 0031). */
+  async function syncProjects() {
+    setSyncing(true);
+    try {
+      const message = projectSyncMessage(await syncConnectProjects());
+      if (message.warn) toast.warning(message.text, { duration: 15000, closeButton: true });
+      else toast.success(message.text);
+      await load();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Não foi possível falar com o Connect agora");
+    } finally {
+      setSyncing(false);
+    }
+  }
+
   /** O tipo do grupo do plano: o das contas dele, se todas são do mesmo tipo. */
   function groupKind(group: RecordRow): RecordRow["kind"] {
     const kinds = new Set((rows ?? []).filter((row) => row.groupId === group.id).map((row) => row.kind));
@@ -1473,8 +1631,12 @@ function Records({ tab, linkedSearch }: { tab: TabId; linkedSearch: string }) {
         actions={
           tab === "projects" ? (
             <div className="flex flex-wrap gap-2">
-              {/* "Atualizar do Connect" volta na fase 6 da integração, quando o projeto do Connect chegar com a
-                  empresa (ADR 0031): até lá ele não muda nada nesta lista. */}
+              {seesEveryCompany(user) && (
+                <Button variant="outline" onClick={() => void syncProjects()} disabled={syncing}>
+                  {syncing ? <Spinner aria-label="Atualizando" className="size-4" /> : <RefreshCw size={16} />}
+                  Atualizar do Connect
+                </Button>
+              )}
               <Button onClick={() => setEditingProject({ project: null })} disabled={!reference}>
                 <Plus size={16} />
                 Novo projeto
@@ -1511,14 +1673,14 @@ function Records({ tab, linkedSearch }: { tab: TabId; linkedSearch: string }) {
         <CountCard
           label="Exibindo"
           value={tab === "projects" ? (reference ? projects.length : null) : rows ? shown.length : null}
-          hint={term ? "na busca de agora" : "sem busca: todos"}
+          hint={term || (tab === "projects" && origin !== "todas") ? "na busca e no filtro de agora" : "sem busca: todos"}
           icon={Eye}
           tone="azul"
         />
         <CountCard
           label={`Total de ${current.many}`}
           value={totals ? totals.all : null}
-          hint={tab === "projects" ? "cadastrados aqui, por enquanto" : "ativos e inativos"}
+          hint={tab === "projects" ? "do Connect e do Financeiro" : "ativos e inativos"}
           icon={Layers}
           tone="roxo"
         />
@@ -1554,8 +1716,18 @@ function Records({ tab, linkedSearch }: { tab: TabId; linkedSearch: string }) {
             />
           </div>
           {tab === "projects" && (
+            <OriginFilter
+              id="pj-origem"
+              value={origin}
+              onChange={(value) => {
+                setOrigin(value);
+                setPage(1);
+              }}
+            />
+          )}
+          {tab === "projects" && (
             <span className="text-xs text-muted-foreground">
-              Por enquanto o projeto é cadastrado aqui. Quando o P+ Connect mandar os projetos, eles chegam sozinhos.
+              Os projetos do P+ Connect chegam sozinhos na empresa ligada em Empresas; os outros são cadastrados aqui.
             </span>
           )}
         </div>
@@ -1576,7 +1748,7 @@ function Records({ tab, linkedSearch }: { tab: TabId; linkedSearch: string }) {
                   <SortHead label="Cliente" column="customer" sort={sort} onSort={changeSort} />
                   <TableHead className={TH}>Empresa</TableHead>
                   <TableHead className={TH}>Unidade</TableHead>
-                  <TableHead className={TH}>C.Custo</TableHead>
+                  <SortHead label="C.Custo" column="center" sort={sort} onSort={changeSort} />
                   <SortHead label="Infos" column="status" sort={sort} onSort={changeSort} />
                   <TableHead className={cn(TH, "text-right")}>Ações</TableHead>
                 </TableRow>
@@ -1599,7 +1771,14 @@ function Records({ tab, linkedSearch }: { tab: TabId; linkedSearch: string }) {
                       <TableRow key={project.id}>
                         <TableCell className={cn(TD, "font-mono text-xs")}>{projectCode(project)}</TableCell>
                         <TableCell className={cn(TD, "whitespace-normal font-semibold text-brand-cinza-escuro")}>
-                          {project.title}
+                          <span className="mr-2">{project.title}</span>
+                          {/* de onde o projeto veio (02/12): o do Connect não se altera aqui, só se completa */}
+                          {project.connect ? <Tag color="roxo">Do Connect</Tag> : <Tag color="cinza">Do Financeiro</Tag>}
+                          {needsCompletion(project) && (
+                            <span className="ml-1">
+                              <Tag color="ambar">Completar cadastro</Tag>
+                            </span>
+                          )}
                         </TableCell>
                         <TableCell className={cn(TD, "whitespace-normal")}>{parts.customer || "—"}</TableCell>
                         <TableCell className={cn(TD, "whitespace-normal")}>{parts.company || "—"}</TableCell>
@@ -1625,7 +1804,9 @@ function Records({ tab, linkedSearch }: { tab: TabId; linkedSearch: string }) {
             </Table>
           ) : (
             <p className="px-5 py-8 text-center text-sm text-muted-foreground">
-              {term ? "Nenhum projeto com essa busca." : "Nenhum projeto ainda. Use Novo projeto para cadastrar."}
+              {origin !== "todas" || term
+                ? "Nenhum projeto com essa busca ou esse filtro."
+                : "Nenhum projeto ainda. Use Novo projeto para cadastrar."}
             </p>
           )
         ) : visible.length ? (
@@ -1655,16 +1836,17 @@ function Records({ tab, linkedSearch }: { tab: TabId; linkedSearch: string }) {
                     />
                   )}
                   {(oldLayout || tab === "categories") && <SortHead label="Código" column="code" sort={sort} onSort={changeSort} />}
-                  {tab === "categories" && <TableHead className={TH}>Linha do DRE</TableHead>}
+                  {tab === "categories" && <SortHead label="Linha do DRE" column="dreLine" sort={sort} onSort={changeSort} />}
                   {bankLayout && (
                     <>
-                      <TableHead className={TH}>Tipo</TableHead>
-                      <TableHead className={TH}>Banco</TableHead>
-                      <TableHead className={TH}>Agência</TableHead>
-                      <TableHead className={TH}>Conta</TableHead>
+                      <SortHead label="Tipo" column="accountType" sort={sort} onSort={changeSort} />
+                      <SortHead label="Banco" column="bank" sort={sort} onSort={changeSort} />
+                      <SortHead label="Agência" column="agency" sort={sort} onSort={changeSort} />
+                      <SortHead label="Conta" column="account" sort={sort} onSort={changeSort} />
                     </>
                   )}
                   {tab === "companies" && <SortHead label="CNPJ" column="document" sort={sort} onSort={changeSort} />}
+                  {tab === "companies" && <SortHead label="No P+ Connect" column="connect" sort={sort} onSort={changeSort} />}
                   {isParty && (
                     <>
                       <SortHead label="Fones" column="phones" sort={sort} onSort={changeSort} />
@@ -1766,6 +1948,10 @@ function Records({ tab, linkedSearch }: { tab: TabId; linkedSearch: string }) {
                     )}
                     {tab === "companies" && (
                       <TableCell className={cn(TD, "tabular-nums")}>{row.document ? formatCnpj(row.document) : row.personType === "PF" ? "Pessoa física" : "—"}</TableCell>
+                    )}
+                    {tab === "companies" && (
+                      // a empresa do Connect ligada a esta: os projetos dela entram aqui (ADR 0031)
+                      <TableCell className={TD}>{connectCompanyLabel(row.connectCompany) ?? "—"}</TableCell>
                     )}
                     {isParty && (
                       <>

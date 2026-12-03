@@ -2,8 +2,9 @@
 
 import { FileUp } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
-import { Field, FormError, NUM, TD, TH, Tag } from "@/components/finance";
+import { Field, FormError, NUM, TD, Tag } from "@/components/finance";
 import { FilePicker } from "@/components/FilePicker";
+import { SortHead, useSort } from "@/components/RecordParts";
 import { SearchSelect as Choice } from "@/components/SearchSelect";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -17,7 +18,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
 import { importReport, previewReport } from "@/lib/api";
 import {
   openForLaunch,
@@ -26,11 +27,30 @@ import {
   formatDate,
   plural,
   type Reference,
+  type ReportLine,
   type ReportPreview,
   type ReportResult,
 } from "@/lib/payables";
+import { arrange, type SortValue } from "@/lib/sort";
 import { useFormAction } from "@/lib/use-form-action";
 import { cn } from "@/lib/utils";
+import { bankAccountLabel } from "@/lib/bank";
+
+type LineColumn = "line" | "scheduled" | "supplier" | "net" | "situation" | "result";
+
+/**
+ * A situação ordena "a pagar" antes de "paga" (pela data do pagamento), e a importação põe os erros primeiro,
+ * depois o que fica de fora sem erro e por último o que entra.
+ */
+function lineValue(line: ReportLine, column: LineColumn): SortValue {
+  if (column === "line") return line.line;
+  if (column === "scheduled") return line.scheduled;
+  if (column === "supplier") return line.supplier;
+  if (column === "net") return line.net === null ? null : Number(line.net);
+  if (column === "situation") return line.willPay ? `1 ${line.paidOn ?? ""}` : "0";
+  if (line.errors.length) return `0 ${line.errors.join("; ")}`;
+  return line.skipped ? `1 ${line.skipped}` : "2";
+}
 
 /** Nenhum padrão marcado: vale só o que o relatório diz. */
 const NONE = "nenhum";
@@ -97,7 +117,8 @@ export function ReportImport({
 
   const companyName = (companyId: number) => reference.companies.find((c) => c.id === companyId)?.name ?? "";
   const optional = (label: string) => [{ id: NONE, label }];
-  const lines = preview?.lines ?? [];
+  const [sort, changeSort] = useSort<LineColumn>();
+  const lines = arrange(preview?.lines ?? [], sort, lineValue);
 
   return (
     <Dialog open onOpenChange={(open) => !open && !submitting && onClose()}>
@@ -139,7 +160,7 @@ export function ReportImport({
                     onChange={choose("bankAccountId")}
                     options={[
                       ...optional("Só a que o relatório diz"),
-                      ...reference.bankAccounts.map((a) => ({ id: a.id, label: `${a.name} · ${companyName(a.companyId)}` })),
+                      ...reference.bankAccounts.map((a) => ({ id: a.id, label: `${bankAccountLabel(a)} · ${companyName(a.companyId)}` })),
                     ]}
                   />
                 </Field>
@@ -275,12 +296,12 @@ export function ReportImport({
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead className={TH}>Linha</TableHead>
-                      <TableHead className={TH}>Programação</TableHead>
-                      <TableHead className={TH}>Fornecedor</TableHead>
-                      <TableHead className={cn(TH, NUM)}>R$ Líquido</TableHead>
-                      <TableHead className={TH}>Situação</TableHead>
-                      <TableHead className={TH} />
+                      <SortHead label="Linha" column="line" sort={sort} onSort={changeSort} />
+                      <SortHead label="Programação" column="scheduled" sort={sort} onSort={changeSort} />
+                      <SortHead label="Fornecedor" column="supplier" sort={sort} onSort={changeSort} />
+                      <SortHead label="R$ Líquido" column="net" sort={sort} onSort={changeSort} numeric />
+                      <SortHead label="Situação" column="situation" sort={sort} onSort={changeSort} />
+                      <SortHead label="Importação" column="result" sort={sort} onSort={changeSort} />
                     </TableRow>
                   </TableHeader>
                   <TableBody>

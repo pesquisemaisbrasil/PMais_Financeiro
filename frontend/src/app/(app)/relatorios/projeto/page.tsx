@@ -20,14 +20,17 @@ import Link from "next/link";
 import { useScreenSearchParams } from "@/components/ScreenTabs";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { CARD, ErrorBox, NUM, PageHeader, SituationTag, TD, TH, Tag } from "@/components/finance";
+import { CARD, ErrorBox, NUM, PageHeader, SituationTag, TD, TH, Tag, situationLabel } from "@/components/finance";
 import { TONES, type IndicatorTone } from "@/components/IndicatorCard";
+import { OriginFilter } from "@/components/OriginFilter";
+import { SortHead, useSort } from "@/components/RecordParts";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ApiError, downloadDocument } from "@/lib/api";
+import { matchesOrigin } from "@/lib/connect";
 import { fileSize, kindLabel, saveBlob } from "@/lib/documents";
 import { place } from "@/lib/nav";
 import { brl, filterOptions, formatDate, plural } from "@/lib/payables";
@@ -41,6 +44,7 @@ import {
   type ReportDocument,
   type ReportLine,
 } from "@/lib/projectReport";
+import { arrange, type SortValue } from "@/lib/sort";
 import { cn } from "@/lib/utils";
 
 export default function ProjectReportPage() {
@@ -72,19 +76,33 @@ const loadError = (error: unknown) =>
 
 // ---- Lista de projetos ----
 
+type ProjectColumn = "project" | "status" | "launched" | "paid" | "pending";
+
+/** O projeto ordena pelo número (PRJ-2 antes de PRJ-10). */
+function projectValue(project: ProjectSummary, column: ProjectColumn): SortValue {
+  if (column === "project") return project.code;
+  if (column === "status") return project.status === "encerrado" ? "Encerrado" : "Em andamento";
+  return Number(project[column]);
+}
+
 function ProjectList() {
   const [projects, setProjects] = useState<ProjectSummary[] | null>(null);
+  const [sort, changeSort] = useSort<ProjectColumn>();
   const [error, setError] = useState<string | null>(null);
   // A busca pelo número ou pelo nome, em todos os projetos e em todo o período (Bruna, 16/11: "aqui só
   // tem 2, mas daqui a pouco vai ter 2000"). A lista não tem filtro de data: cada projeto vem inteiro.
   const [term, setTerm] = useState("");
+  // Do Connect ou do Financeiro, como em Cadastros (02/12, pedido do Bruno)
+  const [origin, setOrigin] = useState("todas");
   const shown = useMemo(
     () =>
       filterOptions(
         (projects ?? []).map((project) => ({ project, label: `PRJ-${project.code} ${project.code} ${project.title}` })),
         term
-      ).map(({ project }) => project),
-    [projects, term]
+      )
+        .map(({ project }) => project)
+        .filter((project) => matchesOrigin(project.connectProjectId != null, origin)),
+    [projects, term, origin]
   );
 
   const load = useCallback(async () => {
@@ -128,25 +146,28 @@ function ProjectList() {
                   onChange={(event) => setTerm(event.target.value)}
                 />
               </div>
+              <OriginFilter id="relatorio-origem" value={origin} onChange={setOrigin} />
               <span className="text-xs text-muted-foreground">Cada projeto mostra tudo o que já foi lançado nele, de qualquer data.</span>
             </div>
           )}
           {projects.length && !shown.length ? (
-            <p className="px-5 py-8 text-center text-sm text-muted-foreground">Nenhum projeto com essa busca.</p>
+            <p className="px-5 py-8 text-center text-sm text-muted-foreground">
+              {origin === "todas" ? "Nenhum projeto com essa busca." : "Nenhum projeto com essa busca ou esse filtro."}
+            </p>
           ) : projects.length ? (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className={TH}>Projeto</TableHead>
-                  <TableHead className={TH}>Situação</TableHead>
-                  <TableHead className={cn(TH, NUM)}>Lançado</TableHead>
-                  <TableHead className={cn(TH, NUM)}>Pago</TableHead>
-                  <TableHead className={cn(TH, NUM)}>A pagar</TableHead>
+                  <SortHead label="Projeto" column="project" sort={sort} onSort={changeSort} />
+                  <SortHead label="Situação" column="status" sort={sort} onSort={changeSort} />
+                  <SortHead label="Lançado" column="launched" sort={sort} onSort={changeSort} numeric />
+                  <SortHead label="Pago" column="paid" sort={sort} onSort={changeSort} numeric />
+                  <SortHead label="A pagar" column="pending" sort={sort} onSort={changeSort} numeric />
                   <TableHead className={TH} />
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {shown.map((project) => (
+                {arrange(shown, sort, projectValue).map((project) => (
                   <TableRow key={project.id}>
                     <TableCell className={cn(TD, "whitespace-normal")}>
                       <span className="font-semibold text-brand-azul-deep">PRJ-{project.code}</span>
@@ -380,6 +401,17 @@ const LTD = cn(TD, "px-3");
 const WIDE = "hidden 2xl:table-cell";
 const WIDER = "hidden xl:table-cell";
 
+type LineColumn = "dueDate" | "payee" | "category" | "situation" | "amount" | "paid" | "pending" | "documents";
+
+function lineValue(line: ReportLine, column: LineColumn): SortValue {
+  if (column === "dueDate") return line.dueDate;
+  if (column === "payee") return line.payee;
+  if (column === "category") return line.categoryName;
+  if (column === "situation") return situationLabel(line.situation);
+  if (column === "documents") return line.documentCount;
+  return Number(line[column]);
+}
+
 function Lines({
   tour,
   title,
@@ -396,6 +428,7 @@ function Lines({
   totals?: { launched: string; paid: string; pending: string };
   empty: string;
 }) {
+  const [sort, changeSort] = useSort<LineColumn>();
   return (
     <section data-tour={tour} className={cn(CARD, "mb-6 overflow-hidden")}>
       <header className="px-5 pb-2 pt-4">
@@ -406,19 +439,19 @@ function Lines({
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead className={LTH}>Vencimento</TableHead>
-              <TableHead className={LTH}>Fornecedor e descrição</TableHead>
-              <TableHead className={cn(LTH, WIDE)}>Plano de contas</TableHead>
-              <TableHead className={LTH}>Situação</TableHead>
-              <TableHead className={cn(LTH, NUM)}>Valor do projeto</TableHead>
-              <TableHead className={cn(LTH, NUM, WIDER)}>Pago</TableHead>
-              <TableHead className={cn(LTH, NUM)}>Pendente</TableHead>
-              <TableHead className={cn(LTH, WIDE)}>Documentos</TableHead>
+              <SortHead label="Vencimento" column="dueDate" sort={sort} onSort={changeSort} className="px-3" />
+              <SortHead label="Fornecedor e descrição" column="payee" sort={sort} onSort={changeSort} className="px-3" />
+              <SortHead label="Plano de contas" column="category" sort={sort} onSort={changeSort} className={cn("px-3", WIDE)} />
+              <SortHead label="Situação" column="situation" sort={sort} onSort={changeSort} className="px-3" />
+              <SortHead label="Valor do projeto" column="amount" sort={sort} onSort={changeSort} numeric className="px-3" />
+              <SortHead label="Pago" column="paid" sort={sort} onSort={changeSort} numeric className={cn("px-3", WIDER)} />
+              <SortHead label="Pendente" column="pending" sort={sort} onSort={changeSort} numeric className="px-3" />
+              <SortHead label="Documentos" column="documents" sort={sort} onSort={changeSort} className={cn("px-3", WIDE)} />
               <TableHead className={LTH} />
             </TableRow>
           </TableHeader>
           <TableBody>
-            {lines.map((line) => (
+            {arrange(lines, sort, lineValue).map((line) => (
               <TableRow key={line.id}>
                 <TableCell className={LTD}>{formatDate(line.dueDate)}</TableCell>
                 <TableCell className={cn(LTD, "whitespace-normal")}>

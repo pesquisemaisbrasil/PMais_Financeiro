@@ -107,6 +107,9 @@ WITH_MFA = [
     "extrato@e2e.invalid",
     "conciliacao@e2e.invalid",
     "divergencias@e2e.invalid",
+    "projetos-connect@e2e.invalid",
+    # o filtro de origem no relatório do projeto (frontend/e2e/projetos-do-connect.spec.ts, 02/12)
+    "relatorio-origem@e2e.invalid",
     "fechamento@e2e.invalid",
     "paginacao@e2e.invalid",
     "contas-erro@e2e.invalid",
@@ -180,6 +183,38 @@ def seed_receipts(db) -> None:  # type: ignore[no-untyped-def]
                 connectUpdatedAt=launched,
             )
         )
+
+
+def seed_connect_project(db) -> None:  # type: ignore[no-untyped-def]
+    """Um projeto que veio do P+ Connect (ADR 0031, 02/12) na PPlus, ligada à Pesquise+ do Connect,
+    ainda sem cliente, unidade e centro de custo: o cadastro se completa no Financeiro."""
+    pplus = db.query(Company).filter_by(name="PPlus").one()
+    pplus.connectCompany = "pesquisemais"
+    db.add(
+        ProjectRef(
+            connect_project_id=2001,
+            title="Estudo do Connect E2E",
+            code="PRJ-2001",
+            roc="9001",
+            status="active",
+            company="pesquisemais",
+            clientCode="CLX",
+            clientName="Cliente Exemplo",
+            startDate=date(2026, 11, 3),
+            finishDate=date(2026, 12, 15),
+            paymentTermDays=30,
+            valuePerInterview=Decimal("40.00"),
+            budget=Decimal("12000.00"),
+        )
+    )
+    db.add(
+        Project(
+            code="2001",
+            title="Estudo do Connect E2E",
+            company_id=pplus.id,
+            connect_project_id=2001,
+        )
+    )
 
 
 def link_connect_people(db) -> None:  # type: ignore[no-untyped-def]
@@ -304,6 +339,7 @@ def main() -> None:
             db.add(MfaRecoveryCode(user_id=user.id, codeHash=hash_token(RECOVERY_CODE)))
         seed_payables(db)
         seed_receipts(db)
+        seed_connect_project(db)
         link_connect_people(db)
         seed_receivables(db)
         seed_reconciliation(db)

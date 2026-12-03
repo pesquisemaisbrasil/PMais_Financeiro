@@ -6,12 +6,13 @@ cifrada, porque o Pix traz o nome de quem pagou ou recebeu (Q44).
 
 import hashlib
 import re
+import unicodedata
 from collections import Counter
 from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import case, func
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from core import company_scope
@@ -261,6 +262,56 @@ def _counts(query: Any) -> dict[str, int]:
     }
 
 
+def _sort_text(text: str) -> str:
+    """A descrição sem acento nem caixa, como a tela ordena o texto."""
+    return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().casefold()
+
+
+def _page_rows(
+    db: Session, query: Any, account_id: int, page: int, sort: str, descending: bool
+) -> list[BankTransaction]:
+    """A página pedida na ordem escolhida."""
+    newest = (BankTransaction.postedOn.desc(), BankTransaction.id.desc())
+    if sort == "descricao":
+        # A descrição é cifrada no banco (traz nome de quem pagou ou recebeu): ordena na memória e
+        # busca só as linhas da página. Decifrada só aqui, nunca vai para o log.
+        found = query.with_entities(
+            BankTransaction.id, BankTransaction.description_enc, BankTransaction.dedupeKey
+        ).order_by(*newest)
+        keyed = [
+            (_sort_text(decrypt_payload(text, _associated_data(account_id, key))), row_id)
+            for row_id, text, key in found
+        ]
+        # sorted é estável, também com reverse: no empate fica a data, da mais nova primeiro
+        ordered = sorted(keyed, key=lambda pair: pair[0], reverse=descending)
+        chosen = [row_id for _, row_id in ordered[(page - 1) * PAGE_SIZE : page * PAGE_SIZE]]
+        by_id = {
+            row.id: row
+            for row in db.query(BankTransaction).filter(BankTransaction.id.in_(chosen or [0]))
+        }
+        return [by_id[row_id] for row_id in chosen]
+    if sort == "valor":
+        column: Any = BankTransaction.amount
+    elif sort == "situacao":
+        # só o extrato vem de fora: com o filtro de situação as conciliações também estão na
+        # consulta de fora, e a subconsulta ficaria sem tabela
+        kind = (
+            select(BankReconciliation.kind)
+            .where(BankReconciliation.bank_transaction_id == BankTransaction.id)
+            .correlate(BankTransaction)
+            .scalar_subquery()
+        )
+        column = case((kind.is_(None), 0), (kind == "lancamento", 1), else_=2)
+    else:
+        column = None
+    order: tuple[Any, ...]
+    if column is None:  # data
+        order = newest if descending else (BankTransaction.postedOn, BankTransaction.id)
+    else:
+        order = (column.desc() if descending else column.asc(), *newest)
+    return list(query.order_by(*order).offset((page - 1) * PAGE_SIZE).limit(PAGE_SIZE).all())
+
+
 def list_transactions(
     db: Session,
     account_id: int,
@@ -268,9 +319,13 @@ def list_transactions(
     end: date | None,
     page: int,
     status: str | None = None,
+    sort: str = "data",
+    descending: bool = True,
 ) -> dict[str, Any]:
-    """As linhas do extrato, da mais nova para a mais antiga, com o que o período soma. `status`
-    filtra por pendente, conciliada ou exceção; as contagens ignoram esse filtro."""
+    """As linhas do extrato, com o que o período soma. `status` filtra por pendente, conciliada ou
+    exceção; as contagens ignoram esse filtro. Ordena por data (da mais nova para a mais antiga, se
+    nada for escolhido), descrição, valor ou situação (pendente, conciliada, exceção); o empate fica
+    na ordem da data, da mais nova para a mais antiga."""
     _account(db, account_id)
     query = db.query(BankTransaction).filter(BankTransaction.bank_account_id == account_id)
     if start:
@@ -294,12 +349,7 @@ def list_transactions(
             func.sum(case((BankTransaction.amount < 0, -BankTransaction.amount), else_=0)), 0
         ),
     ).one()
-    rows = (
-        query.order_by(BankTransaction.postedOn.desc(), BankTransaction.id.desc())
-        .offset((page - 1) * PAGE_SIZE)
-        .limit(PAGE_SIZE)
-        .all()
-    )
+    rows = _page_rows(db, query, account_id, page, sort, descending)
     return {
         "items": [
             {

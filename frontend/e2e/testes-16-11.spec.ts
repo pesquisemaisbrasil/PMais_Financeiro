@@ -66,7 +66,7 @@ test("projeto cadastrado no Financeiro: traz a unidade e o centro de custo, e a 
   const created = page.getByRole("row", { name: /Hábitos de teste/ });
   await expect(created.getByRole("cell")).toHaveText([
     "1950",
-    "Hábitos de teste",
+    /^Hábitos de teste\s*Do Financeiro$/, // a etiqueta de origem do projeto cadastrado aqui (02/12)
     "Alfa Pesquisas Ltda",
     "PPlus",
     "CATI Curitiba",

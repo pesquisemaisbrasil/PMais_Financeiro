@@ -7,9 +7,10 @@ import { SearchSelect as Choice } from "@/components/SearchSelect";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { MoneyInput } from "@/components/MoneyInput";
+import { SortHead } from "@/components/RecordParts";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
 import { ApiError, simulateRecurrence } from "@/lib/api";
 import { BusinessDayNotice } from "@/components/BusinessDayNotice";
 import { maskMoney } from "@/lib/money";
@@ -18,11 +19,23 @@ import {
   brl,
   formatDate,
   occurrencesTotal,
+  parseMoney,
   simulationIsCurrent,
   simulationKey,
   type Occurrence,
   type RecurrenceKind,
 } from "@/lib/payables";
+import { arrange, inOrder, nextSort, type SortState, type SortValue } from "@/lib/sort";
+
+type Column = "index" | "dueDate" | "amount";
+
+/** O valor da tabela vem escrito como no campo ("1.000,00"). */
+function occurrenceValue(row: Occurrence, column: Column): SortValue {
+  if (column === "index") return row.index;
+  if (column === "dueDate") return row.dueDate;
+  const amount = parseMoney(row.amount);
+  return amount === null ? null : Number(amount);
+}
 
 export interface RecurrenceState {
   repeat: boolean;
@@ -69,6 +82,8 @@ export function RecurrenceFields({
   noun?: string;
 }) {
   const [simulating, setSimulating] = useState(false);
+  // A ordem escolhida fica presa à tabela em que se clicou: simular de novo volta à ordem das parcelas.
+  const [chosen, setChosen] = useState<{ sort: SortState<Column>; ids: number[]; source: Occurrence[] } | null>(null);
   const set = (patch: Partial<RecurrenceState>) =>
     // mexer em tipo, quantidade ou valor invalida a tabela que já tinha sido simulada
     onChange({ ...value, simulated: null, rows: null, simulatedFor: null, ...patch });
@@ -109,6 +124,14 @@ export function RecurrenceFields({
   // mudou o vencimento ou o valor depois de simular: a tabela velha some e pede para simular de novo
   const stale = value.rows !== null && !simulationIsCurrent(value, dueDate, amount);
   const rows = stale ? null : value.rows;
+  const current = chosen && chosen.source === value.simulated ? chosen : null;
+
+  function changeSort(column: Column) {
+    if (!rows || !value.simulated) return;
+    const sort = nextSort(current?.sort ?? null, column);
+    // a ordem sai dos valores de agora e fica: editar depois não move a linha
+    setChosen({ sort, ids: arrange(rows, sort, occurrenceValue).map((row) => row.index), source: value.simulated });
+  }
 
   return (
     <div className="rounded-xl border border-border px-3.5 py-3">
@@ -169,13 +192,19 @@ export function RecurrenceFields({
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="px-2 text-xs">Nº</TableHead>
-                  <TableHead className="px-2 text-xs">Vencimento</TableHead>
-                  <TableHead className="px-2 text-xs">Valor (R$)</TableHead>
+                  <SortHead label="Nº" column="index" sort={current?.sort ?? null} onSort={changeSort} className="px-2" />
+                  <SortHead
+                    label="Vencimento"
+                    column="dueDate"
+                    sort={current?.sort ?? null}
+                    onSort={changeSort}
+                    className="px-2"
+                  />
+                  <SortHead label="Valor (R$)" column="amount" sort={current?.sort ?? null} onSort={changeSort} className="px-2" />
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {rows.map((row) => (
+                {inOrder(rows, current?.ids ?? null, (row) => row.index).map((row) => (
                   <TableRow key={row.index}>
                     <TableCell className="px-2 py-1.5 text-[13px]">{row.index}</TableCell>
                     <TableCell className="px-2 py-1.5">

@@ -136,7 +136,8 @@ def list_statements(
 @router.get(
     "/bank-accounts/{account_id}/transactions",
     response_model=TransactionList,
-    description="As linhas do extrato da conta, com o total de entradas e saídas do período",
+    description="As linhas do extrato da conta, com o total de entradas e saídas do período, na "
+    "ordem escolhida (data, descrição, valor ou situação)",
 )
 @limiter.limit(READ_LIMIT)
 def list_transactions(
@@ -148,9 +149,13 @@ def list_transactions(
     end: Annotated[date | None, Query(alias="to")] = None,
     page: Annotated[int, Query(ge=1, le=100_000)] = 1,
     situation: Annotated[Literal["pendente", "conciliada", "excecao"] | None, Query()] = None,
+    sort: Annotated[Literal["data", "descricao", "valor", "situacao"], Query()] = "data",
+    descending: Annotated[bool, Query()] = True,
 ) -> dict[str, Any]:
     def listing() -> dict[str, Any]:
-        result = bank_statement.list_transactions(db, account_id, start, end, page, situation)
+        result = bank_statement.list_transactions(
+            db, account_id, start, end, page, situation, sort, descending
+        )
         bank_reconciliation.attach_reconciliations(db, result["items"])
         bank_reconciliation.attach_suggestion_counts(db, result["items"])
         return result

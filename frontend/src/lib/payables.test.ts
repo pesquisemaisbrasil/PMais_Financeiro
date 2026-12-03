@@ -24,6 +24,7 @@ import {
   parsePastedAllocations,
   parseMoney,
   periodLabel,
+  periodRange,
   toCents,
   type Project,
   filterOptions,
@@ -185,6 +186,19 @@ describe("período", () => {
 
   it("soma dias atravessando o mês", () => {
     expect(addDays("2026-02-28", 1)).toBe("2026-03-01");
+  });
+
+  it("dá as datas de cada visão, como o servidor", () => {
+    const chosen = { start: "2026-11-03", end: "2026-11-20" };
+    expect(periodRange("dia", "2026-11-04", chosen)).toEqual({ start: "2026-11-04", end: "2026-11-04" });
+    // semana de segunda a domingo, mesmo atravessando o mês
+    expect(periodRange("semana", "2026-11-04", chosen)).toEqual({ start: "2026-11-02", end: "2026-11-08" });
+    expect(periodRange("semana", "2026-12-01", chosen)).toEqual({ start: "2026-11-30", end: "2026-12-06" });
+    expect(periodRange("semana", "2026-11-08", chosen)).toEqual({ start: "2026-11-02", end: "2026-11-08" });
+    expect(periodRange("mes", "2026-02-18", chosen)).toEqual({ start: "2026-02-01", end: "2026-02-28" });
+    expect(periodRange("ano", "2026-11-04", chosen)).toEqual({ start: "2026-01-01", end: "2026-12-31" });
+    expect(periodRange("periodo", "2026-11-04", chosen)).toEqual(chosen);
+    expect(periodRange("tudo", "2026-11-04", chosen)).toEqual({ start: "", end: "" });
   });
 });
 

@@ -5,9 +5,10 @@ import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { DateInput } from "@/components/DateInput";
 import { BusinessDayNotice } from "@/components/BusinessDayNotice";
-import { Field, FormError, NUM, TD, TH, Tag } from "@/components/finance";
+import { Field, FormError, NUM, TD, Tag } from "@/components/finance";
 import { FilePicker } from "@/components/FilePicker";
 import { MultiSearchSelect } from "@/components/MultiSearchSelect";
+import { SortHead, useSort } from "@/components/RecordParts";
 import { SearchSelect as Choice } from "@/components/SearchSelect";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -20,7 +21,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableFooter, TableHeader, TableRow } from "@/components/ui/table";
 import { downloadIncentiveTemplate, importPayables, previewImport } from "@/lib/api";
 import { choiceIds } from "@/lib/choices";
 import { saveBlob } from "@/lib/documents";
@@ -33,12 +34,15 @@ import {
   plural,
   schedulesText,
   shiftNote,
+  type ImportGroup,
+  type ImportLine,
   type ImportPreview,
   type ImportResult,
   type Reference,
   type ReportResult,
 } from "@/lib/payables";
 import { missingFieldsMessage } from "@/lib/forms";
+import { arrange, type SortValue } from "@/lib/sort";
 import { IncentiveLoading } from "./incentive-loading";
 import { ReportImport } from "./report-import";
 import { useFormAction } from "@/lib/use-form-action";
@@ -55,6 +59,31 @@ const CARD_BLOCK = "max-md:block";
 const CARD_ROW =
   "max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto] max-md:gap-x-3 max-md:gap-y-1 max-md:px-3 max-md:py-3";
 const CARD_CELL = "max-md:p-0";
+
+type GroupColumn = "project" | "payDate" | "surveys" | "count" | "total";
+/** "document" é o Documento (folha) ou o Pagar em (incentivos), a terceira coluna. */
+type LineColumn = "line" | "name" | "document" | "amount" | "situation";
+
+function groupValue(group: ImportGroup, column: GroupColumn): SortValue {
+  if (column === "project") return group.projectCode;
+  if (column === "payDate") return group.payDate;
+  if (column === "surveys") return group.surveyDates[0];
+  if (column === "count") return group.count;
+  return Number(group.total);
+}
+
+/** A situação põe os erros primeiro, depois o que fica de fora sem erro e por último o que entra. */
+function lineValue(payroll: boolean) {
+  return (line: ImportLine, column: LineColumn): SortValue => {
+    if (column === "line") return line.line;
+    if (column === "name") return line.name;
+    if (column === "document") return payroll ? `${line.documentType} ${line.invoiceNumber ?? ""}` : line.payDate;
+    if (column === "amount") return line.amount === null ? null : Number(line.amount);
+    if (line.errors.length) return `0 ${line.errors.join("; ")}`;
+    if (line.alreadyPaid) return "1 Já paga";
+    return line.skipped ? "1 Fora da seleção" : "2";
+  };
+}
 
 function Count({ label, value, detail }: { label: string; value: string; detail?: string }) {
   return (
@@ -103,6 +132,8 @@ export function ImportDialog({
     dueDate: addDays(today, 10),
   });
   const set = (key: keyof typeof form) => (value: string) => setForm((current) => ({ ...current, [key]: value }));
+  const [groupSort, changeGroupSort] = useSort<GroupColumn>();
+  const [lineSort, changeLineSort] = useSort<LineColumn>();
   const payroll = form.kind === "folha";
   const incentives = form.kind === "incentivos";
   const kinds = onReportDone ? KINDS : KINDS.filter((option) => option.id !== "relatorio");
@@ -452,15 +483,17 @@ export function ImportDialog({
                   <Table className={CARD_BLOCK}>
                     <TableHeader className="max-md:hidden">
                       <TableRow>
-                        {splitting && <TableHead className={TH}>Lançamento</TableHead>}
-                        <TableHead className={TH}>Pagar em</TableHead>
-                        <TableHead className={TH}>Pesquisas de</TableHead>
-                        <TableHead className={cn(TH, NUM)}>Incentivos</TableHead>
-                        <TableHead className={cn(TH, NUM)}>Valor</TableHead>
+                        {splitting && (
+                          <SortHead label="Lançamento" column="project" sort={groupSort} onSort={changeGroupSort} />
+                        )}
+                        <SortHead label="Pagar em" column="payDate" sort={groupSort} onSort={changeGroupSort} />
+                        <SortHead label="Pesquisas de" column="surveys" sort={groupSort} onSort={changeGroupSort} />
+                        <SortHead label="Incentivos" column="count" sort={groupSort} onSort={changeGroupSort} numeric />
+                        <SortHead label="Valor" column="total" sort={groupSort} onSort={changeGroupSort} numeric />
                       </TableRow>
                     </TableHeader>
                     <TableBody className={CARD_BLOCK}>
-                      {preview.groups.map((group) => (
+                      {arrange(preview.groups, groupSort, groupValue).map((group) => (
                         <TableRow key={`${group.projectId}-${group.classification}-${group.payDate}`} className={CARD_ROW}>
                           {splitting && (
                             <TableCell className={cn(TD, CARD_CELL, "whitespace-normal")}>
@@ -512,19 +545,20 @@ export function ImportDialog({
                 <Table className={CARD_BLOCK}>
                   <TableHeader className="max-md:hidden">
                     <TableRow>
-                      <TableHead className={TH}>Linha</TableHead>
-                      <TableHead className={TH}>Pessoa</TableHead>
-                      {payroll ? (
-                        <TableHead className={TH}>Documento</TableHead>
-                      ) : (
-                        <TableHead className={TH}>Pagar em</TableHead>
-                      )}
-                      <TableHead className={cn(TH, NUM)}>Valor</TableHead>
-                      <TableHead className={TH}>Situação</TableHead>
+                      <SortHead label="Linha" column="line" sort={lineSort} onSort={changeLineSort} />
+                      <SortHead label="Pessoa" column="name" sort={lineSort} onSort={changeLineSort} />
+                      <SortHead
+                        label={payroll ? "Documento" : "Pagar em"}
+                        column="document"
+                        sort={lineSort}
+                        onSort={changeLineSort}
+                      />
+                      <SortHead label="Valor" column="amount" sort={lineSort} onSort={changeLineSort} numeric />
+                      <SortHead label="Situação" column="situation" sort={lineSort} onSort={changeLineSort} />
                     </TableRow>
                   </TableHeader>
                   <TableBody className={CARD_BLOCK}>
-                    {preview.lines.map((line) => (
+                    {arrange(preview.lines, lineSort, lineValue(payroll)).map((line) => (
                       <TableRow key={line.line} className={CARD_ROW}>
                         <TableCell className={cn(TD, CARD_CELL, "max-md:order-3 max-md:text-xs max-md:text-muted-foreground")}>
                           <span className="md:hidden">Linha </span>

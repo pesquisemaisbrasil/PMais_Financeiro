@@ -20,6 +20,25 @@ export function accountTypeLabel(type: string | null): string {
   return ACCOUNT_TYPES.find((option) => option.id === type)?.label ?? "CC";
 }
 
+/**
+ * Código e nome, como a conta aparece em todo lugar: "1 · Banco Itaú" (02/12: havia "Banco Itau" e
+ * "Banco Itaú" em empresas diferentes, e uma baixa foi procurada na conta errada). Sem código, só o nome.
+ * O backend monta o mesmo texto em `BankAccount.label`.
+ */
+export function bankAccountLabel(account: { name: string; legacyCode?: string | null }): string {
+  const code = account.legacyCode?.trim();
+  return code ? `${code} · ${account.name}` : account.name;
+}
+
+/**
+ * O último dia com extrato importado na conta: de onde partem Dia, Semana, Mês e Ano na Conferência
+ * (02/12: o extrato do Itaú ia até 30/11 e, partindo de hoje, o mês aberto seria o de dezembro, vazio).
+ * Sem extrato, null (aí parte de hoje).
+ */
+export function lastStatementDay(history: { periodEnd: string }[]): string | null {
+  return history.reduce<string | null>((last, row) => (!last || row.periodEnd > last ? row.periodEnd : last), null);
+}
+
 /** "Itaú · ag. 1234 · conta 12345-6 · CC": a linha que identifica a conta nas listas. */
 export function bankLine(account: {
   bankName: string | null;
@@ -282,15 +301,36 @@ export function listStatements(accountId: number): Promise<StatementRow[]> {
   return request<StatementRow[]>(`/bank-accounts/${accountId}/statements`);
 }
 
-export function listTransactions(
-  accountId: number,
-  filter: { start: string; end: string; page: number; situation?: LineSituation | null }
-): Promise<TransactionList> {
+/** As colunas da lista do extrato que ordenam: a lista é paginada, então o servidor ordena (02/12). */
+export type TransactionSort = "data" | "descricao" | "valor" | "situacao";
+
+/** Sem escolha, a lista vem da mais nova para a mais antiga. */
+export const DEFAULT_TRANSACTION_SORT = { column: "data", descending: true } as const;
+
+export function transactionsQuery(filter: {
+  start: string;
+  end: string;
+  page: number;
+  situation?: LineSituation | null;
+  sort?: { column: TransactionSort; descending: boolean } | null;
+}): URLSearchParams {
   const params = new URLSearchParams({ page: String(filter.page) });
   if (filter.start) params.set("from", filter.start);
   if (filter.end) params.set("to", filter.end);
   if (filter.situation) params.set("situation", filter.situation);
-  return request<TransactionList>(`/bank-accounts/${accountId}/transactions?${params}`);
+  const sort = filter.sort ?? DEFAULT_TRANSACTION_SORT;
+  if (sort.column !== DEFAULT_TRANSACTION_SORT.column || sort.descending !== DEFAULT_TRANSACTION_SORT.descending) {
+    params.set("sort", sort.column);
+    params.set("descending", String(sort.descending));
+  }
+  return params;
+}
+
+export function listTransactions(
+  accountId: number,
+  filter: Parameters<typeof transactionsQuery>[0]
+): Promise<TransactionList> {
+  return request<TransactionList>(`/bank-accounts/${accountId}/transactions?${transactionsQuery(filter)}`);
 }
 
 export function listStrongSuggestions(

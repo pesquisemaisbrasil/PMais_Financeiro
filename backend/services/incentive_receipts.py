@@ -327,7 +327,7 @@ def confirm(
         payable,
         user,
         f"Baixa pelos comprovantes Pix: {_plural(len(paying), 'pessoa', 'pessoas')}, "
-        f"{format_brl(result['pending'])} ({account.name}), "
+        f"{format_brl(result['pending'])} ({account.label}), "
         f"em {' e '.join(format_date_br(day) for day in days)}",
     )
     db.commit()

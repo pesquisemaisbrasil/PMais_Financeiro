@@ -390,9 +390,10 @@ class HttpConnect:
 
     # ---- Leitura, pelo contrato ----
 
-    def project_rows(self) -> list[ProjectRow]:
-        """`GET /projects`, todas as páginas."""
-        return [_read(ProjectRow, p) for p in self._pages("/projects", {})]
+    def project_rows(self, updated_since: datetime | None = None) -> list[ProjectRow]:
+        """`GET /projects`, todas as páginas; com `updated_since`, só os que mudaram desde então."""
+        params = {"updatedSince": updated_since.isoformat()} if updated_since else {}
+        return [_read(ProjectRow, p) for p in self._pages("/projects", params)]
 
     def payable_rows(self, connect_project_id: int, **filters: Any) -> list[PayableRow]:
         """`GET /payables` do projeto (filtros do contrato: `interviewerId`, `status`,
@@ -424,9 +425,25 @@ class HttpConnect:
 
     # ---- O que o resto do Financeiro usa ----
 
-    def list_projects(self) -> list[ConnectProject]:
+    def list_projects(self, updated_since: datetime | None = None) -> list[ConnectProject]:
         return [
-            ConnectProject(p.projectId, p.title, p.paymentTermDays) for p in self.project_rows()
+            ConnectProject(
+                p.projectId,
+                p.title,
+                p.paymentTermDays,
+                p.company,
+                p.updatedAt,
+                code=p.code,
+                roc=p.roc,
+                status=p.status,
+                client_code=p.client.code if p.client else None,
+                client_name=p.client.name if p.client else None,
+                start_date=p.startDate,
+                finish_date=p.finishDate,
+                value_per_interview=p.valuePerInterview,
+                budget=p.budget,
+            )
+            for p in self.project_rows(updated_since)
         ]
 
     def list_payables(
@@ -440,10 +457,19 @@ class HttpConnect:
         return payables
 
     def list_project_payables(
-        self, connect_project_id: int, status: str = "to_pay"
+        self,
+        connect_project_id: int,
+        status: str | None = "to_pay",
+        updated_since: datetime | None = None,
     ) -> list[ConnectPayable]:
-        """`GET /payables` do projeto inteiro, de todas as pessoas, num só filtro de situação."""
-        return _payables(self.payable_rows(connect_project_id, status=status))
+        """`GET /payables` do projeto inteiro, de todas as pessoas; `status=None` traz todas as
+        situações e `updated_since`, só o que mudou desde então."""
+        filters: dict[str, Any] = {}
+        if status is not None:
+            filters["status"] = status
+        if updated_since is not None:
+            filters["updatedSince"] = updated_since.isoformat()
+        return _payables(self.payable_rows(connect_project_id, **filters))
 
     def interviewer_names(self, interviewer_ids: list[int]) -> dict[int, str]:
         if not interviewer_ids:

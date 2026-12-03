@@ -4,6 +4,7 @@ import { Ban, Check, ShieldCheck, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { CARD, ErrorBox, PageHeader, TD, TH, Tag } from "@/components/finance";
+import { SortHead, useSort } from "@/components/RecordParts";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -21,11 +22,14 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { isAdmin } from "@/lib/access";
 import { ApiError, decideBrowser, listBrowsers, type BrowserStatus, type TrustedBrowserRow } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { arrange } from "@/lib/sort";
 import { cn } from "@/lib/utils";
 import { PeopleAdmin } from "./people";
 
 type TabId = "pedidos" | "liberados" | "outros" | "pessoas";
 type Action = "liberar" | "recusar" | "revogar";
+/** "state" é Pediu em (na aba Pedidos) ou Situação (nas outras). */
+type Column = "person" | "computer" | "network" | "state" | "lastSeen";
 
 const TABS: { id: TabId; label: string; statuses: BrowserStatus[]; empty: string }[] = [
   { id: "pedidos", label: "Pedidos", statuses: ["pendente"], empty: "Nenhum pedido esperando." },
@@ -92,6 +96,7 @@ function BrowserAdmin({ myId, myRole }: { myId: number; myRole: string }) {
   const [tab, setTab] = useState<TabId>("pedidos");
   const [asking, setAsking] = useState<{ row: TrustedBrowserRow; action: Action } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [sort, changeSort] = useSort<Column>();
 
   const load = useCallback(async () => {
     setError(null);
@@ -112,6 +117,13 @@ function BrowserAdmin({ myId, myRole }: { myId: number; myRole: string }) {
     () => (rows ?? []).filter((row) => current.statuses.includes(row.status)),
     [rows, current]
   );
+  const sortValue = (row: TrustedBrowserRow, column: Column): string | null => {
+    if (column === "person") return row.userName;
+    if (column === "computer") return row.label;
+    if (column === "network") return row.ipMasked;
+    if (column === "lastSeen") return row.lastSeenAt;
+    return tab === "pedidos" ? row.requestedAt : STATUS[row.status].label;
+  };
   const count = (id: TabId) => (rows ?? []).filter((row) => TABS.find((t) => t.id === id)?.statuses.includes(row.status)).length;
 
   async function decide() {
@@ -170,17 +182,17 @@ function BrowserAdmin({ myId, myRole }: { myId: number; myRole: string }) {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className={TH}>Pessoa</TableHead>
-                <TableHead className={TH}>Computador</TableHead>
-                <TableHead className={TH}>Rede</TableHead>
-                <TableHead className={TH}>{tab === "pedidos" ? "Pediu em" : "Situação"}</TableHead>
+                <SortHead label="Pessoa" column="person" sort={sort} onSort={changeSort} />
+                <SortHead label="Computador" column="computer" sort={sort} onSort={changeSort} />
+                <SortHead label="Rede" column="network" sort={sort} onSort={changeSort} />
+                <SortHead label={tab === "pedidos" ? "Pediu em" : "Situação"} column="state" sort={sort} onSort={changeSort} />
                 {/* Pedido ainda não entrou nenhuma vez: "Visto por último" seria sempre "—" */}
-                {tab !== "pedidos" && <TableHead className={TH}>Visto por último</TableHead>}
+                {tab !== "pedidos" && <SortHead label="Visto por último" column="lastSeen" sort={sort} onSort={changeSort} />}
                 <TableHead className={TH} />
               </TableRow>
             </TableHeader>
             <TableBody>
-              {shown.map((row) => {
+              {arrange(shown, sort, sortValue).map((row) => {
                 const own = row.userId === myId;
                 return (
                   <TableRow key={row.id}>

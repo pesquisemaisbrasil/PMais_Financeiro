@@ -7,10 +7,11 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import update
+from sqlalchemy import event, update
 from sqlalchemy.orm import Session
 
 from models.bank_reconciliation import BankReconciliation, BankReconciliationEvent
+from models.bank_statement import BankTransaction
 from models.payable import Payable
 from models.period_closing import PeriodClosing
 from models.reference import Customer, ExpenseCategory, Supplier
@@ -1015,3 +1016,78 @@ def test_a_closed_month_leaves_the_batch_and_the_routes_need_login_and_account(
     assert empty.status_code == 422
     missing = client.get("/bank-accounts/999999/strong-suggestions", headers=auth)
     assert (missing.status_code, missing.json()["detail"]) == (404, "Conta bancária não encontrada")
+
+
+# ---------------------------------------- muitas linhas de uma vez (02/12)
+
+
+def test_many_lines_at_once_get_the_same_suggestions_as_one_line_at_a_time(
+    client: TestClient,
+    auth: dict[str, str],
+    world: dict[str, Any],
+    revenue: dict[str, Any],
+    db_session: Session,
+) -> None:
+    """02/12: com o extrato real do Itaú (5.178 linhas) as sugestões passaram a ser lidas de uma vez
+    para todas as linhas. Cada linha continua vendo só as baixas até 3 dias dela."""
+    account = world["account"].id
+    far = paid(client, auth, world, amount="300.00", back=10)
+    near = paid(client, auth, world, amount="300.00", back=1)
+    other = paid(client, auth, world, amount="250.00", back=0, description="Gráfica Ponto Certo")
+    income = receivable(client, auth, world, revenue)  # 800,00 recebido ontem
+    ids = load(
+        client,
+        auth,
+        db_session,
+        account,
+        (day(10), "-300.00", "PIX ENVIADO"),
+        (day(0), "-300.00", "PIX ENVIADO"),
+        (day(0), "-250.00", "PIX ENVIADO"),
+        (day(0), "800.00", "TED RECEBIDA ALFA"),
+        (day(0), "-999.00", "SEM PAR"),
+    )
+    lines_ = db_session.query(BankTransaction).filter(BankTransaction.id.in_(ids)).all()
+    together = bank_reconciliation._suggest_all(db_session, lines_)
+    alone = {i: bank_reconciliation.suggestions(db_session, i) for i in ids}
+    assert together == alone
+    # a baixa de 10 dias atrás é só da linha de 10 dias atrás, e a de ontem só da linha de hoje
+    targets = [[s["targetId"] for s in alone[i]] for i in ids]
+    assert targets == [[far], [near], [other], [income], []]
+
+
+def test_the_batch_reads_the_database_the_same_few_times_with_2_or_22_lines(
+    client: TestClient, auth: dict[str, str], world: dict[str, Any], db_session: Session
+) -> None:
+    """02/12: uma linha por vez eram ~400 consultas por linha, e o extrato real levava mais de 4
+    minutos (a Conferência ficava vazia esperando). As consultas não crescem com as linhas."""
+    account = world["account"].id
+
+    def add(values: list[str]) -> None:
+        for value in values:
+            paid(client, auth, world, amount=value, back=0, **invoice())
+        load(client, auth, db_session, account, *[(day(0), f"-{v}", "PIX ENVIADO") for v in values])
+
+    def batch() -> tuple[int, int]:
+        db_session.expire_all()
+        seen: list[str] = []
+
+        def count(*args: Any) -> None:
+            seen.append(args[2])
+
+        engine = db_session.get_bind()
+        event.listen(engine, "before_cursor_execute", count)
+        try:
+            found = bank_reconciliation.strong_suggestions(db_session, account, None, None)
+            items = [{"id": item["transactionId"], "reconciliation": None} for item in found]
+            bank_reconciliation.attach_suggestion_counts(db_session, items)
+        finally:
+            event.remove(engine, "before_cursor_execute", count)
+        assert all(item["suggestionCount"] == 1 for item in items)
+        return len(found), len(seen)
+
+    add(["100.00", "101.00"])
+    few_found, few_reads = batch()
+    add([f"{value}.00" for value in range(102, 122)])
+    many_found, many_reads = batch()
+    assert (few_found, many_found) == (2, 22)  # todas seguras: mesmo dia, uma para cada valor
+    assert many_reads == few_reads

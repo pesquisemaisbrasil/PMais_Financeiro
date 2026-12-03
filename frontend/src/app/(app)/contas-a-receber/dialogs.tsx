@@ -8,6 +8,7 @@ import { AmountSummary } from "@/components/AmountSummary";
 import { BusinessDayNotice } from "@/components/BusinessDayNotice";
 import { DocumentsPanel } from "@/components/DocumentsPanel";
 import { ReasonDialog } from "@/components/ReasonDialog";
+import { SortHead, useSort } from "@/components/RecordParts";
 import {
   NO_RECURRENCE,
   RecurrenceFields,
@@ -75,10 +76,12 @@ import {
   reverseReceipt,
   updateReceivable,
   type DelinquentCustomer,
+  type Receipt,
   type ReceivableDetail,
   type ReceivableRow,
   type ReceivableSituation,
 } from "@/lib/receivables";
+import { arrange, type SortValue } from "@/lib/sort";
 import {
   NET_ZERO_MESSAGE,
   draftsFrom,
@@ -89,6 +92,7 @@ import {
 import { missingFieldsMessage } from "@/lib/forms";
 import { useFormAction } from "@/lib/use-form-action";
 import { cn } from "@/lib/utils";
+import { bankAccountLabel } from "@/lib/bank";
 import { ReceivableDetailFields } from "./detail-fields";
 
 const NO_PROJECT = "sem-projeto";
@@ -465,7 +469,7 @@ export function ReceiveDialog({
                   id="rc-conta"
                   value={form.bankAccountId}
                   onChange={(value) => setForm((current) => ({ ...current, bankAccountId: value }))}
-                  options={accounts.map((a) => ({ id: a.id, label: a.name }))}
+                  options={accounts.map((a) => ({ id: a.id, label: bankAccountLabel(a) }))}
                 />
               </Field>
               <Field label="Forma de recebimento *" id="rc-forma">
@@ -684,6 +688,30 @@ export const RECEIVABLE_SERIES_TEXTS: SeriesTexts = {
 };
 
 /** Valor a receber, recebido e pendente do título, com a barra de quanto já foi recebido. */
+type ReceiptColumn = "date" | "kind" | "account" | "amount";
+
+function receiptKind(payment: Receipt): string {
+  if (payment.kind === "estorno") return "Estorno";
+  return payment.reversed ? "Estornado" : "Recebimento";
+}
+
+function receiptValue(payment: Receipt, column: ReceiptColumn): SortValue {
+  if (column === "date") return payment.receivedOn;
+  if (column === "kind") return receiptKind(payment);
+  if (column === "account") return `${payment.bankAccountName} · ${payment.paymentMethodName}`;
+  return Number(payment.amount);
+}
+
+type LateTitle = DelinquentCustomer["titles"][number];
+type LateColumn = "description" | "dueDate" | "daysLate" | "band" | "pending";
+
+function lateValue(title: LateTitle, column: LateColumn): SortValue {
+  if (column === "daysLate") return title.daysLate;
+  if (column === "band") return bandLabel(title.band);
+  if (column === "pending") return Number(title.pending);
+  return title[column];
+}
+
 function ReceivableSummary({ detail }: { detail: ReceivableDetail }) {
   const percent = percentOf(detail.received, detail.net);
   const receipts = detail.payments.filter((payment) => payment.kind === "recebimento" && !payment.reversed).length;
@@ -734,6 +762,7 @@ export function DetailDialog({
   const [reversing, setReversing] = useState<number | null>(null);
   const [changingSeries, setChangingSeries] = useState<"edit" | "cancel" | null>(null);
   const [removing, setRemoving] = useState<Attachment | null>(null);
+  const [receiptSort, changeReceiptSort] = useSort<ReceiptColumn>();
 
   useEffect(() => {
     let live = true;
@@ -845,25 +874,21 @@ export function DetailDialog({
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead className={TH}>Data</TableHead>
-                      <TableHead className={TH}>Tipo</TableHead>
-                      <TableHead className={TH}>Conta · forma</TableHead>
-                      <TableHead className={`${TH} text-right`}>Valor</TableHead>
+                      <SortHead label="Data" column="date" sort={receiptSort} onSort={changeReceiptSort} />
+                      <SortHead label="Tipo" column="kind" sort={receiptSort} onSort={changeReceiptSort} />
+                      <SortHead label="Conta · forma" column="account" sort={receiptSort} onSort={changeReceiptSort} />
+                      <SortHead label="Valor" column="amount" sort={receiptSort} onSort={changeReceiptSort} numeric />
                       <TableHead className={TH} />
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {detail.payments.map((payment) => (
+                    {arrange(detail.payments, receiptSort, receiptValue).map((payment) => (
                       <TableRow key={payment.id}>
                         <TableCell className={TD}>{formatDate(payment.receivedOn)}</TableCell>
                         <TableCell className={TD}>
-                          {payment.kind === "estorno" ? (
-                            <Tag color="cinza">Estorno</Tag>
-                          ) : (
-                            <Tag color={payment.reversed ? "cinza" : "verde"}>
-                              {payment.reversed ? "Estornado" : "Recebimento"}
-                            </Tag>
-                          )}
+                          <Tag color={payment.kind === "recebimento" && !payment.reversed ? "verde" : "cinza"}>
+                            {receiptKind(payment)}
+                          </Tag>
                           {payment.note && <span className="block text-xs text-muted-foreground">{payment.note}</span>}
                         </TableCell>
                         <TableCell className={TD}>
@@ -912,6 +937,7 @@ export function DetailDialog({
                   words={["título", "títulos"]}
                   load={listReceivableSeries}
                   situation={(value) => <SituationBadge situation={value as ReceivableSituation} />}
+                  situationText={(value) => SITUATION_LABELS[value as ReceivableSituation]}
                   onOpen={setCurrentId}
                   actions={
                     detail.situation !== "cancelado" && (
@@ -1031,6 +1057,8 @@ export function DetailDialog({
 export function DelinquencyDialog({ onClose, onOpenTitle }: { onClose: () => void; onOpenTitle: (id: number) => void }) {
   const [rows, setRows] = useState<DelinquentCustomer[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // uma ordem para todos os clientes: os títulos de cada um seguem a coluna escolhida
+  const [sort, changeSort] = useSort<LateColumn>();
 
   useEffect(() => {
     let live = true;
@@ -1093,8 +1121,20 @@ export function DelinquencyDialog({ onClose, onOpenTitle }: { onClose: () => voi
               </span>
             </header>
             <Table>
+              <TableHeader>
+                <TableRow>
+                  <SortHead label="Descrição" column="description" sort={sort} onSort={changeSort} />
+                  <SortHead label="Vencimento" column="dueDate" sort={sort} onSort={changeSort} />
+                  <SortHead label="Atraso" column="daysLate" sort={sort} onSort={changeSort} />
+                  <SortHead label="Faixa" column="band" sort={sort} onSort={changeSort} />
+                  <SortHead label="Em aberto" column="pending" sort={sort} onSort={changeSort} numeric />
+                  <TableHead className={TH}>
+                    <span className="sr-only">Ações</span>
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
               <TableBody>
-                {customer.titles.map((title) => (
+                {arrange(customer.titles, sort, lateValue).map((title) => (
                   <TableRow key={title.id}>
                     <TableCell className={`${TD} min-w-[220px] whitespace-normal`}>{title.description}</TableCell>
                     <TableCell className={TD}>{formatDate(title.dueDate)}</TableCell>

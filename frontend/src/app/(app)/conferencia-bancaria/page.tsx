@@ -4,21 +4,23 @@ import { CheckCheck, FileUp, Landmark } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { DateInput } from "@/components/DateInput";
 import { ReasonDialog } from "@/components/ReasonDialog";
-import { CARD, ErrorBox, Field, NUM, PageHeader, TD, TH, Tag } from "@/components/finance";
+import { SortHead } from "@/components/RecordParts";
+import { CARD, ErrorBox, Field, NUM, PageHeader, TD, Tag } from "@/components/finance";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ApiError, listRecords } from "@/lib/api";
-import { currentMonth } from "@/lib/bank-month";
 import {
+  DEFAULT_TRANSACTION_SORT,
   PAGE_SIZE,
   acceptSuggestions,
+  bankAccountLabel,
   bankLine,
   importedText,
+  lastStatementDay,
   lineBadge,
   listStatements,
   listStrongSuggestions,
@@ -29,8 +31,21 @@ import {
   type StrongSuggestion,
   type Transaction,
   type TransactionList,
+  type TransactionSort,
 } from "@/lib/bank";
-import { brl, formatDate, formatDateTime, plural, type RecordRow } from "@/lib/payables";
+import { todayInSaoPaulo } from "@/lib/cashFlow";
+import {
+  brl,
+  formatDate,
+  formatDateTime,
+  monthRange,
+  periodRange,
+  plural,
+  shiftRef,
+  type PeriodMode,
+  type RecordRow,
+} from "@/lib/payables";
+import { arrange, nextSort, type SortState } from "@/lib/sort";
 import { cn } from "@/lib/utils";
 import { AcceptDialog } from "./accept-dialog";
 import { BalanceView } from "./balance-view";
@@ -39,8 +54,14 @@ import { DifferenceView } from "./difference-view";
 import { ImportStatementDialog } from "./import-statement-dialog";
 import { LinePanel } from "./line-panel";
 import { MonthNav } from "./month-nav";
+import { PeriodBar } from "./period-bar";
 
 type View = "conciliacao" | "diferenca" | "saldo" | "fechamento";
+type HistoryColumn = "filename" | "periodStart" | "newLines" | "duplicateLines" | "importedBy" | "createdAt";
+
+function historyValue(row: StatementRow, column: HistoryColumn): string | number | null {
+  return row[column];
+}
 
 function Tile({ label, value, tone }: { label: string; value: string; tone?: "verde" | "vermelho" }) {
   return (
@@ -62,8 +83,13 @@ function Tile({ label, value, tone }: { label: string; value: string; tone?: "ve
 export default function BankReconciliationPage() {
   const [accounts, setAccounts] = useState<RecordRow[] | null>(null);
   const [accountId, setAccountId] = useState<number | null>(null);
-  const [start, setStart] = useState("");
-  const [end, setEnd] = useState("");
+  // O período como em Contas a pagar e a receber (02/12). Abre em Tudo, como antes; Dia, Semana, Mês e
+  // Ano partem do último dia do extrato importado da conta (sem extrato, de hoje) até a pessoa andar.
+  const [mode, setMode] = useState<PeriodMode>("tudo");
+  const [ref, setRef] = useState<string | null>(null);
+  const [chosen, setChosen] = useState({ start: "", end: "" });
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [today] = useState(todayInSaoPaulo);
   const [page, setPage] = useState(1);
   const [data, setData] = useState<TransactionList | null>(null);
   const [history, setHistory] = useState<StatementRow[]>([]);
@@ -71,6 +97,9 @@ export default function BankReconciliationPage() {
   const [accountsError, setAccountsError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const [situation, setSituation] = useState<LineSituation | null>(null);
+  // a lista é paginada: quem ordena é o servidor (02/12, "as tabelas têm que sempre ter colunas ordenadas")
+  const [sort, setSort] = useState<SortState<TransactionSort>>(DEFAULT_TRANSACTION_SORT);
+  const [historySort, setHistorySort] = useState<SortState<HistoryColumn>>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [strong, setStrong] = useState<StrongSuggestion[]>([]);
   // as sugestões conferidas na janela: uma cópia, para a lista não mudar com a janela aberta
@@ -78,10 +107,15 @@ export default function BankReconciliationPage() {
   const panel = useRef<HTMLDivElement>(null);
   const [undoing, setUndoing] = useState<Transaction | null>(null);
   const [view, setView] = useState<View>("conciliacao");
-  const [month, setMonth] = useState(currentMonth);
+  // Extrato × sistema, Saldo do mês e Fechamento abrem no mês do último extrato importado da conta (02/12:
+  // abriam no mês de hoje, dezembro, e o extrato do Itaú ia até 30/11); sem extrato, no mês de hoje
+  const [month, setMonth] = useState<string | null>(null);
   // a busca mais recente: a resposta de uma busca anterior (outro período, outra conta) que chega
   // depois é descartada, para a lista não mostrar as linhas de um filtro que já mudou
   const latest = useRef(0);
+  const effectiveRef = ref ?? lastStatementDay(history) ?? today;
+  const { start, end } = periodRange(mode, effectiveRef, chosen);
+  const shownMonth = month ?? lastStatementDay(history)?.slice(0, 7) ?? today.slice(0, 7);
 
   const loadAccounts = useCallback(() => {
     setAccountsError(null);
@@ -107,12 +141,20 @@ export default function BankReconciliationPage() {
     if (accountId === null) return;
     const mine = ++latest.current;
     setError(null);
+    // As sugestões em lote vêm à parte: a lista não espera por elas (02/12, extrato do Itaú com
+    // 5.178 linhas: a lista ficava vazia esperando). Sem elas a tela continua, só o botão não aparece.
+    listStrongSuggestions(accountId, { start, end }).then(
+      (safe) => {
+        if (mine === latest.current) setStrong(safe);
+      },
+      () => {
+        if (mine === latest.current) setStrong([]);
+      }
+    );
     try {
-      const [transactions, statements, safe] = await Promise.all([
-        listTransactions(accountId, { start, end, page, situation }),
+      const [transactions, statements] = await Promise.all([
+        listTransactions(accountId, { start, end, page, situation, sort }),
         listStatements(accountId),
-        // sem as sugestões em lote a tela continua: só o botão não aparece
-        listStrongSuggestions(accountId, { start, end }).catch(() => []),
       ]);
       if (mine !== latest.current) return;
       const lastPage = Math.max(1, Math.ceil(transactions.total / PAGE_SIZE));
@@ -122,13 +164,12 @@ export default function BankReconciliationPage() {
       }
       setData(transactions);
       setHistory(statements);
-      setStrong(safe);
     } catch (err) {
       if (mine !== latest.current) return;
       setData(null);
       setError(err instanceof ApiError ? err.message : "Não foi possível carregar o extrato");
     }
-  }, [accountId, start, end, page, situation]);
+  }, [accountId, start, end, page, situation, sort]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- busca da tela quando a conta, o período ou a página muda
@@ -139,6 +180,43 @@ export default function BankReconciliationPage() {
   useEffect(() => {
     if (selectedId !== null) panel.current?.scrollIntoView({ block: "nearest" });
   }, [selectedId]);
+
+  function changeMode(next: PeriodMode) {
+    // O período livre começa no mês que estava à vista, e a pessoa ajusta as duas datas.
+    if (next === "periodo" && !chosen.start) setChosen(monthRange(effectiveRef));
+    setMode(next);
+    setPage(1);
+    if (next === "periodo") setCalendarOpen(true);
+  }
+
+  /** As setas: um dia, uma semana, um mês ou um ano para trás ou para a frente. */
+  function shiftPeriod(step: -1 | 1) {
+    const next = shiftRef(mode, effectiveRef, step);
+    if (!next) return;
+    setRef(next);
+    setPage(1);
+  }
+
+  /** O calendário: um dia só vira a visão Dia; duas datas, o Período. */
+  function applyDates(from: string, to: string) {
+    if (from === to) {
+      setMode("dia");
+      setRef(from);
+    } else {
+      setMode("periodo");
+      setChosen({ start: from, end: to });
+    }
+    setPage(1);
+  }
+
+  function changeHistorySort(column: HistoryColumn) {
+    setHistorySort((current) => nextSort(current, column));
+  }
+
+  function changeSort(column: TransactionSort) {
+    setSort((current) => nextSort(current, column));
+    setPage(1);
+  }
 
   const account = accounts?.find((row) => row.id === accountId) ?? null;
   // a linha que saiu da lista (conciliada com o filtro de pendentes, por exemplo) fecha o painel
@@ -177,11 +255,11 @@ export default function BankReconciliationPage() {
             <TabsTrigger value="fechamento">Fechamento</TabsTrigger>
           </TabsList>
         </Tabs>
-        {view !== "conciliacao" && <MonthNav month={month} onChange={setMonth} />}
+        {view !== "conciliacao" && <MonthNav month={shownMonth} onChange={setMonth} />}
       </div>
 
-      {view === "saldo" && <BalanceView month={month} />}
-      {view === "fechamento" && <ClosingView month={month} />}
+      {view === "saldo" && <BalanceView month={shownMonth} />}
+      {view === "fechamento" && <ClosingView month={shownMonth} />}
 
       {(view === "conciliacao" || view === "diferenca") &&
         (accounts === null ? (
@@ -207,6 +285,8 @@ export default function BankReconciliationPage() {
                   setData(null);
                   setHistory([]);
                   setStrong([]);
+                  setRef(null);
+                  setMonth(null);
                   setSelectedId(null);
                   setSituation(null);
                   setPage(1);
@@ -218,7 +298,7 @@ export default function BankReconciliationPage() {
                 <SelectContent>
                   {accounts.map((row) => (
                     <SelectItem key={row.id} value={String(row.id)}>
-                      {row.name}
+                      {bankAccountLabel(row)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -228,7 +308,7 @@ export default function BankReconciliationPage() {
           </div>
 
           {view === "diferenca" && accountId !== null ? (
-            <DifferenceView accountId={accountId} month={month} />
+            <DifferenceView accountId={accountId} month={shownMonth} />
           ) : (
             <>
           <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -239,40 +319,18 @@ export default function BankReconciliationPage() {
 
           <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
           <div data-tour="extrato" className={CARD}>
-            <div className="flex flex-wrap items-end gap-3 px-4 py-4">
-              <Field label="De" id="extrato-de">
-                <DateInput
-                  id="extrato-de"
-                  value={start}
-                  onChange={(event) => {
-                    setStart(event.target.value);
-                    setPage(1);
-                  }}
-                />
-              </Field>
-              <Field label="Até" id="extrato-ate">
-                <DateInput
-                  id="extrato-ate"
-                  value={end}
-                  onChange={(event) => {
-                    setEnd(event.target.value);
-                    setPage(1);
-                  }}
-                />
-              </Field>
-              {(start || end) && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    setStart("");
-                    setEnd("");
-                    setPage(1);
-                  }}
-                >
-                  Limpar período
-                </Button>
-              )}
+            <div className="px-4 py-4">
+              <PeriodBar
+                mode={mode}
+                start={start}
+                end={end}
+                today={today}
+                calendarOpen={calendarOpen}
+                onCalendarOpenChange={setCalendarOpen}
+                onModeChange={changeMode}
+                onShift={shiftPeriod}
+                onApply={applyDates}
+              />
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 pb-3">
@@ -313,10 +371,10 @@ export default function BankReconciliationPage() {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead className={TH}>Data</TableHead>
-                      <TableHead className={TH}>Descrição</TableHead>
-                      <TableHead className={cn(TH, NUM)}>Valor</TableHead>
-                      <TableHead className={TH}>Situação</TableHead>
+                      <SortHead label="Data" column="data" sort={sort} onSort={changeSort} />
+                      <SortHead label="Descrição" column="descricao" sort={sort} onSort={changeSort} />
+                      <SortHead label="Valor" column="valor" sort={sort} onSort={changeSort} numeric />
+                      <SortHead label="Situação" column="situacao" sort={sort} onSort={changeSort} />
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -437,16 +495,22 @@ export default function BankReconciliationPage() {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead className={TH}>Arquivo</TableHead>
-                      <TableHead className={TH}>Período</TableHead>
-                      <TableHead className={cn(TH, NUM)}>Novas</TableHead>
-                      <TableHead className={cn(TH, NUM)}>Já estavam</TableHead>
-                      <TableHead className={TH}>Importado por</TableHead>
-                      <TableHead className={TH}>Quando</TableHead>
+                      <SortHead label="Arquivo" column="filename" sort={historySort} onSort={changeHistorySort} />
+                      <SortHead label="Período" column="periodStart" sort={historySort} onSort={changeHistorySort} />
+                      <SortHead label="Novas" column="newLines" sort={historySort} onSort={changeHistorySort} numeric />
+                      <SortHead
+                        label="Já estavam"
+                        column="duplicateLines"
+                        sort={historySort}
+                        onSort={changeHistorySort}
+                        numeric
+                      />
+                      <SortHead label="Importado por" column="importedBy" sort={historySort} onSort={changeHistorySort} />
+                      <SortHead label="Quando" column="createdAt" sort={historySort} onSort={changeHistorySort} />
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {history.map((row) => (
+                    {arrange(history, historySort, historyValue).map((row) => (
                       <TableRow key={row.id}>
                         <TableCell className={TD}>{row.filename}</TableCell>
                         <TableCell className={cn(TD, "whitespace-nowrap")}>
@@ -503,7 +567,7 @@ export default function BankReconciliationPage() {
       {importing && account && (
         <ImportStatementDialog
           accountId={account.id}
-          accountName={account.name}
+          accountName={bankAccountLabel(account)}
           onClose={() => setImporting(false)}
           onDone={(result) => {
             setImporting(false);

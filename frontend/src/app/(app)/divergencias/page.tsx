@@ -4,6 +4,7 @@ import { TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ReasonDialog } from "@/components/ReasonDialog";
+import { SortHead, useSort } from "@/components/RecordParts";
 import { CARD, ErrorBox, NUM, PageHeader, TD, TH } from "@/components/finance";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -12,15 +13,28 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ApiError } from "@/lib/api";
 import { brl, formatDate, formatDateTime } from "@/lib/payables";
 import { listDivergences, resolveDivergence, type Divergence } from "@/lib/receipts";
+import { arrange, type SortValue } from "@/lib/sort";
 import { cn } from "@/lib/utils";
 
 type View = "abertas" | "resolvidas";
+type Column = "project" | "key" | "amount" | "paidOn" | "message" | "ref" | "resolved";
+
+function sortValue(row: Divergence, column: Column): SortValue {
+  if (column === "project") return row.projectTitle;
+  if (column === "key") return row.keyMasked;
+  if (column === "amount") return row.amount === null ? null : Number(row.amount);
+  if (column === "paidOn") return row.paidOn;
+  if (column === "message") return row.message;
+  if (column === "ref") return row.paymentRef;
+  return row.resolvedAt;
+}
 
 export default function DivergencesPage() {
   const [rows, setRows] = useState<Divergence[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<View>("abertas");
   const [resolving, setResolving] = useState<Divergence | null>(null);
+  const [sort, changeSort] = useSort<Column>();
 
   const load = useCallback(() => {
     listDivergences().then(
@@ -78,23 +92,23 @@ export default function DivergencesPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className={TH}>Projeto</TableHead>
-                    <TableHead className={TH}>Pix de</TableHead>
-                    <TableHead className={cn(TH, NUM)}>Valor</TableHead>
-                    <TableHead className={TH}>Pix em</TableHead>
-                    <TableHead className={TH}>O que o Connect disse</TableHead>
-                    <TableHead className={TH}>Referência</TableHead>
+                    <SortHead label="Projeto" column="project" sort={sort} onSort={changeSort} />
+                    <SortHead label="Pix de" column="key" sort={sort} onSort={changeSort} />
+                    <SortHead label="Valor" column="amount" sort={sort} onSort={changeSort} numeric />
+                    <SortHead label="Pix em" column="paidOn" sort={sort} onSort={changeSort} />
+                    <SortHead label="O que o Connect disse" column="message" sort={sort} onSort={changeSort} />
+                    <SortHead label="Referência" column="ref" sort={sort} onSort={changeSort} />
                     {view === "abertas" ? (
                       <TableHead className={TH}>
                         <span className="sr-only">Ações</span>
                       </TableHead>
                     ) : (
-                      <TableHead className={TH}>O que foi feito</TableHead>
+                      <SortHead label="O que foi feito" column="resolved" sort={sort} onSort={changeSort} />
                     )}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {shown.map((row) => (
+                  {arrange(shown, sort, sortValue).map((row) => (
                     <TableRow key={row.paymentRef}>
                       <TableCell className={TD}>{row.projectTitle}</TableCell>
                       <TableCell className={TD}>{row.keyMasked ?? "—"}</TableCell>

@@ -161,7 +161,7 @@ def difference_xlsx(db: Session, account_id: int, month: str) -> tuple[bytes, st
     )
     content = build_xlsx(
         sheet="Extrato × sistema",
-        title=f"Extrato × sistema · {account.name} · {month_name(month)} · {explained}",
+        title=f"Extrato × sistema · {account.label} · {month_name(month)} · {explained}",
         headers=DIFFERENCE_HEADERS,
         rows=[[d["day"], d["extract"], d["system"], d["difference"]] for d in data["byDay"]],
         total_columns=(1, 2, 3),
@@ -264,7 +264,7 @@ def balances(db: Session, month: str) -> dict[str, Any]:
         result.append(
             {
                 "id": account.id,
-                "name": account.name,
+                "name": account.label,
                 "company": company.label if company else "",
                 "accountType": account.accountType,
                 "opening": opening,

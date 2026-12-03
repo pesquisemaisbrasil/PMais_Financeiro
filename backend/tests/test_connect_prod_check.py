@@ -87,7 +87,8 @@ def test_it_counts_which_connect_projects_already_exist_here(
     db_session.add(Project(code="12", title="Projeto do Connect"))
     db_session.commit()
     text = _texts(check(session, db_session).run())
-    assert "1 números de projeto do Connect coincidem com códigos de projeto daqui e 1 não" in text
+    assert "0 projetos do Connect já ligados em Cadastros; 1 números coincidem" in text
+    assert "empresas do Connect ligadas: nenhuma" in text
     assert db_session.query(Project).count() == 1  # nada gravado
 
 
@@ -121,3 +122,29 @@ def test_the_check_client_never_writes(session: FakeSession) -> None:
     with pytest.raises(ConnectWritesOff):
         connect.create_payment(order)
     assert not any(c["method"] == "POST" and "payments" in c["path"] for c in session.calls)
+
+
+def test_the_script_alone_loads_every_model() -> None:
+    """Achado do teste local de 01/12: rodando sozinho (`make conferir-connect`), o script não
+    carregava todos os modelos e o SQLAlchemy não achava o `User`. Nos testes o app já está
+    carregado, então isto roda num processo separado."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    backend = Path(__file__).resolve().parents[1]
+    code = (
+        "import sys; sys.path.insert(0, '.'); import scripts.connect_prod_check; "
+        "from sqlalchemy.orm import configure_mappers; configure_mappers(); print('ok')"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=backend,
+        env={**os.environ},
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert done.stdout.strip().endswith("ok")

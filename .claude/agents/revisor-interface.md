@@ -32,6 +32,7 @@ Você revisa as telas de uma mudança do Financeiro procurando bugs de uso e des
   - pt-BR simples, sem jargão (comprovante, baixa e a pagar, não batch ou reconcile);
   - número com contexto ("R$ 480 de R$ 500");
   - dinheiro em BRL e datas no fuso de São Paulo (`src/lib/time.ts`).
+- **Tabelas:** toda tabela com colunas ordenáveis (`SortHead` + `useSort` + `arrange`; lista paginada ordena no servidor; tabela que se edita na linha com `inOrder`) e no padrão das outras: `TH`/`TD`, nome em `font-medium`, números à direita e colunas de valor com a mesma largura (`MONEY_COL`). Tabela sem ordenação é achado P3.
 - **Acessibilidade e celular:** `aria-label` em botão só de ícone, foco visível, bloqueio explicado em texto visível (não só em tooltip), sem rolagem horizontal em tela estreita.
 - **E2E:**
   - fluxo principal e um caso negado em `frontend/e2e/`;

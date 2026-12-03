@@ -52,3 +52,43 @@ O Bruno quer testar já a conexão com o Connect de produção. Antes da virada,
   - Submódulo do repositório do Connect: o CI não alcança o privado.
   - Ler o Connect de produção pelo endereço público: as rotas não existem lá.
   - Testar escrita em produção antes da virada: mexeria em pagamento real.
+
+## Atualização de 01/12/2026 (tarde): fase 6, parte 1, antecipada
+
+A pedido do Bruno ([registro](../../transcricoes/2026-12-01-plano-da-integracao-com-o-connect.md)), o projeto do Connect entra em Cadastros antes das fases 1 a 5:
+
+- **Empresa no P+ Connect** (`companies.connectCompany`: `pesquisemais` ou `ihea`, no máximo uma empresa daqui para cada) é escolhida em Cadastros → Empresas.
+- O projeto do Connect com `company` ligado entra em Cadastros nessa empresa, com o código igual ao ID do Connect e marcado com `projects.connect_project_id`. Só os marcados são atualizados depois, e só o título acompanha o Connect (desde 02/12, a situação também).
+- Um projeto daqui com o mesmo número na mesma empresa e sem marca (importado do sistema antigo ou cadastrado à mão) **nunca é tocado**: conta como "coincide", para ligar à mão no futuro.
+- Projeto sem `company` ou de empresa não ligada fica só no espelho dos comprovantes, e o aviso diz por quê.
+- **Busca periódica** (`CONNECT_PROJECTS_SYNC_SECONDS`, desligada por padrão): `GET /projects?updatedSince=<maior updatedAt visto − 5 min>`. Isso é necessário porque a criação de projeto no Connect não gera evento.
+- O botão **Atualizar do Connect** volta a Cadastros e mostra o resumo.
+
+Substitui, para os projetos com empresa ligada, a decisão da manhã de não criar nem renomear projeto até a fase 6. O resto da fase 6 continua depois: cliente, datas e devolução.
+
+## Atualização de 02/12/2026: o projeto do Connect não se altera aqui e se completa aqui
+
+A pedido do Bruno ([registro](../../transcricoes/2026-12-01-plano-da-integracao-com-o-connect.md)):
+
+- **O que vem do Connect** fica guardado no espelho (`project_refs`, migration `b9d1f3a5c7e0`): código, ROC, situação, empresa, cliente (código e nome), início, fim previsto, prazo, valor por entrevista e orçamento. Na tela, aparece só para ler.
+- **No projeto de Cadastros:**
+  - o número e o nome acompanham o Connect e **não se editam**: o que vier na edição é ignorado, para uma janela aberta enquanto o Connect renomeia o projeto não travar o salvar;
+  - a situação também acompanha o Connect: `finished` vira encerrado, `active` vira em andamento;
+  - a unidade tem de ser da empresa com que o projeto veio (422);
+  - o projeto do Connect **não se exclui** (409).
+- **O financeiro completa** o cliente, a unidade, o centro de custo, as observações e o inativo. A lista mostra a origem (**Do Connect** ou **Do Financeiro**), **Completar cadastro** e um filtro por origem.
+- **O cliente do Connect não liga sozinho** a um cliente daqui. Ele aparece como "Cliente no Connect", e o financeiro escolhe o cliente do cadastro (criar ou ligar sozinho continua na Q52).
+- **A empresa fica a da criação:** trocar a empresa de um projeto que já tem lançamento aqui é decisão do financeiro.
+- **Nada é escrito no Connect.**
+
+## Atualização de 03/12/2026: a folha do Connect vira conta a pagar antes da virada
+
+A pedido do Bruno ([registro](../../transcricoes/2026-12-03-folha-do-connect-e-detalhes-da-baixa.md)), o lançamento do Connect virar conta a pagar sai das condições da virada e entra agora, só com leitura (`services/connect_payroll.py`):
+
+- **Chave própria, desligada por padrão** (`CONNECT_PAYROLL_ENABLED`): no servidor, a folha liga só na virada ou quando a equipe parar de lançar a folha no sistema antigo. Antes disso a conta do Connect não se paga por aqui, e a mesma folha apareceria duas vezes (a do Connect e a do relatório do sistema antigo). Com ela ligada, **`CONNECT_PAYROLL_FROM`** é obrigatória: só entra o que o Connect lançou a partir desse dia, porque, com a escrita travada, o Connect não fica sabendo do que o sistema antigo pagou.
+- **Na mesma rodada** da busca dos projetos (`CONNECT_PROJECTS_SYNC_SECONDS`): para cada projeto do Connect ligado a um projeto de Cadastros, `GET /payables` do projeto inteiro (só o que mudou, e tudo uma vez por dia), e o espelho `connect_payable_items` é atualizado.
+- **Um lançamento agrupado por projeto × data de pagamento**, com uma linha por pessoa, marcado com a chave `connect:<projeto do Connect>:<vencimento>` em `payables.importKey`. Essa coluna já tinha índice único (a chave das linhas do relatório do sistema antigo), então duas rodadas ao mesmo tempo não duplicam a conta, sem migration nova.
+- **Plano de contas 006.047 e forma PIX** fixos no código (decisão do Bruno; a forma espera a Q73). Projeto sem unidade ou centro de custo em Cadastros espera.
+- **Conta com baixa ou de mês fechado não é recalculada.** Isso não acontece antes da virada, porque a baixa pelo PDF do Connect continua travada.
+- **Nome da pessoa copiado do Connect** para `payable_items.name` (o nome de exibição), com o tipo do documento e a situação da NF. Inventário de dados e ROPA atualizados.
+- A planilha com a chave completa continua condição da virada.

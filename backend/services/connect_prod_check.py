@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from core.text import format_brl
 from models.project_ref import ProjectRef
-from models.reference import Project
+from models.reference import Company, Project
 from schemas.connect_contract import PayableRow, ProjectRow
 from services.connect_gateway import ConnectRefused, ConnectUnavailable
 from services.connect_http import HttpConnect
@@ -105,14 +105,28 @@ class ProdCheck:
 
     def _here(self) -> str:
         assert self.db is not None
-        codes = {str(p.projectId) for p in self.projects}
-        known = {
+        ids = {p.projectId for p in self.projects}
+        linked = {
+            pid
+            for (pid,) in self.db.query(Project.connect_project_id).filter(
+                Project.connect_project_id.in_(ids or {0})
+            )
+        }
+        codes = {str(pid) for pid in ids - linked}
+        same_number = {
             code for (code,) in self.db.query(Project.code).filter(Project.code.in_(codes or {""}))
         }
+        mapped = sorted(
+            code
+            for (code,) in self.db.query(Company.connectCompany).filter(
+                Company.connectCompany.isnot(None)
+            )
+        )
         mirror = self.db.query(ProjectRef).count()
         return (
-            f"{len(known)} números de projeto do Connect coincidem com códigos de projeto daqui e "
-            f"{len(codes) - len(known)} não (nada é ligado até a fase 6 trazer a empresa); "
+            f"{len(linked)} projetos do Connect já ligados em Cadastros; "
+            f"{len(same_number)} números coincidem com projetos daqui sem ligação "
+            f"(não são tocados); empresas do Connect ligadas: {', '.join(mapped) or 'nenhuma'}; "
             f"espelho dos comprovantes com {mirror}"
         )
 

@@ -13,6 +13,7 @@ from core.document import clean_cnpj, is_cpf_shaped, valid_cnpj
 from core.pix import is_valid_cpf
 from models.bank_statement import BankStatement, BankTransaction
 from models.payable import Payable, PayableAllocation, PayablePayment
+from models.project_ref import ProjectRef
 from models.receivable import Receivable, ReceivablePayment
 from models.reference import (
     BankAccount,
@@ -101,6 +102,30 @@ KINDS: dict[str, Kind] = {
     ),
 }
 _ARTICLE = {"suppliers": "um", "customers": "um", "companies": "uma"}
+# As empresas do P+ Connect (o `company` do projeto, contrato 4.1.1), como aparecem na tela
+CONNECT_COMPANIES = {"pesquisemais": "Pesquise+", "ihea": "IHEA"}
+CONNECT_LINK_ALL_COMPANIES = "Só quem vê todas as empresas liga uma empresa ao P+ Connect"
+
+
+def _connect_link_changed(
+    db: Session, kind: str, record: Any, before: str | None, user: User
+) -> None:
+    """A empresa foi ligada, trocada ou desligada do P+ Connect (ADR 0031): fica no histórico, e a
+    próxima busca dos projetos lê tudo de novo, para os projetos que não mudaram no Connect entrarem
+    na empresa recém-ligada."""
+    after = getattr(record, "connectCompany", None)
+    if kind != "companies" or after == before:
+        return
+    if after:
+        text = f"Ligou {record.name} à {CONNECT_COMPANIES.get(after, after)} do P+ Connect"
+    else:
+        text = (
+            f"Desligou {record.name} da {CONNECT_COMPANIES.get(before or '', before)} do P+ Connect"
+        )
+    _log(db, kind, record.id, user, text)
+    db.query(ProjectRef).update({ProjectRef.connectUpdatedAt: None}, synchronize_session=False)
+
+
 _ACTIVE = {"suppliers": "ativo", "customers": "ativo", "companies": "ativa"}
 PARTY_KINDS = ("suppliers", "customers", "companies")
 # O resto da ficha do cliente: IE, telefones, e-mail alternativo, observações e endereço.
@@ -168,6 +193,7 @@ def _out(record: Any, in_use: bool) -> dict[str, Any]:
         "parentId": getattr(record, "parent_id", None),
         "document": getattr(record, "document", None),
         "personType": getattr(record, "personType", None),
+        "connectCompany": getattr(record, "connectCompany", None),
         "contactName": getattr(record, "contactName", None),
         "phone": getattr(record, "phone", None),
         "email": getattr(record, "email", None),
@@ -512,9 +538,22 @@ def _fields(db: Session, kind: str, record_id: int | None, data: RecordIn) -> di
         short_name = _filled(data.nickname)
         if short_name:
             _check_length(model, "nickname", short_name, "O apelido")
+        current = db.get(Company, record_id) if record_id is not None else None
+        if data.connectCompany != (current.connectCompany if current else None):
+            # Ligar a empresa ao Connect decide em que empresa entram os projetos do grupo todo:
+            # só quem vê todas as empresas (como o botão Atualizar do Connect; revisão de 02/12)
+            if company_scope.allowed(db) is not None:
+                raise PayableConflict(CONNECT_LINK_ALL_COMPANIES)
+        if data.connectCompany and _taken(
+            db, kind, record_id, model.connectCompany == data.connectCompany
+        ):
+            # o projeto do Connect com esse `company` só pode cair numa empresa daqui (ADR 0031)
+            label = CONNECT_COMPANIES[data.connectCompany]
+            raise PayableConflict(f"A {label} do P+ Connect já está ligada a outra empresa")
         fields.update(
             nickname=short_name,
             personType=data.personType,
+            connectCompany=data.connectCompany,
             document=_party_document(db, kind, record_id, data.document, data.personType),
             **_old_system(model, data),
         )
@@ -546,6 +585,7 @@ def add(db: Session, kind: str, data: RecordIn, user: User, origin: str = "") ->
         # o contador dos sub-centros deste principal já nasce com ele: sem corrida na primeira vez
         db.add(RecordCounter(kind=f"costCenters:{record.id}", lastValue=0))
     _log(db, kind, record.id, user, f"Cadastrou {record.name}{origin}")
+    _connect_link_changed(db, kind, record, None, user)
     return record
 
 
@@ -561,9 +601,11 @@ def update(db: Session, kind: str, record_id: int, data: RecordIn, user: User) -
         raise PayableConflict(
             "Essa conta tem lançamentos — o tipo (despesa ou receita) não pode mudar"
         )
+    linked_before = getattr(record, "connectCompany", None)
     for attribute, value in fields.items():
         setattr(record, attribute, value)
     _log(db, kind, record_id, user, f"Editou {record.name}")
+    _connect_link_changed(db, kind, record, linked_before, user)
     db.commit()
     return _out(record, in_use)
 
@@ -713,6 +755,11 @@ def edit_project(db: Session, project_id: int, data: ProjectIn, user: User) -> P
     """Número, nome, padrões do lançamento e incentivo. As contas já lançadas não mudam: o padrão
     só vale para as próximas."""
     project = _visible_project(db, project_id)
+    if project.connect_project_id is not None:
+        # número e nome vêm do Connect: o que vier na edição não vale (a janela pode estar aberta
+        # quando o Connect renomeia o projeto, e o salvar não pode travar por isso)
+        data = data.model_copy(update={"code": project.code, "title": project.title})
+        _connect_project_rules(db, project, data)
     _project_unique(db, data, project_id, _unit_company(db, data.unitId))
     values = _project_defaults(db, data)
     before = _project_text(db, project)
@@ -730,6 +777,21 @@ def edit_project(db: Session, project_id: int, data: ProjectIn, user: User) -> P
 
 
 PROJECT_IN_USE = "Esse projeto tem lançamentos — inative em vez de excluir"
+CONNECT_NOT_DELETED = (
+    "Projeto do P+ Connect não se exclui aqui: ele vem de lá. Inative, se precisar"
+)
+
+
+def _connect_project_rules(db: Session, project: Project, data: ProjectIn) -> None:
+    """O projeto do P+ Connect (ADR 0031, 02/12): o que veio de lá não se altera aqui (número e
+    nome já chegam com os do projeto). O financeiro completa o cadastro (cliente, unidade, centro
+    de custo, tipo, incentivo, observações), e a unidade tem de ser da empresa do projeto."""
+    if data.unitId is not None and _unit_company(db, data.unitId) != project.company_id:
+        company = db.get(Company, project.company_id) if project.company_id else None
+        label = company.label if company else "empresa do projeto"
+        raise PayableInvalid(
+            f"Escolha uma unidade da {label}: o projeto vem do P+ Connect nessa empresa"
+        )
 
 
 def _visible_project(db: Session, project_id: int) -> Project:
@@ -744,6 +806,8 @@ def delete_project(db: Session, project_id: int, user: User) -> None:
     """Só o projeto que nunca recebeu conta a pagar nem título a receber (18/11). Com lançamento, a
     saída é inativar: o histórico fica."""
     project = _visible_project(db, project_id)
+    if project.connect_project_id is not None:
+        raise PayableConflict(CONNECT_NOT_DELETED)
     unscoped = company_scope.unscoped
     in_use = (
         unscoped(

@@ -95,3 +95,4 @@ Origem do requisito:
   - a aba lembra dia, período, filtros, busca, ordem e página depois do F5 (R4);
   - dá para **ordenar por projeto**, na ordem dos códigos e com os títulos sem projeto no fim (R3);
   - o filtro de projeto mostra o código e o nome (R7).
+- 2026-12-02 (**Inadimplência com cabeçalho**, Bruno: "as tabelas têm que sempre ter colunas ordenadas"): a tabela de cada cliente na janela Inadimplência ganhou o cabeçalho **Descrição, Vencimento, Atraso, Faixa e Em aberto**, que ordena os títulos; a ordem escolhida vale para todos os clientes, e os clientes ficam na ordem de antes. Os recebimentos do título (Data, Tipo, Conta · forma, Valor) também ordenam.

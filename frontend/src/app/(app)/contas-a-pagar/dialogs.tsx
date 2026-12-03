@@ -32,6 +32,7 @@ import {
   SituationTag,
   TAB_BUTTON,
   TAB_BUTTON_DANGER,
+  situationLabel,
 } from "@/components/finance";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -95,6 +96,7 @@ import {
   brl,
   expenseCategories,
   formatDate,
+  formatDateTime,
   invalidOccurrence,
   occurrenceEdits,
   buildAllocations,
@@ -135,6 +137,7 @@ import {
 import { missingFieldsMessage } from "@/lib/forms";
 import { useFormAction } from "@/lib/use-form-action";
 import { cn } from "@/lib/utils";
+import { bankAccountLabel } from "@/lib/bank";
 import { BatchEditForm } from "./batch-edit";
 import { DetailFields } from "./detail-fields";
 
@@ -615,7 +618,7 @@ export function PaymentDialog({
                   id="b-conta"
                   value={form.bankAccountId}
                   onChange={(value) => setForm((current) => ({ ...current, bankAccountId: value }))}
-                  options={accounts.map((a) => ({ id: a.id, label: a.name }))}
+                  options={accounts.map((a) => ({ id: a.id, label: bankAccountLabel(a) }))}
                 />
               </Field>
               <Field label="Forma" id="b-forma">
@@ -768,7 +771,7 @@ export function BatchPaymentDialog({
                       id="lb-conta"
                       value={form.bankAccountId}
                       onChange={(value) => setForm((current) => ({ ...current, bankAccountId: value }))}
-                      options={accounts.map((a) => ({ id: a.id, label: a.name }))}
+                      options={accounts.map((a) => ({ id: a.id, label: bankAccountLabel(a) }))}
                     />
                   </Field>
                   <Field label="Forma" id="lb-forma">
@@ -1686,6 +1689,10 @@ export function DetailDialog({
                             <span className="block font-mono text-xs">ID da transação: {payment.transactionId}</span>
                           )}
                           {payment.note && <span className="block text-xs">{payment.note}</span>}
+                          <span className="block text-xs text-muted-foreground">
+                            {payment.kind === "pagamento" ? "Lançada" : "Lançado"} por {payment.createdByName} em{" "}
+                            {formatDateTime(payment.createdAt)}
+                          </span>
                         </div>
                         {payment.kind === "pagamento" && !payment.reversed && (
                           <div className="flex gap-1">
@@ -1744,6 +1751,7 @@ export function DetailDialog({
                     words={["conta", "contas"]}
                     load={listSeries}
                     situation={(value) => <SituationTag situation={value as Situation} />}
+                    situationText={(value) => situationLabel(value as Situation)}
                     onOpen={(next) => {
                       setAction(null);
                       setCurrentId(next);

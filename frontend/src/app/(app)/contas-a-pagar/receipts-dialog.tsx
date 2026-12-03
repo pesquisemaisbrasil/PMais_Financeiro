@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Field, FormError, NUM, TD, TH, Tag } from "@/components/finance";
 import { FilePicker } from "@/components/FilePicker";
+import { SortHead, useSort } from "@/components/RecordParts";
 import { SearchSelect as Choice } from "@/components/SearchSelect";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
@@ -58,6 +59,8 @@ import {
 } from "@/lib/receipts";
 import { useFormAction } from "@/lib/use-form-action";
 import { ApiError } from "@/lib/api";
+import { bankAccountLabel } from "@/lib/bank";
+import { arrange, type SortValue } from "@/lib/sort";
 
 type Step = "choose" | "sending" | "review" | "done";
 
@@ -70,24 +73,44 @@ const EMPTY: Record<ReceiptTab, string> = {
   descartados: "Você não descartou nenhum comprovante.",
 };
 
+/** O que a coluna Situação diz do comprovante (também a ordem dela). */
+function situationText(row: ReceiptRow): string {
+  if (row.payment) return PAYMENT_LABELS[row.payment];
+  if (row.error) return row.error;
+  if (row.group === "duplicado") return "Esse Pix já foi pago";
+  if (row.group === "fora_do_projeto") return "Recebeu sem estar no projeto. Nunca é pago.";
+  if (row.group === "chave_nao_cadastrada") return "Ninguém tem essa chave no Connect.";
+  if (row.reconcileStatus === "bate") return `Bate com ${plural(row.itemsToPay, "item", "itens")}`;
+  return row.message ?? "";
+}
+
 function Situation({ row }: { row: ReceiptRow }) {
+  const text = situationText(row);
   if (row.payment) {
     const color = row.payment === "aplicada" ? "verde" : row.payment === "recusada" ? "vermelho" : "ambar";
     return (
       <div className="flex flex-col gap-1">
-        <Tag color={color}>{PAYMENT_LABELS[row.payment]}</Tag>
+        <Tag color={color}>{text}</Tag>
         {row.paymentMessage && <span className="text-xs text-muted-foreground">{row.paymentMessage}</span>}
       </div>
     );
   }
-  if (row.error) return <span className="text-xs text-red-700">{row.error}</span>;
-  if (row.group === "duplicado") return <span className="text-xs text-red-700">Esse Pix já foi pago</span>;
-  if (row.group === "fora_do_projeto") return <span className="text-xs">Recebeu sem estar no projeto. Nunca é pago.</span>;
-  if (row.group === "chave_nao_cadastrada") return <span className="text-xs">Ninguém tem essa chave no Connect.</span>;
-  if (row.reconcileStatus === "bate") {
-    return <Tag color="verde">{`Bate com ${plural(row.itemsToPay, "item", "itens")}`}</Tag>;
+  if (row.error || row.group === "duplicado") return <span className="text-xs text-red-700">{text}</span>;
+  if (row.group !== "fora_do_projeto" && row.group !== "chave_nao_cadastrada" && row.reconcileStatus === "bate") {
+    return <Tag color="verde">{text}</Tag>;
   }
-  return <span className="text-xs">{row.message}</span>;
+  return <span className="text-xs">{text}</span>;
+}
+
+type Column = "page" | "name" | "key" | "amount" | "paidOn" | "situation";
+
+function sortValue(row: ReceiptRow, column: Column): SortValue {
+  if (column === "page") return row.page;
+  if (column === "name") return row.name;
+  if (column === "key") return row.keyMasked;
+  if (column === "amount") return row.amount === null ? null : Number(row.amount);
+  if (column === "paidOn") return row.paidOn;
+  return situationText(row);
 }
 
 export function ReceiptsDialog({
@@ -113,6 +136,7 @@ export function ReceiptsDialog({
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [batch, setBatch] = useState<BatchDetail | null>(null);
   const [tab, setTab] = useState<ReceiptTab>("batem");
+  const [sort, changeSort] = useSort<Column>();
   // Pix e a conta, quando só há uma da empresa, já vêm escolhidos
   const company = reference.companies.find((c) => c.name === payable.companyName);
   const accounts = reference.bankAccounts.filter((a) => a.companyId === company?.id);
@@ -360,17 +384,17 @@ export function ReceiptsDialog({
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className={TH}>Pág.</TableHead>
-                    <TableHead className={TH}>Quem recebeu</TableHead>
-                    <TableHead className={TH}>Chave</TableHead>
-                    <TableHead className={`${TH} text-right`}>Valor</TableHead>
-                    <TableHead className={TH}>Pix em</TableHead>
-                    <TableHead className={TH}>Situação</TableHead>
+                    <SortHead label="Pág." column="page" sort={sort} onSort={changeSort} />
+                    <SortHead label="Quem recebeu" column="name" sort={sort} onSort={changeSort} />
+                    <SortHead label="Chave" column="key" sort={sort} onSort={changeSort} />
+                    <SortHead label="Valor" column="amount" sort={sort} onSort={changeSort} numeric />
+                    <SortHead label="Pix em" column="paidOn" sort={sort} onSort={changeSort} />
+                    <SortHead label="Situação" column="situation" sort={sort} onSort={changeSort} />
                     <TableHead className={TH} />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {shown.map((row) => (
+                  {arrange(shown, sort, sortValue).map((row) => (
                     <TableRow key={row.id}>
                       <TableCell className={TD}>{row.page}</TableCell>
                       <TableCell className={TD}>{row.name ?? "—"}</TableCell>
@@ -413,7 +437,7 @@ export function ReceiptsDialog({
                     id="r-conta"
                     value={bankAccountId}
                     onChange={setBankAccountId}
-                    options={accounts.map((a) => ({ id: a.id, label: a.name }))}
+                    options={accounts.map((a) => ({ id: a.id, label: bankAccountLabel(a) }))}
                   />
                 </Field>
                 <Field label="Forma de pagamento *" id="r-forma">

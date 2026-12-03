@@ -5,8 +5,9 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { DateInput } from "@/components/DateInput";
-import { CARD, ErrorBox, Field, FormError, NUM, PageHeader, TD, TH } from "@/components/finance";
+import { CARD, ErrorBox, Field, FormError, NUM, PageHeader, TD } from "@/components/finance";
 import { CardTitle, ICON_COLORS, Kpi } from "@/components/Kpi";
+import { SortHead, useSort } from "@/components/RecordParts";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -18,7 +19,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableFooter, TableHeader, TableRow } from "@/components/ui/table";
 import { ApiError } from "@/lib/api";
 import { currentMonth, monthLabel, shiftMonth } from "@/lib/bank-month";
 import { titleHref } from "@/lib/cashFlow";
@@ -31,9 +32,11 @@ import {
   type PendingInvoice,
   type PendingInvoices,
   type RpaMonth,
+  type RpaRow,
 } from "@/lib/fiscal";
 import { place } from "@/lib/nav";
 import { brl, formatDate } from "@/lib/payables";
+import { arrange } from "@/lib/sort";
 import { useFormAction } from "@/lib/use-form-action";
 import { cn } from "@/lib/utils";
 
@@ -45,6 +48,12 @@ function Loading({ label }: { label: string }) {
       <Spinner aria-label={label} className="size-6 text-brand-cinza-escuro/70" />
     </div>
   );
+}
+
+type RpaColumn = "name" | "gross" | "inss" | "net";
+
+function rpaValue(row: RpaRow, column: RpaColumn): string | number {
+  return column === "name" ? row.name : Number(row[column]);
 }
 
 /** O projeto só quando a descrição do lançamento ainda não o traz ("Entrevistadores · PRJ-1804"). */
@@ -117,6 +126,7 @@ export default function NotasERpaPage() {
   const [rpaError, setRpaError] = useState<string | null>(null);
   const [registering, setRegistering] = useState<PendingInvoice | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [sort, changeSort] = useSort<RpaColumn>();
   // o mês mais recente: a resposta de um mês que já mudou é descartada
   const latest = useRef(0);
 
@@ -237,14 +247,14 @@ export default function NotasERpaPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className={TH}>Pessoa</TableHead>
-                    <TableHead className={cn(TH, NUM)}>Bruto</TableHead>
-                    <TableHead className={cn(TH, NUM)}>INSS</TableHead>
-                    <TableHead className={cn(TH, NUM)}>Líquido</TableHead>
+                    <SortHead label="Pessoa" column="name" sort={sort} onSort={changeSort} />
+                    <SortHead label="Bruto" column="gross" sort={sort} onSort={changeSort} numeric />
+                    <SortHead label="INSS" column="inss" sort={sort} onSort={changeSort} numeric />
+                    <SortHead label="Líquido" column="net" sort={sort} onSort={changeSort} numeric />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {rpa.rows.map((row) => (
+                  {arrange(rpa.rows, sort, rpaValue).map((row) => (
                     <TableRow key={row.itemId}>
                       <TableCell className={cn(TD, "min-w-[150px] whitespace-normal")}>
                         <span className="block font-medium text-brand-cinza-escuro">{row.name}</span>

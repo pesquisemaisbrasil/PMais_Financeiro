@@ -15,14 +15,16 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { CARD, ErrorBox, NUM, PageHeader, ProvisionTag, SituationTag, TD, TH, Tag } from "@/components/finance";
+import { CARD, ErrorBox, NUM, PageHeader, ProvisionTag, SituationTag, TD, TH, Tag, situationLabel } from "@/components/finance";
 import { CardTitle, ICON_COLORS, Kpi } from "@/components/Kpi";
+import { SortHead, useSort } from "@/components/RecordParts";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ApiError, getHome } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { brl, formatDate, greeting, plural, weekday, type AttentionItem, type HomeSummary } from "@/lib/payables";
+import { arrange, type SortValue } from "@/lib/sort";
 import { cn } from "@/lib/utils";
 
 const ATTENTION_ICONS: Record<AttentionItem["kind"], [LucideIcon, keyof typeof ICON_COLORS]> = {
@@ -33,9 +35,34 @@ const ATTENTION_ICONS: Record<AttentionItem["kind"], [LucideIcon, keyof typeof I
   provisoes: [PiggyBank, "ambar"],
 };
 
+type Week = HomeSummary["cashflow"][number] & { order: number };
+/** Entradas e saldo previsto ainda não têm valor (chegam com Contas a receber e a Conferência do banco). */
+type WeekColumn = "week" | "outflow";
+type Upcoming = HomeSummary["upcoming"][number];
+type UpcomingColumn = "dueDate" | "type" | "payee" | "description" | "situation" | "pending";
+
+/** A semana ordena pela data (o nome "dd/mm a dd/mm" não vira o ano na ordem certa). */
+function weekValue(week: Week, column: WeekColumn): SortValue {
+  if (column === "week") return week.order;
+  if (column === "outflow") return Number(week.outflow);
+  return null;
+}
+
+function upcomingValue(entry: Upcoming, column: UpcomingColumn): SortValue {
+  if (column === "dueDate") return entry.dueDate;
+  if (column === "type") return entry.type === "provisao" ? "Provisão" : "Pagar";
+  if (column === "payee") return entry.payee;
+  if (column === "description") return entry.description;
+  if (column === "situation") return situationLabel(entry.situation);
+  return Number(entry.pending);
+}
+
 function Content({ home }: { home: HomeSummary }) {
   const { user } = useAuth();
   const largest = Math.max(1, ...home.cashflow.map((week) => Number(week.outflow)));
+  const [weekSort, changeWeekSort] = useSort<WeekColumn>();
+  const [upcomingSort, changeUpcomingSort] = useSort<UpcomingColumn>();
+  const weeks = home.cashflow.map((week, order): Week => ({ ...week, order }));
 
   return (
     <>
@@ -101,16 +128,17 @@ function Content({ home }: { home: HomeSummary }) {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className={TH}>Semana</TableHead>
+                <SortHead label="Semana" column="week" sort={weekSort} onSort={changeWeekSort} />
+                {/* Entradas e saldo ainda sem valor: sem clique até chegarem */}
                 <TableHead className={cn(TH, NUM)}>Entradas</TableHead>
-                <TableHead className={cn(TH, NUM)}>Saídas</TableHead>
+                <SortHead label="Saídas" column="outflow" sort={weekSort} onSort={changeWeekSort} numeric />
                 <TableHead className={cn(TH, NUM)}>Saldo previsto</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {home.cashflow.map((week) => (
+              {arrange(weeks, weekSort, weekValue).map((week) => (
                 <TableRow key={week.label}>
-                  <TableCell className={cn(TD, "font-semibold text-brand-cinza-escuro")}>{week.label}</TableCell>
+                  <TableCell className={cn(TD, "font-medium text-brand-cinza-escuro")}>{week.label}</TableCell>
                   <TableCell className={cn(TD, NUM, "text-muted-foreground")}>—</TableCell>
                   <TableCell className={cn(TD, NUM)}>
                     {Number(week.outflow) > 0 && (
@@ -138,16 +166,16 @@ function Content({ home }: { home: HomeSummary }) {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className={TH}>Vencimento</TableHead>
-                <TableHead className={TH}>Tipo</TableHead>
-                <TableHead className={TH}>Quem</TableHead>
-                <TableHead className={TH}>Descrição</TableHead>
-                <TableHead className={TH}>Situação</TableHead>
-                <TableHead className={cn(TH, NUM)}>Em aberto</TableHead>
+                <SortHead label="Vencimento" column="dueDate" sort={upcomingSort} onSort={changeUpcomingSort} />
+                <SortHead label="Tipo" column="type" sort={upcomingSort} onSort={changeUpcomingSort} />
+                <SortHead label="Quem" column="payee" sort={upcomingSort} onSort={changeUpcomingSort} />
+                <SortHead label="Descrição" column="description" sort={upcomingSort} onSort={changeUpcomingSort} />
+                <SortHead label="Situação" column="situation" sort={upcomingSort} onSort={changeUpcomingSort} />
+                <SortHead label="Em aberto" column="pending" sort={upcomingSort} onSort={changeUpcomingSort} numeric />
               </TableRow>
             </TableHeader>
             <TableBody>
-              {home.upcoming.map((entry) => (
+              {arrange(home.upcoming, upcomingSort, upcomingValue).map((entry) => (
                 <TableRow key={entry.id}>
                   <TableCell className={TD}>{formatDate(entry.dueDate)}</TableCell>
                   <TableCell className={TD}>

@@ -25,6 +25,7 @@ test("conta bancária com os dados do banco e extrato importado sem duplicar", a
   await form.getByRole("combobox", { name: "Empresa *" }).click();
   await page.getByRole("option", { name: "PPlus" }).click();
   await form.getByLabel("Nome *").fill("Itaú · Extrato E2E");
+  await form.getByLabel("Código no sistema antigo").fill("31");
   await form.getByLabel("Agência").fill("12 34 abc");
   await form.getByLabel("Conta").fill("98765-4");
   await form.getByLabel("Saldo inicial").fill("1.000,00");
@@ -56,7 +57,9 @@ test("conta bancária com os dados do banco e extrato importado sem duplicar", a
   await page.goto("/conferencia-bancaria");
   await expect(page.getByRole("heading", { name: "Conferência bancária" })).toBeVisible();
   await page.getByRole("combobox", { name: "Conta bancária" }).click();
-  await page.getByRole("option", { name: "Itaú · Extrato E2E" }).click();
+  // a conta aparece com o código e o nome (02/12: "Banco Itau" e "Banco Itaú" confundiam)
+  await page.getByRole("option", { name: "31 · Itaú · Extrato E2E", exact: true }).click();
+  await expect(page.getByRole("combobox", { name: "Conta bancária" })).toHaveText("31 · Itaú · Extrato E2E");
   await expect(page.getByText("Itaú · ag. 1234 · conta 98765-4 · CC")).toBeVisible();
   await expect(page.getByText("Nenhum extrato importado nesta conta ainda.")).toBeVisible();
 
@@ -133,13 +136,43 @@ test("conta bancária com os dados do banco e extrato importado sem duplicar", a
   await importOther.click(); // o servidor só aceita com a confirmação
   await expect(page.getByText("1 linha importada.")).toBeVisible();
 
-  // O período filtra as linhas e os totais
-  await page.getByLabel("De", { exact: true }).fill("2030-03-06");
-  await page.getByLabel("Até", { exact: true }).fill("2030-03-06");
+  // O período como em Contas a pagar (02/12): abre em Tudo, e Dia parte do último dia do extrato
+  // importado (09/03/2030), não de hoje; as setas andam um dia, e o filtro vale para as linhas e os totais
+  const view = page.getByRole("combobox", { name: "Visão por período" });
+  await expect(view).toContainText("Tudo");
+  await expect(page.getByRole("button", { name: "Escolher datas: Todo o período" })).toBeVisible();
+  await view.click();
+  await expect(page.getByRole("option")).toHaveText(["Dia", "Semana", "Mês", "Ano", "Tudo", "Período"]);
+  await page.getByRole("option", { name: "Dia", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Escolher datas: 09/03/2030 até 09/03/2030" })).toBeVisible();
+  for (let back = 0; back < 3; back++) await page.getByRole("button", { name: "Dia anterior" }).click();
+  await expect(page.getByRole("button", { name: "Escolher datas: 06/03/2030 até 06/03/2030" })).toBeVisible();
   await expect(page.getByText("1 linha · página 1 de 1")).toBeVisible();
   await expect(page.getByRole("row", { name: /PIX RECEBIDO Conciliação/ })).toBeVisible();
-  await page.getByRole("button", { name: "Limpar período" }).click();
+  // a semana vai de segunda a domingo: 04/03 a 10/03/2030
+  await view.click();
+  await page.getByRole("option", { name: "Semana", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Escolher datas: 04/03/2030 até 10/03/2030" })).toBeVisible();
   await expect(page.getByText("5 linhas · página 1 de 1")).toBeVisible();
+  await page.getByRole("button", { name: "Próxima semana" }).click();
+  await expect(page.getByText("Nenhuma linha do extrato nesse período.")).toBeVisible();
+  await view.click();
+  await page.getByRole("option", { name: "Tudo", exact: true }).click();
+  await expect(page.getByText("5 linhas · página 1 de 1")).toBeVisible();
+
+  // As colunas ordenam (02/12): a lista é paginada, então quem ordena é o servidor
+  const statement = page.locator('[data-tour="extrato"]');
+  const firstRow = statement.getByRole("row").nth(1);
+  await expect(statement.getByRole("columnheader", { name: "Data" })).toHaveAttribute("aria-sort", "descending");
+  await statement.getByRole("button", { name: "Valor", exact: true }).click();
+  await expect(statement.getByRole("columnheader", { name: "Valor" })).toHaveAttribute("aria-sort", "ascending");
+  await expect(firstRow).toContainText("-R$ 200,00");
+  await statement.getByRole("button", { name: "Valor", exact: true }).click();
+  await expect(firstRow).toContainText("R$ 1.500,50");
+  await statement.getByRole("button", { name: "Descrição", exact: true }).click();
+  await expect(firstRow).toContainText(`PIX ENVIADO ${NAME}`);
+  await statement.getByRole("button", { name: "Data", exact: true }).click();
+  await expect(firstRow).toContainText(`PIX ENVIADO ${NAME}`); // 05/03, a mais antiga
 
   // Conta com extrato não se exclui: só se inativa
   await page.goto("/cadastros?aba=bankAccounts");
@@ -215,9 +248,9 @@ test("se as contas bancárias não carregam, a tela diz o erro, não diz que nã
 });
 
 test("mudar o período rápido: a resposta atrasada do filtro anterior não troca a lista", async ({ page }) => {
-  // Defeito visto no CI em 25/11: o "De" e o "Até" preenchidos em seguida fazem duas buscas, e a
-  // do "De" sozinho, se chegasse por último, voltava a lista para as linhas de um período que já
-  // tinha mudado. Aqui o servidor é simulado e a resposta do "De" sozinho chega depois de propósito.
+  // Defeito visto no CI em 25/11: duas buscas seguidas (era o "De" e o "Até"; desde 02/12, trocar de
+  // Mês para Dia), e a primeira, se chegasse por último, voltava a lista para as linhas de um período
+  // que já tinha mudado. Aqui o servidor é simulado e a resposta do mês chega depois de propósito.
   await signIn(page, "extrato-ordem@e2e.invalid");
   const line = (id: number, day: string) => ({
     id,
@@ -236,10 +269,12 @@ test("mudar o período rápido: a resposta atrasada do filtro anterior não troc
     income: (items.length * 10).toFixed(2),
     expense: "0.00",
   });
-  const onlyStart = (url: URL) => url.searchParams.has("from") && !url.searchParams.has("to");
+  // o mês tem datas diferentes no "from" e no "to"; o dia, a mesma
+  const wholeMonth = (url: URL) =>
+    url.searchParams.has("from") && url.searchParams.get("from") !== url.searchParams.get("to");
   await page.route("**/bank-accounts/*/transactions?*", async (route) => {
     const url = new URL(route.request().url());
-    if (onlyStart(url)) {
+    if (wholeMonth(url)) {
       await new Promise((resolve) => setTimeout(resolve, 1500));
       return route.fulfill({ json: list([line(2, "06"), line(3, "07")]) });
     }
@@ -249,9 +284,12 @@ test("mudar o período rápido: a resposta atrasada do filtro anterior não troc
 
   await page.goto("/conferencia-bancaria");
   await expect(page.getByText("3 linhas · página 1 de 1")).toBeVisible();
-  const late = page.waitForResponse((response) => onlyStart(new URL(response.url())));
-  await page.getByLabel("De", { exact: true }).fill("2030-03-06");
-  await page.getByLabel("Até", { exact: true }).fill("2030-03-06");
+  const late = page.waitForResponse((response) => wholeMonth(new URL(response.url())));
+  const view = page.getByRole("combobox", { name: "Visão por período" });
+  await view.click();
+  await page.getByRole("option", { name: "Mês", exact: true }).click();
+  await view.click();
+  await page.getByRole("option", { name: "Dia", exact: true }).click();
   await expect(page.getByText("1 linha · página 1 de 1")).toBeVisible();
 
   // a resposta atrasada chega, e a lista continua a do período de agora

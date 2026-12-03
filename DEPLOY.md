@@ -311,6 +311,10 @@ Em produção, a integração do Connect **só existe na rede Docker interna do 
 4. `make subir` e depois **`make conferir-connect`**. Ele pede um token só com escopos de leitura e lê projetos, itens a pagar, adiantamentos, saldo, orçamento, situação fiscal e o feed de eventos, conferindo cada resposta pelo contrato. Não grava nada (nem no Connect, nem aqui) e só mostra contagens e somas por projeto, sem nome nem chave.
 5. **A escrita fica travada até a virada** (`CONNECT_WRITES_ENABLED=false`): **Confirmar baixa** de PDF do Connect responde que a baixa ainda não está ligada, e nada é pago só do lado de cá. Na virada: o João dá à conta os escopos de escrita e liga o `FINANCE_EXTERNAL_ENABLED` no Connect; aqui, `CONNECT_WRITES_ENABLED=true` e `make subir`.
 
+**Projetos do Connect em Cadastros:** depois do `make conferir-connect`, ligue em Cadastros → Empresas a **Empresa no P+ Connect** de cada empresa e ponha `CONNECT_PROJECTS_SYNC_SECONDS=60` no `deploy/.env` (`make subir`). Daí em diante, o projeto criado ou editado no Connect entra sozinho em Cadastros → Projetos, na empresa certa. Projeto daqui com o mesmo número e sem ligação não é tocado.
+
+**Folha do Connect em Contas a pagar** (`CONNECT_PAYROLL_ENABLED`, padrão `false`): deixe desligada até a virada, ou até a equipe parar de lançar a folha no sistema antigo. Ligada, a mesma busca transforma as entrevistas a pagar de cada projeto (com unidade e centro de custo em Cadastros) em contas "Do Connect". Antes da virada elas não se pagam por aqui, e com a folha ainda vinda do relatório do sistema antigo a mesma folha apareceria duas vezes. Ao ligar, preencha também **`CONNECT_PAYROLL_FROM`** com o primeiro dia sem a folha no sistema antigo (AAAA-MM-DD): só entra o que o Connect lançou a partir dele, porque o que o sistema antigo já pagou continua "a pagar" no Connect até a virada. Sem essa data a folha não roda (o log diz "falta CONNECT_PAYROLL_FROM").
+
 Se a rede não existir, todo comando do `make` avisa "a rede ... do P+ Connect não existe" e o Financeiro sobe sem o Connect: a atualização das 22h não falha por isso.
 
 ## Comandos

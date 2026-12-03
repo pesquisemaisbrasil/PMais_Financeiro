@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ErrorBox, FormError, TD, TH, Tag } from "@/components/finance";
+import { SortHead, useSort } from "@/components/RecordParts";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -18,9 +19,13 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ApiError, listPeople, setPersonCompanies, setPersonScreens, type PeopleList, type PersonRow } from "@/lib/api";
+import { arrange } from "@/lib/sort";
 import { useFormAction } from "@/lib/use-form-action";
 
 const ROLE_COLORS: Record<string, "roxo" | "azul" | "cinza"> = { superadmin: "roxo", admin: "azul", financeiro: "cinza" };
+
+/** Telas bloqueadas ordenam pela quantidade: primeiro quem não tem nenhuma. */
+type Column = "name" | "role" | "screens" | "companies";
 
 /**
  * Aba "Pessoas e telas" do Acessos (Bruno, 19/11/2026): o nível de cada pessoa, as telas que ela não vê e as empresas
@@ -31,6 +36,7 @@ export function PeopleAdmin({ myRole }: { myRole: string }) {
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<PersonRow | null>(null);
   const [choosing, setChoosing] = useState<PersonRow | null>(null);
+  const [sort, changeSort] = useSort<Column>();
 
   const load = useCallback(async () => {
     setError(null);
@@ -66,6 +72,12 @@ export function PeopleAdmin({ myRole }: { myRole: string }) {
     if (others) names.push(`${others} ${others === 1 ? "outra" : "outras"}`);
     return names.join(", ");
   };
+  const sortValue = (row: PersonRow, column: Column): string | number => {
+    if (column === "name") return row.name;
+    if (column === "role") return row.roleLabel;
+    if (column === "screens") return row.blockedScreens.length;
+    return companiesText(row);
+  };
 
   return (
     <>
@@ -76,15 +88,15 @@ export function PeopleAdmin({ myRole }: { myRole: string }) {
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead className={TH}>Pessoa</TableHead>
-            <TableHead className={TH}>Nível</TableHead>
-            <TableHead className={TH}>Telas bloqueadas</TableHead>
-            <TableHead className={TH}>Empresas</TableHead>
+            <SortHead label="Pessoa" column="name" sort={sort} onSort={changeSort} />
+            <SortHead label="Nível" column="role" sort={sort} onSort={changeSort} />
+            <SortHead label="Telas bloqueadas" column="screens" sort={sort} onSort={changeSort} />
+            <SortHead label="Empresas" column="companies" sort={sort} onSort={changeSort} />
             <TableHead className={TH} />
           </TableRow>
         </TableHeader>
         <TableBody>
-          {data.people.map((row) => (
+          {arrange(data.people, sort, sortValue).map((row) => (
             <TableRow key={row.id}>
               <TableCell className={TD}>
                 <div className="font-semibold text-brand-cinza-escuro">{row.name}</div>

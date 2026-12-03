@@ -1,19 +1,40 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CARD, ErrorBox, NUM, TD, TH } from "@/components/finance";
+import { SortHead } from "@/components/RecordParts";
+import { CARD, ErrorBox, MONEY_COL, NUM, TD } from "@/components/finance";
 import { Spinner } from "@/components/ui/spinner";
-import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableFooter, TableHeader, TableRow } from "@/components/ui/table";
 import { ApiError } from "@/lib/api";
 import { accountTypeLabel } from "@/lib/bank";
-import { getBalances, monthLabel, type Balances } from "@/lib/bank-month";
+import { getBalances, monthLabel, type AccountBalance, type Balances } from "@/lib/bank-month";
 import { brl } from "@/lib/payables";
+import { arrange, nextSort, type SortState } from "@/lib/sort";
 import { cn } from "@/lib/utils";
+
+type Column = "conta" | "opening" | "income" | "expense" | "closing" | "bySystem" | "toCheck";
+type Money = Exclude<Column, "conta">;
+
+// As colunas de valor têm a mesma largura e ficam juntas; a da conta fica com o resto (02/12, Bruno:
+// a tabela tem de seguir o padrão, e "A conferir" ficava solta na borda direita)
+const MONEY: { column: Money; label: string }[] = [
+  { column: "opening", label: "Saldo inicial" },
+  { column: "income", label: "Entradas" },
+  { column: "expense", label: "Saídas" },
+  { column: "closing", label: "Saldo final (extrato)" },
+  { column: "bySystem", label: "Saldo pelo sistema" },
+  { column: "toCheck", label: "A conferir" },
+];
+
+function sortValue(account: AccountBalance, column: Column): string | number {
+  return column === "conta" ? account.name : Number(account[column]);
+}
 
 /** Saldo do mês: por conta e consolidado, pelo extrato e pelo que já foi conferido no sistema. */
 export function BalanceView({ month }: { month: string }) {
   const [data, setData] = useState<Balances | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [sort, setSort] = useState<SortState<Column>>(null);
 
   const latest = useRef(0);
 
@@ -34,6 +55,10 @@ export function BalanceView({ month }: { month: string }) {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- busca da tela quando o mês muda
     void load();
   }, [load]);
+
+  function changeSort(column: Column) {
+    setSort((current) => nextSort(current, column));
+  }
 
   if (error) return <ErrorBox message={error} onRetry={load} />;
   if (!data) {
@@ -63,22 +88,27 @@ export function BalanceView({ month }: { month: string }) {
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead className={TH}>Conta</TableHead>
-            <TableHead className={cn(TH, NUM)}>Saldo inicial</TableHead>
-            <TableHead className={cn(TH, NUM)}>Entradas</TableHead>
-            <TableHead className={cn(TH, NUM)}>Saídas</TableHead>
-            <TableHead className={cn(TH, NUM)}>Saldo final (extrato)</TableHead>
-            <TableHead className={cn(TH, NUM)}>Saldo pelo sistema</TableHead>
-            <TableHead className={cn(TH, NUM)}>A conferir</TableHead>
+            <SortHead label="Conta" column="conta" sort={sort} onSort={changeSort} className="w-full" />
+            {MONEY.map(({ column, label }) => (
+              <SortHead
+                key={column}
+                label={label}
+                column={column}
+                sort={sort}
+                onSort={changeSort}
+                numeric
+                className={MONEY_COL}
+              />
+            ))}
           </TableRow>
         </TableHeader>
         <TableBody>
-          {data.accounts.map((account) => {
+          {arrange(data.accounts, sort, sortValue).map((account) => {
             const pending = Number(account.toCheck) !== 0;
             return (
               <TableRow key={account.id}>
                 <TableCell className={cn(TD, "whitespace-normal")}>
-                  <span className="block font-semibold text-brand-cinza-escuro">{account.name}</span>
+                  <span className="block font-medium text-brand-cinza-escuro">{account.name}</span>
                   <span className="block text-xs text-muted-foreground">
                     {account.company} · {accountTypeLabel(account.accountType)}
                     {account.imported ? "" : " · extrato não importado"}
@@ -87,7 +117,7 @@ export function BalanceView({ month }: { month: string }) {
                 <TableCell className={cn(TD, NUM)}>{brl(account.opening)}</TableCell>
                 <TableCell className={cn(TD, NUM, "text-[#047857]")}>{brl(account.income)}</TableCell>
                 <TableCell className={cn(TD, NUM)}>{brl(account.expense)}</TableCell>
-                <TableCell className={cn(TD, NUM, "font-semibold")}>{brl(account.closing)}</TableCell>
+                <TableCell className={cn(TD, NUM)}>{brl(account.closing)}</TableCell>
                 <TableCell className={cn(TD, NUM)}>{brl(account.bySystem)}</TableCell>
                 <TableCell className={cn(TD, NUM, pending ? "font-semibold text-[#b45309]" : "text-muted-foreground")}>
                   {pending ? brl(account.toCheck) : "—"}

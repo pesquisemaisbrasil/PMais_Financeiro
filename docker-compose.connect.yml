@@ -1,0 +1,21 @@
+# Teste local com o P+ Connect rodando nesta máquina (ADR 0031, docs/operations/testar-com-o-connect-local.md):
+# a API do Financeiro entra na rede pmais-integracao, onde a API do Connect se chama connect-api-1, como
+# no servidor (lá a rede é a pmais-integracao-prod e o arquivo é o deploy/compose.connect.yml).
+#
+#   docker network create pmais-integracao                     # uma vez
+#   (no Connect) docker compose -f docker-compose.yml -f docker-compose.integracao.yml up -d
+#   docker compose -f docker-compose.yml -f docker-compose.connect.yml up -d --build api frontend
+#
+# O backend/.env aponta para o Connect: CONNECT_BASE_URL=http://connect-api-1:8000, a conta de serviço
+# local e CONNECT_WRITES_ENABLED=false.
+services:
+  api:
+    networks:
+      default:
+      integracao:
+        aliases: ["financeiro-api-1"]
+
+networks:
+  integracao:
+    name: pmais-integracao
+    external: true

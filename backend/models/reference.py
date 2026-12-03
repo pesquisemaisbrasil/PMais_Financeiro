@@ -33,6 +33,14 @@ class Company(Base):
             sqlite_where=text("active AND document IS NOT NULL"),
         ),
         Index("uq_companies_code", "code", unique=True),
+        # cada empresa do Connect corresponde a uma empresa daqui, no máximo (ADR 0031)
+        Index(
+            "uq_companies_connect_company",
+            "connectCompany",
+            unique=True,
+            postgresql_where=text('"connectCompany" IS NOT NULL'),
+            sqlite_where=text('"connectCompany" IS NOT NULL'),
+        ),
     )
 
     id = Column(Integer, primary_key=True, index=True)
@@ -47,6 +55,9 @@ class Company(Base):
     stateRegistration = Column(String(30), nullable=True)
     # O código no sistema antigo (24/11): o `code` continua o gerado pelo Financeiro.
     legacyCode = Column(String(20), nullable=True)
+    # A empresa do P+ Connect que é esta (pesquisemais ou ihea): o projeto do Connect com esse
+    # `company` entra em Cadastros nesta empresa (fase 6 da integração, ADR 0031)
+    connectCompany = Column(String(20), nullable=True)
     active = Column(Boolean, nullable=False, default=True, server_default="true")
 
     @property
@@ -207,6 +218,13 @@ class BankAccount(Base):
     openingBalance = Column(Numeric(14, 2), nullable=False, default=0, server_default="0")
     openingDate = Column(Date, nullable=True)
 
+    @property
+    def label(self) -> str:
+        """Código e nome, como a conta aparece em todo lugar: "1 · Banco Itaú" (02/12: havia
+        "Banco Itau" e "Banco Itaú" em empresas diferentes). Sem código, só o nome."""
+        code = (self.legacyCode or "").strip()
+        return f"{code} · {self.name}" if code else self.name
+
 
 class Customer(Base):
     """Cliente de Contas a receber. Só CNPJ: CPF não é guardado (pergunta Q23)."""
@@ -353,6 +371,13 @@ class Project(Base):
             postgresql_where=text("company_id IS NULL"),
             sqlite_where=text("company_id IS NULL"),
         ),
+        Index(
+            "uq_projects_connect_project",
+            "connect_project_id",
+            unique=True,
+            postgresql_where=text("connect_project_id IS NOT NULL"),
+            sqlite_where=text("connect_project_id IS NOT NULL"),
+        ),
     )
 
     id = Column(Integer, primary_key=True, index=True)
@@ -365,6 +390,15 @@ class Project(Base):
     # Como no sistema antigo (24/11): as observações e o código de lá (CARPE DIEM vira CARPE_DIEM)
     notes = Column(String(1000), nullable=True)
     legacyCode = Column(String(20), nullable=True)
+    # O projeto do Connect que criou este (ADR 0031). Só os ligados a sincronização cria e atualiza:
+    # um projeto daqui com o mesmo número e sem ligação nunca é tocado.
+    connect_project_id = Column(Integer, nullable=True)
+
+    @property
+    def companyId(self) -> int | None:
+        """A empresa do projeto, no nome que as telas usam (ProjectOut)."""
+        return int(self.company_id) if self.company_id is not None else None
+
     # em_andamento → encerrado. Encerrado não aceita lançamento nem mudança de valor.
     status = Column(String(20), nullable=False, default="em_andamento")
     # Por enquanto marcados aqui (F23). Sem prazo, incentivo sem data na planilha é recusado.

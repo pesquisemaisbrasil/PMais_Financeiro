@@ -1,11 +1,13 @@
 "use client";
 
 import { ArrowDown, ArrowUp, ArrowUpDown, type LucideIcon } from "lucide-react";
-import { TH } from "@/components/finance";
+import { useCallback, useState } from "react";
+import { NUM, TH } from "@/components/finance";
 import { TONES, type IndicatorTone } from "@/components/IndicatorCard";
 import { Button } from "@/components/ui/button";
 import { TableHead } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { nextSort, type SortState } from "@/lib/sort";
 import { cn } from "@/lib/utils";
 
 /** Peças das telas de Cadastros: o total no alto, o cabeçalho que ordena e o botão de cada linha. */
@@ -45,7 +47,17 @@ export function CountCard({
   );
 }
 
-export type SortState<C extends string> = { column: C; descending: boolean } | null;
+export type { SortState } from "@/lib/sort";
+
+/**
+ * A ordem de uma tabela: `[sort, changeSort]` para o `SortHead`, e as linhas saem de `arrange` (`lib/sort.ts`).
+ * Sem escolha, a tabela fica na ordem em que veio.
+ */
+export function useSort<C extends string>(initial: SortState<C> = null) {
+  const [sort, setSort] = useState<SortState<C>>(initial);
+  const changeSort = useCallback((column: C) => setSort((current) => nextSort(current, column)), []);
+  return [sort, changeSort] as const;
+}
 
 /** Ordena pelo texto da coluna: número dentro do texto na ordem certa, sem pesar acento nem caixa; vazio vai sempre para o fim. */
 export function sortedBy<T>(items: T[], text: (item: T) => string, descending: boolean): T[] {
@@ -58,25 +70,42 @@ export function sortedBy<T>(items: T[], text: (item: T) => string, descending: b
   });
 }
 
-/** Cabeçalho que ordena a lista: um clique ordena, o seguinte inverte. */
+/**
+ * Cabeçalho que ordena a lista: um clique ordena, o seguinte inverte. Coluna de número (`numeric`) fica à
+ * direita, com a seta antes do título, que fica em cima do valor (como em Contas a pagar).
+ */
 export function SortHead<C extends string>({
   label,
   column,
   sort,
   onSort,
+  numeric = false,
+  className,
+  title,
 }: {
   label: string;
   column: C;
   sort: SortState<C>;
   onSort: (column: C) => void;
+  numeric?: boolean;
+  className?: string;
+  /** O nome inteiro ao passar o mouse, quando o título é curto ("jan" de janeiro/2026). */
+  title?: string;
 }) {
   const mine = sort && sort.column === column ? sort : null;
   return (
-    <TableHead className={TH} aria-sort={mine ? (mine.descending ? "descending" : "ascending") : "none"}>
+    <TableHead
+      className={cn(TH, numeric && NUM, className)}
+      title={title}
+      aria-sort={mine ? (mine.descending ? "descending" : "ascending") : "none"}
+    >
       <Button
         variant="ghost"
         size="sm"
-        className="h-auto gap-1 p-0 text-xs font-medium text-muted-foreground hover:bg-transparent hover:text-brand-cinza-escuro has-[>svg]:px-0"
+        className={cn(
+          "h-auto gap-1 p-0 text-xs font-medium text-muted-foreground hover:bg-transparent hover:text-brand-cinza-escuro has-[>svg]:px-0",
+          numeric && "flex-row-reverse"
+        )}
         onClick={() => onSort(column)}
       >
         {label}

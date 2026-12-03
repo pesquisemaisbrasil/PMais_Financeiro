@@ -624,7 +624,7 @@ def detail(db: Session, receivable_id: int) -> dict[str, Any]:
                 "reversed": p.id in undone,
                 "receivedOn": p.receivedOn,
                 "amount": p.amount,
-                "bankAccountName": p.bank_account.name,
+                "bankAccountName": p.bank_account.label,
                 "paymentMethodName": p.payment_method.name,
                 "transactionId": p.transactionId,
                 "note": p.note,
@@ -844,7 +844,7 @@ def receive(db: Session, receivable_id: int, data: ReceiptCreate, user: User) ->
         receivable,
         user,
         f"Recebimento de {format_brl(data.amount)} em {format_date_br(data.receivedOn)} "
-        f"({account.name})",
+        f"({account.label})",
     )
     db.commit()
     db.refresh(receivable)
