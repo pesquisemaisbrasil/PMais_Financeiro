@@ -61,6 +61,7 @@ import { useFormAction } from "@/lib/use-form-action";
 import { ApiError } from "@/lib/api";
 import { bankAccountLabel } from "@/lib/bank";
 import { arrange, type SortValue } from "@/lib/sort";
+import { BalancesPanel } from "./balances-panel";
 
 type Step = "choose" | "sending" | "review" | "done";
 
@@ -429,6 +430,9 @@ export function ReceiptsDialog({
                 </TableBody>
               </Table>
             )}
+
+            {/* depois da baixa o saldo do Connect pode ainda não ter o Pix: só na conferência */}
+            {step === "review" && <BalancesPanel balances={batch.balances} />}
 
             {step === "review" && (
               <div className="grid gap-3 rounded-xl border border-border p-3 sm:grid-cols-3">
