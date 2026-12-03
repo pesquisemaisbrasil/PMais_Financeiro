@@ -1045,6 +1045,20 @@ def test_the_reads_of_the_new_routes_follow_the_contract(
         None,
         None,
     ]
+    # o que a baixa usa (fase 1): o dia do Connect vira meia-noite UTC, como na entrevista
+    first = connect.list_advances(12)[0]
+    assert (first.advance_id, first.interviewer_id, first.project_id, first.amount) == (
+        31,
+        87,
+        12,
+        Decimal("105.00"),
+    )
+    assert (first.launched_at, first.due_on, first.status) == (
+        datetime(2026, 11, 25, tzinfo=UTC),
+        date(2026, 12, 10),
+        "to_pay",
+    )
+    assert [b.totalToPay for b in connect.balances(12)] == [Decimal("1000.00"), Decimal("300.00")]
 
 
 # ---- Revisão de 01/12 ----

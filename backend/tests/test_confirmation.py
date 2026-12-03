@@ -26,7 +26,7 @@ from models.reference import (
 from models.user import User
 from services import payments
 from services.auth import create_access_token
-from services.connect_gateway import ConnectPayable, ConnectProject
+from services.connect_gateway import ConnectAdvance, ConnectPayable, ConnectProject
 from tests.conftest import TOTP_SECRET
 from tests.fakes import FakeConnect
 from tests.test_receipts import (  # noqa: F401
@@ -402,9 +402,15 @@ def test_a_lost_request_is_sent_again_with_the_same_key(
 @pytest.mark.parametrize(
     ("code", "message"),
     [
-        ("already_paid", "O Connect já tinha essas entrevistas como pagas"),
+        (
+            "already_paid",
+            "O Connect já tinha como pago o que este Pix paga (entrevistas ou adiantamento)",
+        ),
         ("duplicate_e2e", "O Connect já recebeu esse Pix em outra baixa"),
-        ("amount_mismatch", "O valor do Pix não bate com a soma das entrevistas no Connect"),
+        (
+            "amount_mismatch",
+            "O valor do Pix não bate com a soma das entrevistas e do adiantamento no Connect",
+        ),
         (
             "covered_by_advance",
             "O Connect diz que o adiantamento já pagou alguma dessas entrevistas",
@@ -995,6 +1001,48 @@ def test_the_people_of_the_payable_show_who_was_paid_and_when(
     assert [i["paidOn"] for i in shown] == ["2026-02-03", "2026-02-03", None, None, None]
 
 
+def test_a_pix_of_the_advance_marks_the_advance_line_of_the_person(
+    client: TestClient,
+    db_session: Session,
+    project: ProjectRef,
+    auth: dict[str, str],
+    connect: FakeConnect,
+    payable_world: dict[str, object],
+) -> None:
+    # fase 1: na conta Do Connect a pessoa tem a linha das entrevistas e a do adiantamento
+    payable: Payable = payable_world["payable"]  # type: ignore[assignment]
+    account: BankAccount = payable_world["account"]  # type: ignore[assignment]
+    method: PaymentMethod = payable_world["method"]  # type: ignore[assignment]
+    payable.amount = Decimal("145.00")
+    interviews, advance_line = add_people(db_session, payable, (87, "40.00"), (87, "105.00"))
+    advance_line.documentType = "Adiantamento"
+    db_session.commit()
+    add_items(db_session, project, "40.00")
+    connect.advances = [
+        ConnectAdvance(
+            advance_id=31,
+            interviewer_id=87,
+            project_id=12,
+            amount=Decimal("105.00"),
+            launched_at=datetime(2025, 12, 20, tzinfo=UTC),
+            due_on=date(2026, 2, 10),
+            status="to_pay",
+            paid_on=None,
+            updated_at=datetime(2026, 1, 1, tzinfo=UTC),
+        )
+    ]
+    batch = open_linked(client, project, auth, payable)
+    send(client, project, auth, batch, pdf(text(IN_PROJECT, "105,00", "E1", day="02/02/2026")))
+
+    confirm(client, project, auth, batch, bankAccountId=account.id, paymentMethodId=method.id)
+
+    db_session.refresh(interviews)
+    db_session.refresh(advance_line)
+    # o Pix de 105 pagou o adiantamento: a linha das entrevistas (40) continua a pagar
+    assert [o.advance_ids for o in connect.orders] == [[31]]
+    assert (interviews.paidOn, advance_line.paidOn) == (None, date(2026, 2, 2))
+
+
 # ---- Despachante em segundo plano ----
 
 
@@ -1103,7 +1151,10 @@ def test_a_refusal_warns_the_team_and_shows_in_the_list_of_all_projects(
     (notice,) = [n for n in client.get("/notifications", headers=auth).json()]
     assert notice["type"] == "payment_refused"
     assert notice["title"] == "O Connect recusou uma baixa"
-    assert notice["body"] == "O Connect já tinha essas entrevistas como pagas"
+    assert (
+        notice["body"]
+        == "O Connect já tinha como pago o que este Pix paga (entrevistas ou adiantamento)"
+    )
     assert notice["link"] == "/divergencias"
     (row,) = client.get("/finance/divergences", headers=auth).json()
     assert (row["projectTitle"], row["code"], row["keyMasked"]) == (
