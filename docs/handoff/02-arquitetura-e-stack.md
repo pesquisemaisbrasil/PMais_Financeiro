@@ -192,6 +192,9 @@ Segredo novo entra em `core/config.py` e no `.env.example` (com valor `change-me
 | `CONNECT_BASE_URL`, `CONNECT_CLIENT_ID`, `CONNECT_CLIENT_SECRET` | não | vazio | Conta de serviço do Financeiro na API do Connect (`/oauth/token` + `/integrations/v1`). Sem as três, o Connect fica "fora do ar" para o Financeiro. Em produção, só HTTPS. O segredo é mostrado uma vez pelo Connect |
 | `CONNECT_WRITES_ENABLED` | não | `false` | Escrita no Connect (baixa, cancelamento, chave completa). Ligada só na virada ([ADR 0031](../architecture/adr/0031-integracao-com-o-connect-contrato-copiado-e-trava-de-escrita.md)) |
 | `CONNECT_NETWORK`, `CONNECT_ALIAS` | não | vazio, `financeiro-prod-api` | Só no `deploy/.env`: a rede Docker interna do Connect (`pmais-integracao-prod`) e o nome da API do Financeiro nela, que o Connect usa no webhook |
+| `CONNECT_PROJECTS_SYNC_SECONDS` | não | `0` | A cada quantos segundos buscar no Connect os projetos que mudaram (a criação lá não gera evento). 0 desliga |
+| `CONNECT_PAYROLL_ENABLED` | não | `false` | Na mesma busca, a folha do Connect vira conta a pagar "Do Connect" (`services/connect_payroll.py`). Ligar só na virada ou quando a folha sair do sistema antigo |
+| `CONNECT_PAYROLL_FROM` | com a folha ligada | vazio | Dia (AAAA-MM-DD) do primeiro lançamento do Connect que entra na folha: o primeiro dia sem a folha no sistema antigo. Vazio, a folha não roda |
 | `PAYMENT_DISPATCH_SECONDS` | não | `0` | Segundos entre as tentativas de reenviar ao Connect as baixas que ficaram esperando. 0 desliga o despachante (o `scripts/dispatch_payments.py` faz o mesmo na mão) |
 | `CONNECT_MODE` | não | `off` | `simulated` liga o Connect de mentira (dados fictícios), só fora de produção: para o E2E e para ver a tela sem o Connect |
 | `ENCRYPTION_KEY` | sim | — | base64 de 32 bytes, AES-256-GCM (envelope do backend). Própria do Financeiro |

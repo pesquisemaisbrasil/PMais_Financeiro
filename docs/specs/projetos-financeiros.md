@@ -6,7 +6,7 @@ Contrato da **visão financeira** do projeto: receita, custo, provisão, margem 
 
 ## Comportamento
 
-- **O projeto chega sozinho do Connect** (suspenso até a fase 6 da integração, que traz a empresa do projeto: Ajuste de 01/12), com código, nome, datas, orçamento por itens e situação. O Financeiro não cria projeto, não muda a situação e não altera o orçamento [Reunião 21/10 3:00, 33:26; E5].
+- **O projeto chega sozinho do Connect** quando a empresa do Connect dele está ligada a uma empresa daqui (Ajuste de 01/12, tarde), com código, nome, datas, orçamento por itens e situação. O Financeiro não cria projeto, não muda a situação e não altera o orçamento [Reunião 21/10 3:00, 33:26; E5].
 - **O que o financeiro completa aqui:**
   - valor vendido (receita);
   - mês de **venda** e mês de **execução**, que são diferentes: vende num ano e executa no outro [S1 08:25];
@@ -30,10 +30,12 @@ Contrato da **visão financeira** do projeto: receita, custo, provisão, margem 
 |---|---|---|
 | Lançar em projeto fechado | 409 | Projeto fechado — peça a reabertura a um administrador |
 | Fechar resultado negativo sem causa | 422 | Informe a causa do resultado negativo |
+| Projeto do P+ Connect com unidade de outra empresa | 422 | Escolha uma unidade da {empresa}: o projeto vem do P+ Connect nessa empresa |
+| Excluir projeto do P+ Connect | 409 | Projeto do P+ Connect não se exclui aqui: ele vem de lá. Inative, se precisar |
 
 ## Critérios de aceite
 
-- [ ] Um projeto criado no Connect aparece aqui sem digitação, e o financeiro só completa receita e meses (fase 6 da integração).
+- [x] Um projeto criado no Connect, de empresa ligada aqui, aparece em Cadastros sem digitação em até `CONNECT_PROJECTS_SYNC_SECONDS` (`test_the_periodic_search_asks_only_for_what_changed_since_the_last_one`); o financeiro completa o cliente, a unidade e o centro de custo (`test_the_connect_project_is_completed_here_without_changing_what_came_from_there`).
 - [ ] O relatório do projeto lista orçamento, lançado, pago, a pagar, saldo e os anexos de todos os seus lançamentos de Contas a pagar, e cada lançamento abre ao ser clicado.
 - [ ] Um projeto vendido em dez/2025 e executado em mar/2026 aparece nos dois filtros (venda e execução).
 - [ ] Incentivo marcado como "link do cliente" não gera título a pagar, mas aparece como informativo no planejado × realizado.
@@ -57,6 +59,25 @@ Origem do requisito:
 
 ## Ajustes
 
+- 2026-12-02 (**o projeto do Connect não se altera aqui e o cadastro se completa aqui**, [registro](../transcricoes/2026-12-01-plano-da-integracao-com-o-connect.md), [ADR 0031](../architecture/adr/0031-integracao-com-o-connect-contrato-copiado-e-trava-de-escrita.md)):
+  - **Chega com tudo o que o Connect manda:** número, nome, empresa, ROC, cliente do Connect, início, fim previsto, situação, prazo, valor por entrevista e orçamento. Na edição, isso aparece só para ler, em "Vem do P+ Connect".
+  - **O que não se altera aqui:**
+    - número e nome não se editam: o que vier na edição é ignorado (revisão de 02/12: uma janela aberta enquanto o Connect renomeia o projeto não trava o salvar);
+    - a situação acompanha o Connect;
+    - a unidade tem de ser da empresa do projeto (422);
+    - o projeto do Connect não se exclui (409, "Projeto do P+ Connect não se exclui aqui: ele vem de lá. Inative, se precisar").
+  - **O financeiro completa** o cliente, a unidade e o centro de custo.
+  - **A lista:**
+    - mostra a origem (**Do Connect** ou **Do Financeiro**) e **Completar cadastro**, com filtro por origem (Todas as origens, Do Connect, Do Financeiro; "completar cadastro" é só a etiqueta, não opção do filtro);
+    - a coluna Empresa mostra a empresa do projeto mesmo sem unidade.
+- 2026-12-01, tarde (**o projeto do Connect com empresa ligada entra em Cadastros**, [ADR 0031, atualização](../architecture/adr/0031-integracao-com-o-connect-contrato-copiado-e-trava-de-escrita.md)):
+  - em Cadastros → Empresas, a **Empresa no P+ Connect** (Pesquise+ ou IHEA) liga cada empresa do Connect a uma daqui;
+  - o projeto do Connect dessa empresa entra nela, com o código igual ao ID do Connect;
+  - depois só o título acompanha o Connect; o tipo, o incentivo e a situação marcados aqui não mudam (a situação passou a acompanhar o Connect em 02/12);
+  - projeto daqui com o mesmo número e sem ligação nunca é tocado;
+  - projeto sem empresa no Connect, ou de empresa não ligada, fica de fora, e o aviso de **Atualizar do Connect** diz por quê;
+  - a busca a cada `CONNECT_PROJECTS_SYNC_SECONDS` traz o projeto novo sozinha.
+  Substitui o Ajuste da manhã para os projetos de empresa ligada.
 - 2026-12-01 (**o projeto do Connect não entra nem muda nada aqui até a fase 6**, [ADR 0031](../architecture/adr/0031-integracao-com-o-connect-contrato-copiado-e-trava-de-escrita.md)): com o Connect de produção ligado, o botão criaria cerca de 1.400 projetos reais sem empresa na base importada, e o número do Connect pode coincidir com o código de um projeto do sistema antigo, até de outra empresa, trocando o título dele. Até a fase 6 da integração ligar o `company` do Connect (Pesquise+ ou IHEA) à empresa daqui, a sincronização só preenche o espelho dos comprovantes e o botão sai de Cadastros. O `make conferir-connect` mostra quantos números coincidem.
 - 2026-10-21: o projeto **fica no Connect** e o supervisor administra tudo lá ([decisões do PO após a reunião de 21/10](../transcricoes/2026-10-21-decisoes-pos-reuniao.md), D4). O ciclo de vida e a aprovação do orçamento descritos aqui precisam ser revistos (pergunta Q16, resolvida em 23/10: ver o ajuste abaixo).
 - 2026-10-23: **resolvida a Q16.** O ciclo de vida do projeto, o orçamento por itens e o gasto ficam no **Connect**, com o papel de **coordenador** (cria o projeto, atribui o supervisor, muda orçamento e preço com histórico e lança o gasto dos itens que não são entrevista); o supervisor só lança entrevistas nos projetos atribuídos ([decisões do PO](../transcricoes/2026-10-23-respostas-do-financeiro-e-decisoes-do-po.md), E1 a E5). Este spec deve ser reduzido à **visão financeira** do projeto (receita, custo, provisão, margem), sem ciclo de vida próprio.

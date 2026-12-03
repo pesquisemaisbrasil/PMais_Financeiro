@@ -30,12 +30,13 @@
 | 7 | **Verificação em duas etapas** obrigatória nas contas da empresa, se o Google e a Microsoft voltarem | João | O login por SSO | PF-51 |
 | 8 | **Validação das telas** de Contas a receber, Fluxo de caixa e DRE, e o vínculo das contas com as linhas do DRE | Vivi | Fechar a PF-65 e a parte do DRE | PF-65, PF-76 |
 | 9 | **Quem vê quais empresas** (Q65): o admin já escolhe em Acessos | Vivi | Configurar o acesso de cada pessoa no servidor | — |
+| 9b | **Evento na criação de projeto** no Connect (`project.changed` ou `project.created` no outbox da integração): hoje só a busca periódica traz o projeto novo | Time do Connect (João) | O projeto novo aparecer na hora, sem esperar a busca | — |
 | 10 | **Confirmar no PR da integração** as decisões que os docs do Connect dão como tomadas (Q4, Q63 e Q66) e a ordem das fases | João | Seguir com as fases 1 a 6 sem refazer | — |
 | 11 | **Começar a usar só o sistema novo** (Q68): zerar e importar de novo, ou completar as baixas | Bruno, João e Marco | Atualizar os dados desde 23/11 e a equipe largar o sistema antigo | — |
 
 ## O que dá para fazer sem esperar ninguém
 
-0. **Integração com o Connect, fases 1 a 6** (ordem do plano do Connect, [ADR 0031](../architecture/adr/0031-integracao-com-o-connect-contrato-copiado-e-trava-de-escrita.md)): 1 adiantamento na baixa (`advanceIds`, saldo por pessoa); 2 webhook, feed a cada 5 min e conferência diária; 3 orçamento, ROC e situação do projeto, diária, NF pendente e chave trocada; 4 desfazer baixa; 5 registro das chamadas e roteiro da virada; 6 empresa, cliente e datas do projeto e a devolução do lançamento. **Condição da virada, fora do plano do Connect:** o lançamento do Connect virar conta a pagar (lançamento agrupado) e a planilha de pagamentos com a chave completa (`payment-data`, só em memória).
+0. **Integração com o Connect, fases 1 a 6** (ordem do plano do Connect, [ADR 0031](../architecture/adr/0031-integracao-com-o-connect-contrato-copiado-e-trava-de-escrita.md)): 1 adiantamento na baixa (`advanceIds`, saldo por pessoa); 2 webhook, feed a cada 5 min e conferência diária; 3 orçamento, ROC e situação do projeto, diária, NF pendente e chave trocada; 4 desfazer baixa; 5 registro das chamadas e roteiro da virada; 6 empresa, cliente e datas do projeto e a devolução do lançamento. **Condição da virada, fora do plano do Connect:** a planilha de pagamentos com a chave completa (`payment-data`, só em memória). O lançamento do Connect virar conta a pagar (lançamento agrupado) foi antecipado em 03/12 ([Ajuste do spec](../specs/contas-a-pagar.md#ajustes)), só com leitura.
 1. **Notas e RPA, a conferência das notas do portal** (PF-68): importar o arquivo exportado do portal, quando o Bruno mandar um (fica em `importar/`, fora do git; os testes usam dados inventados).
 2. **Débitos pequenos:** os anexos ainda não têm antivírus nem a rotina de troca da `FILES_MASTER_KEY`.
 

@@ -293,6 +293,84 @@ O time do Connect publicou o lado dele completo e um plano em fases para o nosso
 3. Com a escrita travada, **Confirmar baixa** de um PDF do Connect responde "A baixa pelo P+ Connect ainda não está ligada" e nada muda.
 4. Em Cadastros → Projetos não há mais **Atualizar do Connect** até a fase 6: o projeto do Connect não entra nem muda nada nesta lista. O **Trazer do Connect** da janela de comprovantes continua.
 
+## Projetos do Connect em Cadastros (01/12/2026, tarde)
+
+A parte 1 da fase 6 da integração, antecipada a pedido do Bruno ([registro](../transcricoes/2026-12-01-plano-da-integracao-com-o-connect.md)):
+- o projeto do Connect com empresa ligada entra em Cadastros → Projetos;
+- a busca a cada `CONNECT_PROJECTS_SYNC_SECONDS` traz o projeto criado no Connect (o Connect não avisa a criação);
+- o botão **Atualizar do Connect** voltou.
+
+**Como testar** (Connect e Financeiro na máquina, [guia](../operations/testar-com-o-connect-local.md)):
+
+1. Em Cadastros → Empresas, escolha a **Empresa no P+ Connect** de cada empresa.
+2. Em Cadastros → Projetos, **Atualizar do Connect**: os projetos de empresa ligada entram, e o aviso diz o que ficou de fora (sem empresa, empresa não ligada, número que já existe aqui).
+3. Crie um projeto nas telas do Connect (`http://localhost:3000`) com a empresa preenchida: em até 30 s ele aparece em Cadastros → Projetos.
+4. Em `backend/`: `pytest tests/test_connect_projects.py`; em `frontend/`: `npx playwright test e2e/projetos-do-connect.spec.ts`.
+5. **(02/12)** Em Cadastros → Projetos:
+   - o projeto do Connect tem a etiqueta **Do Connect**, e o filtro **Origem** separa os do Connect dos do Financeiro;
+   - na edição, o que veio do Connect aparece só para ler, e número e nome não se editam;
+   - a unidade oferece só as da empresa do projeto, e não há **Excluir**;
+   - com cliente, unidade e centro de custo preenchidos, a etiqueta **Completar cadastro** some.
+6. **(02/12)** Em Relatórios → Relatório do projeto, o filtro **Origem** mostra só os projetos do Connect ou só os do Financeiro.
+
+## A conta bancária com o código em todo lugar (02/12/2026)
+
+Pedido do Bruno ([registro](../transcricoes/2026-12-01-plano-da-integracao-com-o-connect.md)): a conta bancária aparece como **código · nome** ("1 · Banco Itaú"), com o código do sistema antigo. Havia "Banco Itau" (IHEA) e "Banco Itaú" (Pesquise Mais), e uma baixa foi procurada na conta errada.
+
+**Como testar:**
+
+1. Dê uma baixa numa conta a pagar: a escolha da conta mostra "1 · Banco Itaú", e o histórico e as baixas da conta também.
+2. Em Conferência bancária, a escolha da conta, o Importar extrato, o Saldo do mês, o Extrato × sistema (e o Excel dele) e o Fechamento (e a planilha da contabilidade) mostram o código.
+3. O mesmo em Contas a receber, Enviar comprovantes, Carregar incentivos, Importar relatório do sistema antigo, Fluxo de caixa e na busca do topo.
+4. Conta sem código (cadastrada aqui sem o código antigo) aparece só com o nome.
+5. Testes: `pytest tests/test_bank_account_label.py` e `npx playwright test e2e/conferencia-bancaria.spec.ts`.
+
+## Conferência bancária: extrato grande, período de Contas a pagar e tabelas que ordenam (02/12/2026)
+
+O Bruno importou o extrato real do Itaú (5.178 linhas, de 03/11 a 30/11) e a Conferência ficou com 0 linhas: a tela esperava as sugestões em lote, que eram buscadas uma linha por vez e passavam de 4 minutos. Agora a lista aparece logo, as sugestões chegam à parte e são lidas de uma vez para todas as linhas, com as mesmas regras ([Ajuste de 02/12](../specs/bancos-e-conciliacao.md#ajustes)).
+
+**Como testar:**
+
+1. Importe um extrato grande (um mês inteiro da conta principal) em Conferência bancária.
+2. A lista aparece em poucos segundos, com o selo Sugestão ou Sem par em cada linha pendente.
+3. O botão Aceitar sugestões aparece quando há sugestões seguras no período, e a janela dele lista as mesmas de antes.
+4. O período é o mesmo de Contas a pagar: a tela abre em **Tudo**; escolha **Mês** e ela mostra o mês do último extrato importado (novembro, no extrato do Itaú). As setas andam um mês, um dia ou uma semana, conforme a visão, e a data abre o calendário.
+5. Extrato × sistema, Saldo do mês e Fechamento abrem no mês do último extrato (novembro, no extrato do Itaú), não no mês de hoje.
+6. Clique no título de qualquer coluna das tabelas da Conferência: ordena, e o segundo clique inverte. Na lista do extrato a ordem vale para todas as páginas (ordene por Valor e vá para a página 2).
+7. No Saldo do mês, as colunas de valor têm a mesma largura e ficam juntas; A conferir não fica solta na borda.
+8. Testes: `pytest tests/test_bank_reconciliation.py tests/test_bank_statements.py` e `npx playwright test e2e/conferencia-bancaria.spec.ts e2e/fechamento.spec.ts`.
+
+## Todas as tabelas ordenam pelas colunas (02/12/2026)
+
+Pedido do Bruno: "as tabelas têm que sempre ter colunas ordenadas" ([registro](../transcricoes/2026-12-01-plano-da-integracao-com-o-connect.md)). Toda tabela do sistema passou a ordenar pelo título da coluna, como Cadastros, Contas a pagar e a Conferência bancária: Início (fluxo previsto e próximos vencimentos), Divergências, Notas e RPA, Relatório do projeto (a lista e as contas de cada projeto), Fluxo de caixa (períodos, contas e o detalhe do período), Recebimentos × ano, DRE e Fluxo mensal, Incentivos, Acessos (computadores e pessoas), Demandas, Solicitações e, em Contas a pagar e a receber, as janelas de importação (planilha e relatório do sistema antigo), comprovantes, comprovantes de incentivo, edição em lote, pessoas do lançamento, repetição, recebimentos e Inadimplência. A regra ficou no [padrão de interface](../handoff/05-padroes-frontend-e-ui.md).
+
+**Como testar:**
+
+1. Em qualquer tabela, clique no título de uma coluna: ordena do menor para o maior (ou de A a Z), e o segundo clique inverte. A seta ao lado do título mostra a ordem.
+2. Valor ordena como número (o negativo antes do zero), data como data e texto sem pesar acento; vazio vai para o fim.
+3. No Início, Semana ordena pela data (a semana que vira o ano fica no lugar certo).
+4. No DRE e no Fluxo mensal, com Mostrar as contas: o clique ordena os grupos e as contas dentro de cada linha; as linhas do relatório (receita, deduções, ..., lucro líquido) não saem do lugar.
+5. Em Nova conta a pagar → Repetir esta conta → Simular, ordene por Valor e mude um valor: a linha não pula de lugar enquanto se digita.
+6. Em Contas a receber → Inadimplência, cada cliente tem o cabeçalho (Descrição, Vencimento, Atraso, Faixa, Em aberto), e a ordem escolhida vale para todos.
+7. Testes: `npx vitest run src/lib/sort.test.ts` e a suíte E2E.
+
+## Folha do Connect em Contas a pagar e quem deu a baixa (03/12/2026)
+
+Pedidos do Bruno ([registro](../transcricoes/2026-12-03-folha-do-connect-e-detalhes-da-baixa.md)):
+- a folha lançada no Connect chega sozinha em Contas a pagar: um lançamento **Do Connect** por projeto e data de pagamento, com uma linha por pessoa ([Ajuste de 03/12](../specs/contas-a-pagar.md#ajustes)). Só leitura: a baixa continua pelo PDF de comprovantes, travada até a virada;
+- na aba **Baixas** da conta, cada baixa diz quem a lançou e quando.
+
+**Como testar** (Connect e Financeiro na máquina, [guia](../operations/testar-com-o-connect-local.md)):
+
+1. No `backend/.env`, `CONNECT_PAYROLL_ENABLED=true` e `CONNECT_PAYROLL_FROM=2026-12-01` (desligada por padrão; no servidor, só na virada, com o primeiro dia sem a folha no sistema antigo). Em Cadastros → Projetos, abra o projeto do Connect e preencha **unidade** e **centro de custo**. Sem os dois, a folha espera.
+2. Lance entrevistas nesse projeto nas telas do Connect (`http://localhost:3000`).
+3. Em até 30 s, em Contas a pagar → aba **Do Connect**, aparece "Entrevistadores do Connect · <número> <nome>", com o vencimento do Connect, o plano de contas 006.047 e a forma PIX. Abra as pessoas: uma linha por entrevistador, com o valor somado, NF/RPA e a situação da nota.
+4. Lance mais uma entrevista com a mesma data de pagamento: a conta soma, sem criar outra. Devolva ou remova entrevistas no Connect: o valor cai; tudo devolvido, a conta fica cancelada.
+5. Entrevista que o adiantamento pagou inteira, ou já paga no Connect, não entra.
+6. Em qualquer conta com baixa, aba **Baixas**: "Lançada por <nome> em dd/mm/aaaa hh:mm:ss" (no estorno, "Lançado por").
+7. Abra a conta Do Connect, aba **Histórico**: "Lançada pelo P+ Connect" e cada mudança, com "P+ Connect" como autor. Mude a unidade do projeto em Cadastros: a conta (sem baixa) muda junto. Entrevista lançada antes do `CONNECT_PAYROLL_FROM` não entra.
+8. Testes: `pytest tests/test_connect_payroll.py tests/test_payables.py` e `npx playwright test e2e/contas-a-pagar.spec.ts`.
+
 ## Como testar
 
 Cada módulo, ao ser entregue, ganha aqui o roteiro manual de teste (como no roadmap do Connect).
