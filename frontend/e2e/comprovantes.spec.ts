@@ -56,6 +56,17 @@ test("enviar o PDF de comprovantes, conferir e confirmar a baixa", async ({ page
   await expect(dialog.getByText("Maria Exemplo").first()).toBeVisible();
   await expect(dialog.getByText("mar***@exemplo.com").first()).toBeVisible();
   await expect(dialog.getByText(KEY_IN_PROJECT)).toHaveCount(0); // a chave inteira nunca aparece
+  // saldo da pessoa no Connect (fase 1, Q63): só para conferir, a baixa segue os comprovantes
+  const balances = dialog.getByRole("region", { name: "Saldo no Connect" });
+  // feito, já pago, adiantado, adiantamento a pagar e total do Connect simulado, nas colunas certas
+  await expect(balances.getByRole("row", { name: /Maria Exemplo/ }).getByRole("cell")).toHaveText([
+    /Maria Exemplo/,
+    /R\$\s120,00/,
+    /R\$\s80,00/,
+    /R\$\s0,00/,
+    /R\$\s0,00/,
+    /R\$\s40,00/,
+  ]);
   await dialog.getByRole("tab", { name: /Fora do projeto/ }).click();
   await expect(dialog.getByText("Recebeu sem estar no projeto. Nunca é pago.")).toBeVisible();
   await dialog.getByRole("tab", { name: /Batem/ }).click();

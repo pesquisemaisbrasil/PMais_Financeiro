@@ -14,7 +14,7 @@ const REFUSED = {
   amount: "60.00",
   paidOn: "2030-05-02",
   code: "already_paid",
-  message: "O Connect já tinha essas entrevistas como pagas",
+  message: "O Connect já tinha como pago o que este Pix paga (entrevistas ou adiantamento)",
   resolvedAt: null,
   resolvedBy: null,
   resolutionNote: null,

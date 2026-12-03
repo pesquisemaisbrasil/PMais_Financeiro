@@ -1,6 +1,7 @@
 import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 import {
+  balanceName,
   connectNumber,
   countByTab,
   linkedConnectProject,
@@ -149,5 +150,12 @@ describe("o projeto do Connect da conta", () => {
     expect(linkedConnectProject(projects, account("CARPE-DIEM"))).toBeUndefined();
     expect(linkedConnectProject(projects, account("1790"))).toBeUndefined();
     expect(connectNumber(account())).toBeNull();
+  });
+});
+
+describe("balanceName", () => {
+  it("usa o nome do Connect e, sem ele, o número da pessoa", () => {
+    expect(balanceName({ interviewerId: 87, name: "Maria Exemplo" })).toBe("Maria Exemplo");
+    expect(balanceName({ interviewerId: 87, name: null })).toBe("Entrevistador nº 87");
   });
 });
