@@ -30,7 +30,7 @@ from models.reference import (
 from models.user import User
 from services import connect_payroll, connect_sync
 from services import payable as payable_service
-from services.connect_gateway import ConnectPayable, ConnectUnavailable
+from services.connect_gateway import ConnectAdvance, ConnectPayable, ConnectUnavailable
 from tests.fakes import FakeConnect
 
 NOW = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
@@ -437,3 +437,98 @@ def test_someone_already_in_another_payable_gets_name_and_invoice_in_the_new_one
     connect.payables.append(item(2, 87, "40.00", SECOND, minutes=5))
     assert sync(db_session, connect).created == 1
     assert people(payables(db_session)[SECOND]) == {87: ("Ana Exemplo", "40.00", "NF", "Recebida")}
+
+
+def advance(number: int, person: int, amount: str, due: date = FIRST, **kw: Any) -> ConnectAdvance:
+    return ConnectAdvance(
+        advance_id=number,
+        interviewer_id=person,
+        project_id=12,
+        amount=Decimal(amount),
+        launched_at=kw.get("launched", datetime(2026, 12, 1, tzinfo=UTC)),
+        due_on=due,
+        status=kw.get("status", "to_pay"),
+        paid_on=None,
+        updated_at=NOW + timedelta(minutes=kw.get("minutes", 0)),
+    )
+
+
+def test_the_advance_to_pay_is_its_own_line_of_the_person(
+    db_session: Session, world: dict[str, Any], connect: FakeConnect
+) -> None:
+    # decisão do Bruno de 03/12: o adiantamento entra na conta do vencimento dele, em linha à parte
+    connect.payables = [item(1, 87, "40.00"), item(2, 91, "150.00")]
+    connect.advances = [
+        advance(31, 87, "105.00"),
+        advance(32, 91, "50.00", status="paid"),  # já pago: fica fora
+        advance(33, 100, "70.00", launched=datetime(2026, 11, 30, tzinfo=UTC)),  # antes do corte
+        advance(34, 100, "20.00", due=SECOND),
+    ]
+    done = sync(db_session, connect, incremental=False)
+    assert done.created == 2
+    found = payables(db_session)
+    first = found[FIRST]
+    lines = sorted(
+        (i.connect_interviewer_id, i.documentType, i.name, str(i.amount), i.invoiceStatus)
+        for i in first.items
+    )
+    assert lines == [
+        (87, "Adiantamento", "Ana Exemplo", "105.00", None),
+        (87, "NF", "Ana Exemplo", "40.00", "Recebida"),
+        (91, "NF", "Bruno Exemplo", "150.00", "Pendente"),
+    ]
+    # duas pessoas, mesmo com três linhas; o total soma o adiantamento
+    assert (first.payeeName, first.amount) == ("2 entrevistadores", Decimal("295.00"))
+    assert [(i.documentType, str(i.amount)) for i in found[SECOND].items] == [
+        ("Adiantamento", "20.00")
+    ]
+    # o adiantamento pago numa rodada seguinte sai da conta; a entrevista da pessoa fica
+    connect.advances[0] = advance(31, 87, "105.00", status="paid", minutes=5)
+    assert sync(db_session, connect).updated == 1
+    first = payables(db_session)[FIRST]
+    assert sorted((i.connect_interviewer_id, i.documentType) for i in first.items) == [
+        (87, "NF"),
+        (91, "NF"),
+    ]
+    assert first.amount == Decimal("190.00")
+
+
+def test_an_advance_removed_in_the_connect_leaves_the_payable(
+    db_session: Session, world: dict[str, Any], connect: FakeConnect
+) -> None:
+    connect.payables = [item(1, 87, "40.00")]
+    connect.advances = [advance(31, 87, "105.00")]
+    sync(db_session, connect, incremental=False)
+    assert payables(db_session)[FIRST].amount == Decimal("145.00")
+    connect.advances = []  # apagado no Connect: some da lista, que vem inteira
+    assert sync(db_session, connect).updated == 1
+    first = payables(db_session)[FIRST]
+    assert ([i.documentType for i in first.items], first.amount) == (["NF"], Decimal("40.00"))
+
+
+def test_the_advance_waits_while_the_person_has_an_open_interview_before_the_cutoff(
+    db_session: Session, world: dict[str, Any], connect: FakeConnect
+) -> None:
+    # Q79: o Connect usa o adiantamento na entrevista mais antiga sem baixa, e não sabe do que o
+    # sistema antigo pagou; o adiantamento da pessoa espera para não sair duas vezes
+    november = datetime(2026, 11, 20, tzinfo=UTC)
+    connect.payables = [
+        item(1, 87, "40.00"),
+        item(2, 87, "30.00", status="covered", covered="30.00", launched=november),
+        item(3, 91, "150.00"),
+    ]
+    connect.advances = [advance(31, 87, "105.00"), advance(32, 91, "50.00")]
+    done = sync(db_session, connect, incremental=False)
+    first = payables(db_session)[FIRST]
+    assert sorted((i.connect_interviewer_id, i.documentType) for i in first.items) == [
+        (87, "NF"),
+        (91, "Adiantamento"),
+        (91, "NF"),
+    ]
+    assert (done.held, first.amount) == (1, Decimal("240.00"))
+    # a equipe marca no Connect a entrevista antiga como paga: o adiantamento entra
+    connect.payables[1] = item(2, 87, "30.00", status="paid", launched=november, minutes=5)
+    assert sync(db_session, connect).updated == 1
+    first = payables(db_session)[FIRST]
+    assert (87, "Adiantamento") in {(i.connect_interviewer_id, i.documentType) for i in first.items}
+    assert first.amount == Decimal("345.00")

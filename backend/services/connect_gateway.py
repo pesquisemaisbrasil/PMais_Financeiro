@@ -22,7 +22,7 @@ from core.config import (
     CONNECT_WRITES_ENABLED,
     ENVIRONMENT,
 )
-from schemas.connect_contract import FiscalStatusAnswer
+from schemas.connect_contract import BalanceRow, FiscalStatusAnswer
 
 
 class ConnectUnavailable(Exception):
@@ -110,6 +110,23 @@ class ConnectPayable:
 
 
 @dataclass(frozen=True)
+class ConnectAdvance:
+    """Adiantamento do Connect (`GET /projects/{id}/advances`): a pagar ou já pago, sem nome. O
+    Financeiro o paga na mesma baixa das entrevistas (fase 1, Q63)."""
+
+    advance_id: int
+    interviewer_id: int
+    project_id: int
+    amount: Decimal
+    launched_at: datetime
+    due_on: date
+    # to_pay | paid; desconhecido = não pagar
+    status: str
+    paid_on: date | None
+    updated_at: datetime
+
+
+@dataclass(frozen=True)
 class PaymentOrder:
     payment_ref: str
     e2e_id: str
@@ -186,6 +203,15 @@ class ConnectGateway(Protocol):
         """`GET /projects/{id}/fiscal-status`: modelo fiscal e situação da nota, sem nome."""
         ...
 
+    def list_advances(self, connect_project_id: int) -> list[ConnectAdvance]:
+        """`GET /projects/{id}/advances`: os adiantamentos do projeto, a pagar e pagos."""
+        ...
+
+    def balances(self, connect_project_id: int) -> list[BalanceRow]:
+        """`GET /projects/{id}/balances`: o saldo de cada pessoa (feito, pago, adiantado, a pagar).
+        Só ids e valores."""
+        ...
+
     def match_pix_keys(self, connect_project_id: int, keys: dict[str, str]) -> dict[str, KeyMatch]:
         """`POST /pix-key-matches`: recebe {ref: chave normalizada} (até 500 por chamada) e
         devolve {ref: quem é}. Só o Connect conhece as chaves."""
@@ -228,6 +254,12 @@ class UnavailableConnect:
     def fiscal_status(self, connect_project_id: int) -> FiscalStatusAnswer:
         raise ConnectUnavailable
 
+    def list_advances(self, connect_project_id: int) -> list[ConnectAdvance]:
+        raise ConnectUnavailable
+
+    def balances(self, connect_project_id: int) -> list[BalanceRow]:
+        raise ConnectUnavailable
+
     def match_pix_keys(self, connect_project_id: int, keys: dict[str, str]) -> dict[str, KeyMatch]:
         raise ConnectUnavailable
 
@@ -267,6 +299,21 @@ class SimulatedConnect:
 
     def fiscal_status(self, connect_project_id: int) -> FiscalStatusAnswer:
         return FiscalStatusAnswer(items=[])
+
+    def list_advances(self, connect_project_id: int) -> list[ConnectAdvance]:
+        return []
+
+    def balances(self, connect_project_id: int) -> list[BalanceRow]:
+        # saldo fictício da pessoa do projeto, para a tela de comprovantes mostrar o painel
+        return [
+            BalanceRow(
+                interviewerId=87,
+                earned=Decimal("120.00"),
+                paid=Decimal("80.00"),
+                netPayable=Decimal("40.00"),
+                totalToPay=Decimal("40.00"),
+            )
+        ]
 
     def interviewer_names(self, interviewer_ids: list[int]) -> dict[int, str]:
         names = {87: "Maria Exemplo", 91: "João Exemplo"}

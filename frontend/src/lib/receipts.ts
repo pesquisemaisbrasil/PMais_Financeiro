@@ -38,9 +38,30 @@ export interface BatchProgress {
   confirmedAt: string | null;
 }
 
+/** O saldo da pessoa no Connect (`/balances`, fase 1): feito, já pago, adiantado e a pagar. */
+export interface PersonBalance {
+  interviewerId: number;
+  name: string | null;
+  earned: string;
+  paid: string;
+  advanced: string;
+  netPayable: string;
+  advanceToPay: string;
+  totalToPay: string;
+  /** O adiantamento que passou do que a pessoa fez ("0.00" quando não passou). */
+  negativeValue: string;
+}
+
+/** Quem é, no quadro do saldo: o nome do Connect ou, sem ele, o número da pessoa. */
+export function balanceName(row: Pick<PersonBalance, "interviewerId" | "name">): string {
+  return row.name ?? `Entrevistador nº ${row.interviewerId}`;
+}
+
 export interface BatchDetail extends BatchProgress {
   receipts: ReceiptRow[];
   partErrors: { partIndex: number; error: string | null }[];
+  /** null: o Connect não respondeu agora. */
+  balances: PersonBalance[] | null;
 }
 
 export interface ConfirmResult {

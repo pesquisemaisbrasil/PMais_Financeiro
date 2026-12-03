@@ -2,8 +2,9 @@
 
 from datetime import UTC, datetime
 
-from schemas.connect_contract import FiscalStatusAnswer, FiscalStatusRow
+from schemas.connect_contract import BalanceRow, FiscalStatusAnswer, FiscalStatusRow
 from services.connect_gateway import (
+    ConnectAdvance,
     ConnectPayable,
     ConnectProject,
     ConnectRefused,
@@ -37,6 +38,8 @@ class FakeConnect:
         payables: list[ConnectPayable] | None = None,
         names: dict[int, str] | None = None,
         fiscal: dict[int, tuple[str | None, str | None]] | None = None,
+        advances: list[ConnectAdvance] | None = None,
+        balance_rows: list[BalanceRow] | None = None,
     ) -> None:
         self.known = known or {}
         self.down = down
@@ -45,6 +48,8 @@ class FakeConnect:
         self.names = names or {}
         # {pessoa: (modelo fiscal, situação da nota)} de todos os projetos
         self.fiscal = fiscal or {}
+        self.advances = advances or []
+        self.balance_rows = balance_rows or []
         self.refuse: str | None = None
         self.lose_response = False
         self.lose_request = False
@@ -106,6 +111,14 @@ class FakeConnect:
                 if i in people
             ]
         )
+
+    def list_advances(self, connect_project_id: int) -> list[ConnectAdvance]:
+        self._check()
+        return [a for a in self.advances if a.project_id == connect_project_id]
+
+    def balances(self, connect_project_id: int) -> list[BalanceRow]:
+        self._check()
+        return list(self.balance_rows)
 
     def interviewer_names(self, interviewer_ids: list[int]) -> dict[int, str]:
         self._check()

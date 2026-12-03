@@ -32,6 +32,7 @@ from pydantic import BaseModel, ValidationError
 
 from schemas.connect_contract import (
     AdvancesAnswer,
+    BalanceRow,
     BalancesAnswer,
     BudgetAnswer,
     ErrorAnswer,
@@ -51,6 +52,7 @@ from schemas.connect_contract import (
     TokenAnswer,
 )
 from services.connect_gateway import (
+    ConnectAdvance,
     ConnectBadAnswer,
     ConnectPayable,
     ConnectProject,
@@ -417,6 +419,27 @@ class HttpConnect:
         """`GET /projects/{id}/fiscal-status`: modelo fiscal e situação da nota, sem nome."""
         path = f"/projects/{connect_project_id}/fiscal-status"
         return _read(FiscalStatusAnswer, self._get(path, {}))
+
+    def list_advances(self, connect_project_id: int) -> list[ConnectAdvance]:
+        answer = self.project_advances(connect_project_id)
+        return [
+            ConnectAdvance(
+                advance_id=a.advanceId,
+                interviewer_id=a.interviewerId,
+                project_id=answer.projectId,
+                amount=a.amount,
+                # como na entrevista: o dia do Connect fica como meia-noite UTC no espelho
+                launched_at=_midnight(a.launchedOn),
+                due_on=a.dueOn or a.launchedOn,
+                status=a.status,
+                paid_on=a.paidOn,
+                updated_at=a.updatedAt,
+            )
+            for a in answer.items
+        ]
+
+    def balances(self, connect_project_id: int) -> list[BalanceRow]:
+        return self.project_balances(connect_project_id).items
 
     def events_page(self, after: int = 0, limit: int = 500) -> EventsPage:
         """`GET /events`: os eventos do webhook, em ordem de `seq`. Só traz eventos com 5 s ou

@@ -72,14 +72,17 @@ def _payroll_round(db: Session, gateway: ConnectGateway, full: bool) -> None:
         db, gateway, incremental=not full, launched_from=CONNECT_PAYROLL_FROM
     )
     # só números; o que espera cadastro aparece uma vez por dia, não a cada rodada
-    if payroll.created or payroll.updated or (full and (payroll.waiting or payroll.frozen)):
+    waiting = payroll.waiting or payroll.frozen or payroll.held
+    if payroll.created or payroll.updated or (full and waiting):
         logger.info(
             "Folha do Connect: %d contas novas, %d mudaram, %d projetos esperando cadastro ou "
-            "encerrados, %d contas com baixa ou de mês fechado (não mudam)",
+            "encerrados, %d contas com baixa ou de mês fechado (não mudam), %d pessoas com o "
+            "adiantamento esperando (entrevista de antes do corte sem baixa no Connect)",
             payroll.created,
             payroll.updated,
             payroll.waiting,
             payroll.frozen,
+            payroll.held,
         )
 
 

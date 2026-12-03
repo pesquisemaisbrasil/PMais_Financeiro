@@ -37,11 +37,19 @@ APPLIED = "aplicada"
 REFUSED = "recusada"
 
 REFUSAL_MESSAGES = {
-    "already_paid": "O Connect já tinha essas entrevistas como pagas",
+    "already_paid": (
+        "O Connect já tinha como pago o que este Pix paga (entrevistas ou adiantamento)"
+    ),
     "duplicate_e2e": "O Connect já recebeu esse Pix em outra baixa",
-    "amount_mismatch": "O valor do Pix não bate com a soma das entrevistas no Connect",
-    "mixed_interviewer": "O Connect achou entrevistas de outra pessoa ou de outro projeto",
-    "not_payable": "O Connect não considera essas entrevistas prontas para pagar",
+    "amount_mismatch": (
+        "O valor do Pix não bate com a soma das entrevistas e do adiantamento no Connect"
+    ),
+    "mixed_interviewer": (
+        "O Connect achou entrevistas ou adiantamento de outra pessoa ou de outro projeto"
+    ),
+    "not_payable": (
+        "O Connect não considera prontos para pagar as entrevistas ou o adiantamento deste Pix"
+    ),
     "idempotency_conflict": "O Connect já tem um pedido diferente com essa mesma referência",
     # adiantamento (relatório do Connect, seção 4.4): sempre divergência para uma pessoa olhar
     "covered_by_advance": "O Connect diz que o adiantamento já pagou alguma dessas entrevistas",
@@ -63,8 +71,8 @@ def _order(db: Session, request: PaymentRequest, receipt: PaymentReceipt) -> Pay
     assert batch is not None and batch.confirmed_by_user_id is not None
     project = db.get(ProjectRef, batch.project_ref_id)
     assert project is not None
-    interviews = (
-        db.query(ConnectPayableItem.connect_interview_id)
+    items = (
+        db.query(ConnectPayableItem.connect_interview_id, ConnectPayableItem.connect_advance_id)
         .join(ReceiptAllocation, ReceiptAllocation.payable_item_id == ConnectPayableItem.id)
         .filter(ReceiptAllocation.receipt_id == receipt.id)
         .order_by(ConnectPayableItem.id)
@@ -78,8 +86,10 @@ def _order(db: Session, request: PaymentRequest, receipt: PaymentReceipt) -> Pay
         connect_project_id=project.connect_project_id,
         amount=Decimal(receipt.amount),
         paid_on=receipt.paidOn,
-        interview_ids=[row[0] for row in interviews],
+        interview_ids=[interview for interview, _ in items if interview is not None],
         confirmed_by_user_id=batch.confirmed_by_user_id,
+        # o adiantamento pago pelo mesmo Pix (fase 1, Q63)
+        advance_ids=[advance for _, advance in items if advance is not None],
     )
 
 
