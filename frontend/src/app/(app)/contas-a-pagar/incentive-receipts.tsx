@@ -2,8 +2,9 @@
 
 import { CheckCheck, X } from "lucide-react";
 import { useState } from "react";
-import { Field, FormError, NUM, TD, TH, Tag } from "@/components/finance";
+import { Field, FormError, NUM, TD, Tag } from "@/components/finance";
 import { FilePicker } from "@/components/FilePicker";
+import { SortHead, useSort } from "@/components/RecordParts";
 import { SearchSelect as Choice } from "@/components/SearchSelect";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
@@ -25,11 +26,41 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
 import { confirmIncentiveReceipts, previewIncentiveReceipts } from "@/lib/api";
-import { brl, formatDate, plural, type PayableRow, type ReceiptMatch, type Reference } from "@/lib/payables";
+import {
+  brl,
+  formatDate,
+  plural,
+  type PayableRow,
+  type ReceiptExtra,
+  type ReceiptMatch,
+  type ReceiptMatchItem,
+  type Reference,
+} from "@/lib/payables";
+import { arrange, type SortValue } from "@/lib/sort";
 import { useFormAction } from "@/lib/use-form-action";
 import { cn } from "@/lib/utils";
+import { bankAccountLabel } from "@/lib/bank";
+
+type ItemColumn = "name" | "pix" | "amount" | "receipt" | "status";
+type ExtraColumn = "file" | "pix" | "amount" | "message";
+
+function itemValue(item: ReceiptMatchItem, column: ItemColumn): SortValue {
+  if (column === "name") return item.name;
+  if (column === "pix") return item.pixMasked;
+  if (column === "amount") return Number(item.amount);
+  if (column === "receipt") return item.receiptAmount === null ? null : Number(item.receiptAmount);
+  return item.statusText;
+}
+
+/** O comprovante ordena pelo arquivo e pela página ("pág. 2" antes de "pág. 10"). */
+function extraValue(extra: ReceiptExtra, column: ExtraColumn): SortValue {
+  if (column === "file") return `${extra.file} ${extra.page}`;
+  if (column === "pix") return extra.pixMasked;
+  if (column === "amount") return extra.amount === null ? null : Number(extra.amount);
+  return extra.message;
+}
 
 const STATUS_COLOR = {
   bate: "verde",
@@ -59,6 +90,8 @@ export function IncentiveReceiptsDialog({
   const [files, setFiles] = useState<File[]>([]);
   const [match, setMatch] = useState<ReceiptMatch | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [itemSort, changeItemSort] = useSort<ItemColumn>();
+  const [extraSort, changeExtraSort] = useSort<ExtraColumn>();
   const companyId = reference.companies.find((company) => company.name === row.companyName)?.id;
   const accounts = reference.bankAccounts.filter((account) => account.companyId === companyId);
   const [accountId, setAccountId] = useState(accounts.length === 1 ? String(accounts[0].id) : "");
@@ -115,7 +148,7 @@ export function IncentiveReceiptsDialog({
                 id="ir-conta"
                 value={accountId}
                 onChange={setAccountId}
-                options={accounts.map((account) => ({ id: account.id, label: account.name }))}
+                options={accounts.map((account) => ({ id: account.id, label: bankAccountLabel(account) }))}
               />
             </Field>
           </div>
@@ -173,15 +206,15 @@ export function IncentiveReceiptsDialog({
               <Table aria-label="Pessoas do lançamento">
                 <TableHeader>
                   <TableRow>
-                    <TableHead className={TH}>Pessoa</TableHead>
-                    <TableHead className={TH}>Chave Pix</TableHead>
-                    <TableHead className={cn(TH, NUM)}>Valor</TableHead>
-                    <TableHead className={cn(TH, NUM)}>Comprovante</TableHead>
-                    <TableHead className={TH}>Situação</TableHead>
+                    <SortHead label="Pessoa" column="name" sort={itemSort} onSort={changeItemSort} />
+                    <SortHead label="Chave Pix" column="pix" sort={itemSort} onSort={changeItemSort} />
+                    <SortHead label="Valor" column="amount" sort={itemSort} onSort={changeItemSort} numeric />
+                    <SortHead label="Comprovante" column="receipt" sort={itemSort} onSort={changeItemSort} numeric />
+                    <SortHead label="Situação" column="status" sort={itemSort} onSort={changeItemSort} />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {match.items.map((item) => (
+                  {arrange(match.items, itemSort, itemValue).map((item) => (
                     <TableRow key={item.itemId}>
                       <TableCell className={cn(TD, "min-w-[130px] whitespace-normal")}>{item.name}</TableCell>
                       <TableCell className={TD}>{item.pixMasked ?? "—"}</TableCell>
@@ -206,14 +239,14 @@ export function IncentiveReceiptsDialog({
                 <Table aria-label="Comprovantes que não entram">
                   <TableHeader>
                     <TableRow>
-                      <TableHead className={TH}>Comprovante que não entra</TableHead>
-                      <TableHead className={TH}>Chave Pix</TableHead>
-                      <TableHead className={cn(TH, NUM)}>Valor</TableHead>
-                      <TableHead className={TH}>Por quê</TableHead>
+                      <SortHead label="Comprovante que não entra" column="file" sort={extraSort} onSort={changeExtraSort} />
+                      <SortHead label="Chave Pix" column="pix" sort={extraSort} onSort={changeExtraSort} />
+                      <SortHead label="Valor" column="amount" sort={extraSort} onSort={changeExtraSort} numeric />
+                      <SortHead label="Por quê" column="message" sort={extraSort} onSort={changeExtraSort} />
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {match.extras.map((extra) => (
+                    {arrange(match.extras, extraSort, extraValue).map((extra) => (
                       <TableRow key={`${extra.file}-${extra.page}`}>
                         <TableCell className={cn(TD, "min-w-[160px] whitespace-normal break-all")}>
                           {extra.file}, pág. {extra.page}

@@ -13,17 +13,26 @@ import {
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { CARD, ErrorBox, NUM, PageHeader, SituationTag, TD, TH } from "@/components/finance";
+import { CARD, ErrorBox, NUM, PageHeader, SituationTag, TD, TH, situationLabel } from "@/components/finance";
 import { IndicatorCard, type IndicatorTone } from "@/components/IndicatorCard";
 import { ItemsPanel } from "@/components/ItemsPanel";
 import { PeriodPicker } from "@/components/PeriodPicker";
+import { SortHead, useSort } from "@/components/RecordParts";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ApiError, getPayable, getReference } from "@/lib/api";
-import { getIncentiveAgenda, groupByDay, overdueNotice, peopleText, type Agenda, type Bucket } from "@/lib/incentives";
+import {
+  getIncentiveAgenda,
+  groupByDay,
+  overdueNotice,
+  peopleText,
+  type Agenda,
+  type AgendaRow,
+  type Bucket,
+} from "@/lib/incentives";
 import {
   brl,
   formatDate,
@@ -34,11 +43,22 @@ import {
   type PeriodMode,
   type Reference,
 } from "@/lib/payables";
+import { arrange, type SortValue } from "@/lib/sort";
 import { cn } from "@/lib/utils";
 import { ImportDialog } from "../contas-a-pagar/import-dialog";
 import { IncentiveActions } from "./actions";
 
 type Group = "a_vencer" | "hoje" | "vencido" | "pago";
+/** Lançamento ordena pela data, que vem na frente do nome. */
+type Column = "dueDate" | "project" | "people" | "amount" | "pending" | "situation";
+
+function sortValue({ row }: { row: AgendaRow }, column: Column): SortValue {
+  if (column === "dueDate") return row.dueDate;
+  if (column === "project") return row.projectCodes.join(", ");
+  if (column === "people") return row.people;
+  if (column === "situation") return situationLabel(row.situation);
+  return Number(row[column]);
+}
 
 const MODES: { id: PeriodMode; label: string }[] = [
   { id: "dia", label: "Dia" },
@@ -84,6 +104,7 @@ export default function IncentiveAgendaPage() {
   // As pessoas de cada lançamento aberto, buscadas quando a pessoa clica na seta
   const [opened, setOpened] = useState<Record<number, PayableDetail>>({});
   const [loadingRow, setLoadingRow] = useState<number | null>(null);
+  const [sort, changeSort] = useSort<Column>();
 
   async function togglePeople(id: number) {
     if (opened[id]) {
@@ -149,6 +170,12 @@ export default function IncentiveAgendaPage() {
 
   const shownRows = data ? data.rows.filter((row) => !filter || GROUP_OF[row.situation] === filter) : [];
   const days = data ? groupByDay(shownRows, data.today) : [];
+  // sem ordem escolhida, por data (como sempre); a cor de atrasada vem do dia
+  const listed = arrange(
+    days.flatMap((day) => day.rows.map((row) => ({ row, late: day.late }))),
+    sort,
+    sortValue
+  );
   const notice = data ? overdueNotice(data.overdueAll, data.summary.vencido) : null;
   const viewLabel = data
     ? data.rangeStart && data.rangeEnd
@@ -251,79 +278,77 @@ export default function IncentiveAgendaPage() {
           <Table data-tour="lista">
             <TableHeader>
               <TableRow>
-                <TableHead className={TH}>Lançamento</TableHead>
-                <TableHead className={TH}>Projeto</TableHead>
-                <TableHead className={cn(TH, NUM)}>Pessoas</TableHead>
-                <TableHead className={cn(TH, NUM)}>Valor</TableHead>
-                <TableHead className={cn(TH, NUM)}>A pagar</TableHead>
-                <TableHead className={TH}>Situação</TableHead>
+                <SortHead label="Lançamento" column="dueDate" sort={sort} onSort={changeSort} />
+                <SortHead label="Projeto" column="project" sort={sort} onSort={changeSort} />
+                <SortHead label="Pessoas" column="people" sort={sort} onSort={changeSort} numeric />
+                <SortHead label="Valor" column="amount" sort={sort} onSort={changeSort} numeric />
+                <SortHead label="A pagar" column="pending" sort={sort} onSort={changeSort} numeric />
+                <SortHead label="Situação" column="situation" sort={sort} onSort={changeSort} />
                 <TableHead className={TH} />
               </TableRow>
             </TableHeader>
             <TableBody>
-              {days.flatMap((day) =>
-                day.rows.flatMap((row) => [
-                  <TableRow key={row.id}>
-                    <TableCell className={cn(TD, "whitespace-normal pl-3")}>
-                      <span className="flex items-center gap-1.5">
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label={opened[row.id] ? "Esconder as pessoas" : "Mostrar as pessoas"}
-                          aria-expanded={Boolean(opened[row.id])}
-                          disabled={loadingRow === row.id}
-                          onClick={() => void togglePeople(row.id)}
-                        >
-                          {loadingRow === row.id ? (
-                            <Spinner aria-label="Carregando as pessoas" className="size-4" />
-                          ) : (
-                            <ChevronDown size={16} className={cn("transition-transform", opened[row.id] && "rotate-180")} />
-                          )}
-                        </Button>
-                        {/* a data na frente do nome: com vários incentivos, cada linha diz o seu vencimento */}
-                        <span
-                          className={cn(
-                            "whitespace-nowrap font-medium tabular-nums",
-                            day.late ? "text-[#b91c1c]" : "text-brand-cinza-escuro"
-                          )}
-                        >
-                          {formatDate(row.dueDate)}
-                        </span>
-                        {row.description}
-                      </span>
-                    </TableCell>
-                    <TableCell className={cn(TD, "whitespace-nowrap")}>
-                      {row.projectCodes.map((code) => `PRJ-${code}`).join(", ") || "—"}
-                    </TableCell>
-                    <TableCell className={cn(TD, NUM)}>{row.people}</TableCell>
-                    <TableCell className={cn(TD, NUM)}>{brl(row.amount)}</TableCell>
-                    <TableCell className={cn(TD, NUM, "font-semibold")}>{brl(row.pending)}</TableCell>
-                    <TableCell className={TD}>
-                      <SituationTag situation={row.situation} />
-                    </TableCell>
-                    <TableCell className={cn(TD, "text-right")}>
-                      <Button asChild variant="ghost" size="sm">
-                        <Link href={`/contas-a-pagar?conta=${row.id}`}>
-                          Abrir
-                          <ArrowUpRight size={14} aria-hidden />
-                        </Link>
+              {listed.flatMap(({ row, late }) => [
+                <TableRow key={row.id}>
+                  <TableCell className={cn(TD, "whitespace-normal pl-3")}>
+                    <span className="flex items-center gap-1.5">
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={opened[row.id] ? "Esconder as pessoas" : "Mostrar as pessoas"}
+                        aria-expanded={Boolean(opened[row.id])}
+                        disabled={loadingRow === row.id}
+                        onClick={() => void togglePeople(row.id)}
+                      >
+                        {loadingRow === row.id ? (
+                          <Spinner aria-label="Carregando as pessoas" className="size-4" />
+                        ) : (
+                          <ChevronDown size={16} className={cn("transition-transform", opened[row.id] && "rotate-180")} />
+                        )}
                       </Button>
+                      {/* a data na frente do nome: com vários incentivos, cada linha diz o seu vencimento */}
+                      <span
+                        className={cn(
+                          "whitespace-nowrap font-medium tabular-nums",
+                          late ? "text-[#b91c1c]" : "text-brand-cinza-escuro"
+                        )}
+                      >
+                        {formatDate(row.dueDate)}
+                      </span>
+                      {row.description}
+                    </span>
+                  </TableCell>
+                  <TableCell className={cn(TD, "whitespace-nowrap")}>
+                    {row.projectCodes.map((code) => `PRJ-${code}`).join(", ") || "—"}
+                  </TableCell>
+                  <TableCell className={cn(TD, NUM)}>{row.people}</TableCell>
+                  <TableCell className={cn(TD, NUM)}>{brl(row.amount)}</TableCell>
+                  <TableCell className={cn(TD, NUM, "font-semibold")}>{brl(row.pending)}</TableCell>
+                  <TableCell className={TD}>
+                    <SituationTag situation={row.situation} />
+                  </TableCell>
+                  <TableCell className={cn(TD, "text-right")}>
+                    <Button asChild variant="ghost" size="sm">
+                      <Link href={`/contas-a-pagar?conta=${row.id}`}>
+                        Abrir
+                        <ArrowUpRight size={14} aria-hidden />
+                      </Link>
+                    </Button>
+                  </TableCell>
+                </TableRow>,
+                opened[row.id] && (
+                  <TableRow key={`${row.id}-pessoas`} className="hover:bg-transparent">
+                    <TableCell colSpan={7} className="bg-brand-azul-deep/[0.03] px-6 py-4 whitespace-normal">
+                      <IncentiveActions
+                        row={row}
+                        payable={opened[row.id]}
+                        onChanged={(next) => setOpened((current) => ({ ...current, [row.id]: next }))}
+                      />
+                      <ItemsPanel payable={opened[row.id]} />
                     </TableCell>
-                  </TableRow>,
-                  opened[row.id] && (
-                    <TableRow key={`${row.id}-pessoas`} className="hover:bg-transparent">
-                      <TableCell colSpan={7} className="bg-brand-azul-deep/[0.03] px-6 py-4 whitespace-normal">
-                        <IncentiveActions
-                          row={row}
-                          payable={opened[row.id]}
-                          onChanged={(next) => setOpened((current) => ({ ...current, [row.id]: next }))}
-                        />
-                        <ItemsPanel payable={opened[row.id]} />
-                      </TableCell>
-                    </TableRow>
-                  ),
-                ]),
-              )}
+                  </TableRow>
+                ),
+              ])}
             </TableBody>
           </Table>
         ) : (

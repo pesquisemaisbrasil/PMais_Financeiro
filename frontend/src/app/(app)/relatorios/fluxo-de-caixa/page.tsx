@@ -6,7 +6,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { DateInput } from "@/components/DateInput";
 import { SavedFilters } from "@/components/SavedFilters";
-import { CARD, ErrorBox, Field, NUM, PageHeader, ProvisionTag, TD, TH } from "@/components/finance";
+import { CARD, ErrorBox, Field, MONEY_COL, NUM, PageHeader, ProvisionTag, TD, TH } from "@/components/finance";
+import { SortHead, useSort } from "@/components/RecordParts";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -27,6 +28,7 @@ import {
   GROUPS,
   titleHref,
   todayInSaoPaulo,
+  type CashFlowAccount,
   type CashFlowDetail,
   type CashFlowGroup,
   type CashFlowLine,
@@ -36,6 +38,7 @@ import {
 } from "@/lib/cashFlow";
 import { saveBlob } from "@/lib/documents";
 import { brl, formatDate } from "@/lib/payables";
+import { arrange, type SortValue } from "@/lib/sort";
 import { cn } from "@/lib/utils";
 
 function Tile({ label, value, hint }: { label: string; value: React.ReactNode; hint?: string }) {
@@ -53,6 +56,25 @@ function amount(value: string): string {
   return Number(value) ? brl(value) : "—";
 }
 
+type PeriodColumn = "period" | "forecastIn" | "forecastOut" | "actualIn" | "actualOut" | "balance";
+type AccountColumn = "name" | "opening" | "inflow" | "outflow" | "closing";
+type LineColumn = "date" | "name" | "description" | "in" | "out";
+
+/** O período ordena pela data de início (o nome "Semana de 02/12" não vira o ano na ordem certa). */
+function periodValue(row: CashFlowPeriod, column: PeriodColumn): SortValue {
+  return column === "period" ? row.start : Number(row[column]);
+}
+
+function accountValue(account: CashFlowAccount, column: AccountColumn): SortValue {
+  return column === "name" ? account.name : Number(account[column]);
+}
+
+function lineValue(line: CashFlowLine, column: LineColumn): SortValue {
+  if (column === "in") return line.kind === "receber" ? Number(line.amount) : null;
+  if (column === "out") return line.kind === "pagar" ? Number(line.amount) : null;
+  return line[column];
+}
+
 export default function CashFlowPage() {
   const [query, setQuery] = useState<CashFlowQuery>(() => ({
     ...defaultRange(todayInSaoPaulo()),
@@ -62,6 +84,8 @@ export default function CashFlowPage() {
   const [error, setError] = useState<string | null>(null);
   const [opened, setOpened] = useState<CashFlowPeriod | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [periodSort, changePeriodSort] = useSort<PeriodColumn>();
+  const [accountSort, changeAccountSort] = useSort<AccountColumn>();
   // a busca mais recente: a resposta de um período que já mudou é descartada
   const latest = useRef(0);
 
@@ -191,21 +215,21 @@ export default function CashFlowPage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className={TH}>Período</TableHead>
-                  <TableHead className={cn(TH, NUM)}>Entradas previstas</TableHead>
-                  <TableHead className={cn(TH, NUM)}>Saídas previstas</TableHead>
-                  <TableHead className={cn(TH, NUM)}>Entradas realizadas</TableHead>
-                  <TableHead className={cn(TH, NUM)}>Saídas realizadas</TableHead>
-                  <TableHead className={cn(TH, NUM)}>Saldo projetado</TableHead>
+                  <SortHead label="Período" column="period" sort={periodSort} onSort={changePeriodSort} />
+                  <SortHead label="Entradas previstas" column="forecastIn" sort={periodSort} onSort={changePeriodSort} numeric />
+                  <SortHead label="Saídas previstas" column="forecastOut" sort={periodSort} onSort={changePeriodSort} numeric />
+                  <SortHead label="Entradas realizadas" column="actualIn" sort={periodSort} onSort={changePeriodSort} numeric />
+                  <SortHead label="Saídas realizadas" column="actualOut" sort={periodSort} onSort={changePeriodSort} numeric />
+                  <SortHead label="Saldo projetado" column="balance" sort={periodSort} onSort={changePeriodSort} numeric />
                   <TableHead className={TH}>
                     <span className="sr-only">Ações</span>
                   </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {data.periods.map((row) => (
+                {arrange(data.periods, periodSort, periodValue).map((row) => (
                   <TableRow key={row.start}>
-                    <TableCell className={cn(TD, "font-semibold text-brand-cinza-escuro")}>{row.label}</TableCell>
+                    <TableCell className={cn(TD, "font-medium text-brand-cinza-escuro")}>{row.label}</TableCell>
                     <TableCell className={cn(TD, NUM)}>{amount(row.forecastIn)}</TableCell>
                     <TableCell className={cn(TD, NUM)}>{amount(row.forecastOut)}</TableCell>
                     <TableCell className={cn(TD, NUM)}>{amount(row.actualIn)}</TableCell>
@@ -242,17 +266,17 @@ export default function CashFlowPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className={TH}>Conta</TableHead>
-                    <TableHead className={cn(TH, NUM)}>Saldo no início</TableHead>
-                    <TableHead className={cn(TH, NUM)}>Entradas</TableHead>
-                    <TableHead className={cn(TH, NUM)}>Saídas</TableHead>
-                    <TableHead className={cn(TH, NUM)}>Saldo no fim</TableHead>
+                    <SortHead label="Conta" column="name" sort={accountSort} onSort={changeAccountSort} className="w-full" />
+                    <SortHead label="Saldo no início" column="opening" sort={accountSort} onSort={changeAccountSort} numeric className={MONEY_COL} />
+                    <SortHead label="Entradas" column="inflow" sort={accountSort} onSort={changeAccountSort} numeric className={MONEY_COL} />
+                    <SortHead label="Saídas" column="outflow" sort={accountSort} onSort={changeAccountSort} numeric className={MONEY_COL} />
+                    <SortHead label="Saldo no fim" column="closing" sort={accountSort} onSort={changeAccountSort} numeric className={MONEY_COL} />
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {data.accounts.map((account) => (
+                  {arrange(data.accounts, accountSort, accountValue).map((account) => (
                     <TableRow key={account.id}>
-                      <TableCell className={cn(TD, "font-semibold text-brand-cinza-escuro")}>{account.name}</TableCell>
+                      <TableCell className={cn(TD, "font-medium text-brand-cinza-escuro")}>{account.name}</TableCell>
                       <TableCell className={cn(TD, NUM)}>{brl(account.opening)}</TableCell>
                       <TableCell className={cn(TD, NUM)}>{amount(account.inflow)}</TableCell>
                       <TableCell className={cn(TD, NUM)}>{amount(account.outflow)}</TableCell>
@@ -343,6 +367,7 @@ function Lines({
   entrada: string;
   saida: string;
 }) {
+  const [sort, changeSort] = useSort<LineColumn>();
   return (
     <section aria-label={title} className="mt-2">
       <h3 className="mb-1 text-sm font-semibold text-brand-cinza-escuro">{title}</h3>
@@ -350,15 +375,15 @@ function Lines({
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead className={TH}>Data</TableHead>
-              <TableHead className={TH}>Quem</TableHead>
-              <TableHead className={TH}>Descrição</TableHead>
-              <TableHead className={cn(TH, NUM)}>Entrada</TableHead>
-              <TableHead className={cn(TH, NUM)}>Saída</TableHead>
+              <SortHead label="Data" column="date" sort={sort} onSort={changeSort} />
+              <SortHead label="Quem" column="name" sort={sort} onSort={changeSort} />
+              <SortHead label="Descrição" column="description" sort={sort} onSort={changeSort} />
+              <SortHead label="Entrada" column="in" sort={sort} onSort={changeSort} numeric />
+              <SortHead label="Saída" column="out" sort={sort} onSort={changeSort} numeric />
             </TableRow>
           </TableHeader>
           <TableBody>
-            {lines.map((line) => (
+            {arrange(lines, sort, lineValue).map((line) => (
               <TableRow key={`${line.kind}-${line.titleId}-${line.date}-${line.amount}`}>
                 <TableCell className={TD}>{formatDate(line.date)}</TableCell>
                 <TableCell className={cn(TD, "min-w-[140px] whitespace-normal")}>{line.name}</TableCell>

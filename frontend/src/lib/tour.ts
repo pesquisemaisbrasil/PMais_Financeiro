@@ -40,7 +40,7 @@ export const TOUR_STEPS: TourStep[] = [
   {
     target: "menu-cadastros",
     title: "Cadastros",
-    text: "Empresas, unidades, centros de custo, clientes, fornecedores, plano de contas e projetos. Os projetos são cadastrados aqui até o Connect mandar a empresa de cada um.",
+    text: "Empresas, unidades, centros de custo, clientes, fornecedores, plano de contas e projetos. Os projetos do Connect entram sozinhos na empresa ligada em Empresas e se completam aqui; os outros são cadastrados aqui.",
   },
   {
     target: "avisos",
@@ -132,7 +132,7 @@ export const SCREEN_TOURS: Record<string, TourStep[]> = {
     {
       target: "extrato",
       title: "As linhas do extrato",
-      text: "Da mais nova para a mais antiga. De e Até limitam o período, e as abas separam Pendentes, Conciliadas e Exceções. Clique numa linha para ver ao lado os lançamentos pagos do mesmo valor: conciliar, marcar exceção com o motivo ou desfazer. O selo Sugestão mostra que há um lançamento provável, e Aceitar sugestões concilia de uma vez as seguras, depois de você conferir.",
+      text: "Da mais nova para a mais antiga. Escolha o período por dia, semana, mês, ano ou tudo, ande com as setas ou clique na data para marcar o início e o fim; as abas separam Pendentes, Conciliadas e Exceções. Clique numa linha para ver ao lado os lançamentos pagos do mesmo valor: conciliar, marcar exceção com o motivo ou desfazer. O selo Sugestão mostra que há um lançamento provável, e Aceitar sugestões concilia de uma vez as seguras, depois de você conferir.",
     },
   ],
   "/divergencias": [

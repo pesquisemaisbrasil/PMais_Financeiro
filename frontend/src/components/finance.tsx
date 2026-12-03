@@ -58,6 +58,11 @@ const SITUATIONS: Record<Situation, [string, keyof typeof COLORS, LucideIcon]> =
   substituido: ["Substituída", "cinza", Replace],
 };
 
+/** O nome da situação, como no selo (para ordenar pela situação que a pessoa vê). */
+export function situationLabel(situation: Situation): string {
+  return SITUATIONS[situation][0];
+}
+
 export function SituationTag({ situation }: { situation: Situation }) {
   const [label, color, icon] = SITUATIONS[situation];
   return (
@@ -142,6 +147,9 @@ export const CARD = "rounded-xl border border-border bg-card shadow-sm";
 export const TH = "px-4 py-3 text-xs font-medium text-muted-foreground";
 export const TD = "px-4 py-3.5 text-[13px]";
 export const NUM = "text-right tabular-nums";
+/** Coluna de valor numa tabela de totais: todas com a mesma largura, juntas à direita (02/12, Bruno: tudo no padrão). */
+// 140 px cabe "R$ 9.999.999,99" e deixa o Saldo do mês inteiro num notebook de 1366 px (revisão de 03/12)
+export const MONEY_COL = "w-[140px] min-w-[140px]";
 
 /** O texto com cada "*" (campo obrigatório) em vermelho. */
 export function RedStars({ text }: { text: string }) {

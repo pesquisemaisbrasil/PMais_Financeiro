@@ -235,6 +235,9 @@ export interface Payment {
   note: string | null;
   /** A pessoa que este Pix pagou, na baixa pelos comprovantes (27/11/2026). */
   itemName?: string | null;
+  /** Quem lançou a baixa e quando (03/12/2026). */
+  createdByName: string;
+  createdAt: string;
 }
 
 export interface PayableEvent {
@@ -243,6 +246,7 @@ export interface PayableEvent {
   createdAt: string;
 }
 
+import type { ConnectProjectInfo } from "./connect";
 import type { Adjustment } from "./adjustments";
 import { matchesSearch } from "./search";
 
@@ -346,6 +350,10 @@ export interface Project {
   /** Como no sistema antigo (24/11): as observações e o código de lá (CARPE DIEM). */
   notes?: string | null;
   legacyCode?: string | null;
+  /** A empresa do projeto (a da unidade; no projeto do Connect, a ligada em Empresas). */
+  companyId?: number | null;
+  /** O que veio do P+ Connect (só leitura aqui, ADR 0031); nulo no cadastrado no Financeiro. */
+  connect?: ConnectProjectInfo | null;
 }
 
 /** Projeto que aceita lançamento novo: nem encerrado nem inativo. */
@@ -372,7 +380,8 @@ export interface Reference {
   costCenters: CostCenterRef[];
   categories: (Named & { code: string; kind: "despesa" | "receita" })[];
   paymentMethods: Named[];
-  bankAccounts: (Named & { companyId: number })[];
+  // o código do sistema antigo vai junto do nome nas telas: bankAccountLabel (02/12)
+  bankAccounts: (Named & { companyId: number; legacyCode?: string | null })[];
   suppliers: (Named & { nickname: string })[];
   customers: (Named & { nickname: string })[];
   projects: Project[];
@@ -523,6 +532,27 @@ export const SHIFT_LABELS: Partial<Record<PeriodMode, [string, string]>> = {
 /** O mês inteiro de uma data: de onde parte a escolha de um período livre. */
 export function monthRange(ref: string): { start: string; end: string } {
   return { start: `${ref.slice(0, 7)}-01`, end: addDays(addMonths(ref, 1), -1) };
+}
+
+/**
+ * As datas de cada visão, as mesmas que o servidor usa nas listas de contas (`period_range`): o dia,
+ * a semana de segunda a domingo, o mês ou o ano da data; "período" usa as duas datas escolhidas; "tudo"
+ * fica sem datas (texto vazio).
+ */
+export function periodRange(
+  mode: PeriodMode,
+  ref: string,
+  chosen: { start: string; end: string }
+): { start: string; end: string } {
+  if (mode === "dia") return { start: ref, end: ref };
+  if (mode === "semana") {
+    const start = addDays(ref, -((toDate(ref).getUTCDay() + 6) % 7));
+    return { start, end: addDays(start, 6) };
+  }
+  if (mode === "mes") return monthRange(ref);
+  if (mode === "ano") return { start: `${ref.slice(0, 4)}-01-01`, end: `${ref.slice(0, 4)}-12-31` };
+  if (mode === "periodo") return chosen;
+  return { start: "", end: "" };
 }
 
 /** "1.234,56" ou "1234,56" vira "1234.56". Devolve null se não for um valor em reais. */
@@ -941,6 +971,8 @@ export interface RecordRow {
   document: string | null;
   /** PF (pessoa física, sem documento) ou PJ (pessoa jurídica, com CNPJ). */
   personType: "PF" | "PJ" | null;
+  /** Só na empresa: qual empresa do P+ Connect ela é (pesquisemais ou ihea; ADR 0031). */
+  connectCompany?: string | null;
   contactName: string | null;
   phone: string | null;
   email: string | null;

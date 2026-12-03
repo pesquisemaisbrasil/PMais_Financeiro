@@ -4,6 +4,7 @@ import { Download, Info, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { NUM, TD, TH, Tag } from "@/components/finance";
+import { SortHead, useSort } from "@/components/RecordParts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -19,7 +20,9 @@ import {
   plural,
   toCents,
   type PayableDetail,
+  type PayableItem,
 } from "@/lib/payables";
+import { arrange, type SortValue } from "@/lib/sort";
 import { cn } from "@/lib/utils";
 import { matchesSearch } from "@/lib/search";
 import { ApiError, downloadDocument } from "@/lib/api";
@@ -27,6 +30,18 @@ import { saveBlob } from "@/lib/documents";
 import type { Attachment } from "@/lib/payables";
 
 type Filter = "todos" | "abertos" | "pagos";
+type Column = "name" | "pix" | "survey" | "note" | "amount" | "situation";
+
+function sortValue(payable: PayableDetail) {
+  return (item: PayableItem, column: Column): SortValue => {
+    if (column === "name") return item.name;
+    if (column === "pix") return item.pixMasked;
+    if (column === "survey") return item.surveyDate;
+    if (column === "note") return noteLabel(item);
+    if (column === "amount") return Number(item.amount);
+    return itemPaymentLabel(payable, item);
+  };
+}
 
 /**
  * Pessoas do lançamento agrupado, abertas na própria linha da lista (kickoff de 03/11, K3): o resumo
@@ -36,6 +51,7 @@ type Filter = "todos" | "abertos" | "pagos";
 export function ItemsPanel({ payable }: { payable: PayableDetail }) {
   const [term, setTerm] = useState("");
   const [filter, setFilter] = useState<Filter>("todos");
+  const [sort, changeSort] = useSort<Column>();
   const paid = useMemo(() => new Set(payable.items.filter((item) => itemIsPaid(payable, item)).map((item) => item.id)), [payable]);
   const openTotal = useMemo(
     () => payable.items.filter((item) => !paid.has(item.id)).reduce((sum, item) => sum + toCents(item.amount), 0) / 100,
@@ -118,19 +134,19 @@ export function ItemsPanel({ payable }: { payable: PayableDetail }) {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className={TH}>Pessoa</TableHead>
-                {withPix && <TableHead className={TH}>Chave Pix</TableHead>}
-                {withSurvey && <TableHead className={TH}>Data da pesquisa</TableHead>}
-                <TableHead className={TH}>Nota</TableHead>
-                <TableHead className={cn(TH, NUM)}>Valor</TableHead>
-                <TableHead className={TH}>Situação</TableHead>
+                <SortHead label="Pessoa" column="name" sort={sort} onSort={changeSort} />
+                {withPix && <SortHead label="Chave Pix" column="pix" sort={sort} onSort={changeSort} />}
+                {withSurvey && <SortHead label="Data da pesquisa" column="survey" sort={sort} onSort={changeSort} />}
+                <SortHead label="Nota" column="note" sort={sort} onSort={changeSort} />
+                <SortHead label="Valor" column="amount" sort={sort} onSort={changeSort} numeric />
+                <SortHead label="Situação" column="situation" sort={sort} onSort={changeSort} />
                 {receipts.size > 0 && <TableHead className={TH}>Comprovante</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
-              {items.map((item) => (
+              {arrange(items, sort, sortValue(payable)).map((item) => (
                 <TableRow key={item.id}>
-                  <TableCell className={cn(TD, "font-semibold text-brand-cinza-escuro")}>{item.name}</TableCell>
+                  <TableCell className={cn(TD, "font-medium text-brand-cinza-escuro")}>{item.name}</TableCell>
                   {withPix && (
                     <TableCell className={cn(TD, "tabular-nums text-muted-foreground")}>{item.pixMasked ?? "—"}</TableCell>
                   )}

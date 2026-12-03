@@ -5,12 +5,13 @@ import Link from "next/link";
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { DateInput } from "@/components/DateInput";
-import { CARD, ErrorBox, Field, NUM, PageHeader, TD, TH } from "@/components/finance";
+import { CARD, ErrorBox, Field, NUM, PageHeader, TD } from "@/components/finance";
+import { SortHead, useSort } from "@/components/RecordParts";
 import { SavedFilters } from "@/components/SavedFilters";
 import { SearchSelect } from "@/components/SearchSelect";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
 import { ApiError, getReference } from "@/lib/api";
 import { todayInSaoPaulo } from "@/lib/cashFlow";
 import { saveBlob } from "@/lib/documents";
@@ -30,6 +31,7 @@ import {
   type DreStatement,
 } from "@/lib/dre";
 import { brl, type Reference } from "@/lib/payables";
+import { arrange, type SortValue } from "@/lib/sort";
 import { cn } from "@/lib/utils";
 
 type Option = { id: number | string; label: string };
@@ -108,7 +110,25 @@ function Values({
  * O que está aberto no quadro. Sem clique, as linhas aparecem abertas e os grupos seguem o botão
  * das contas; `flipped` guarda as linhas e os grupos que a pessoa abriu ou fechou, um a um.
  */
-type Tree = { showAccounts: boolean; flipped: ReadonlySet<string>; toggle: (id: string) => void };
+type Tree = {
+  showAccounts: boolean;
+  flipped: ReadonlySet<string>;
+  toggle: (id: string) => void;
+  /** Os grupos e as contas de uma linha na ordem da coluna escolhida (as linhas do DRE não mudam de lugar). */
+  order: <T extends DreAccount>(rows: T[]) => T[];
+};
+
+/** A coluna: "linha", "total" ou o mês ("2026-03"). */
+function dreValue(months: { month: string }[]) {
+  return (row: DreAccount, column: string): SortValue => {
+    if (column === "linha") return row.label;
+    if (column === "total") return Number(row.total);
+    return Number(row.values[months.findIndex((month) => month.month === column)] ?? 0);
+  };
+}
+
+/** O título da coluna explica o que a ordem faz: o DRE é um demonstrativo, as linhas dele têm lugar certo. */
+const ORDER_HINT = "Ordena os grupos e as contas dentro de cada linha; as linhas ficam na ordem do relatório";
 
 /**
  * Uma linha do quadro que pode ter algo dentro (`open` com valor): o clique em qualquer ponto dela
@@ -177,7 +197,7 @@ function Groups({
   base?: DreAccount;
   strong?: boolean;
 }) {
-  return groups.map((group) => {
+  return tree.order(groups).map((group) => {
     const id = `${scope}/${group.label}`;
     const open = tree.showAccounts !== tree.flipped.has(id);
     return (
@@ -192,7 +212,7 @@ function Groups({
           {group.label}
         </OpenRow>
         {open &&
-          group.accounts.map((account) => (
+          tree.order(group.accounts).map((account) => (
             <TableRow key={account.label}>
               <TableCell className={cn(TD, STICKY, "pl-[4.75rem] text-muted-foreground")}>{account.label}</TableCell>
               <Values row={account} base={base} className="text-muted-foreground" />
@@ -302,6 +322,7 @@ export function DreScreen({ basis }: { basis: DreBasis }) {
   const [showAccounts, setShowAccounts] = useState(false);
   const [flipped, setFlipped] = useState<ReadonlySet<string>>(() => new Set());
   const [exporting, setExporting] = useState(false);
+  const [sort, changeSort] = useSort<string>();
   // a busca mais recente: a resposta de um filtro que já mudou é descartada
   const latest = useRef(0);
 
@@ -366,7 +387,8 @@ export function DreScreen({ basis }: { basis: DreBasis }) {
   const empty = data && isEmpty(data);
   const unmapped = data && "rows" in data ? data.unmapped : 0;
   const { company, unit, project, costCenter } = query;
-  const tree: Tree = { showAccounts, flipped, toggle };
+  const value = dreValue(data?.months ?? []);
+  const tree: Tree = { showAccounts, flipped, toggle, order: (rows) => arrange(rows, sort, value) };
 
   return (
     <main className="mx-auto w-full max-w-[1920px] px-6 pb-16 pt-8 lg:px-8">
@@ -479,16 +501,25 @@ export function DreScreen({ basis }: { basis: DreBasis }) {
 
       {data && !empty && (
         <div data-tour="quadro" className={cn(CARD, "overflow-x-auto")}>
+          {/* visível também pelo teclado e no toque: o title do cabeçalho só aparece com o mouse */}
+          <p className="px-4 pt-3 text-xs text-muted-foreground">O clique no título: {ORDER_HINT.toLowerCase()}.</p>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className={cn(TH, STICKY)}>Linha</TableHead>
+                <SortHead label="Linha" column="linha" sort={sort} onSort={changeSort} className={STICKY} title={ORDER_HINT} />
                 {data.months.map((month) => (
-                  <TableHead key={month.month} className={cn(TH, NUM, CELL)} title={month.label}>
-                    {shortMonthYear(month.label)}
-                  </TableHead>
+                  <SortHead
+                    key={month.month}
+                    label={shortMonthYear(month.label)}
+                    title={`${month.label}. ${ORDER_HINT}`}
+                    column={month.month}
+                    sort={sort}
+                    onSort={changeSort}
+                    numeric
+                    className={CELL}
+                  />
                 ))}
-                <TableHead className={cn(TH, NUM, CELL)}>Total</TableHead>
+                <SortHead label="Total" column="total" sort={sort} onSort={changeSort} numeric className={CELL} title={ORDER_HINT} />
               </TableRow>
             </TableHeader>
             <TableBody>

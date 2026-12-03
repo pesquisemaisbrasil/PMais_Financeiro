@@ -3,8 +3,9 @@
 import { Save } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { DateInput, MonthInput } from "@/components/DateInput";
-import { FormError, SituationTag } from "@/components/finance";
+import { FormError, SituationTag, situationLabel } from "@/components/finance";
 import { MoneyInput } from "@/components/MoneyInput";
+import { SortHead, useSort } from "@/components/RecordParts";
 import { SearchSelect as Choice } from "@/components/SearchSelect";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -13,11 +14,25 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { editBatch } from "@/lib/api";
 import { batchRows, checkedTotal, draftFromRow, rowLocks, type BatchDraft } from "@/lib/batch-edit";
 import { brl, plural, type PayableRow, type Reference } from "@/lib/payables";
+import { arrange, type SortValue } from "@/lib/sort";
 import { useFormAction } from "@/lib/use-form-action";
 import { cn } from "@/lib/utils";
 
-const HEAD = "px-2 text-xs";
+const HEAD = "px-2";
 const CELL = "px-2 py-2 align-top";
+
+type Column = "supplier" | "description" | "amount" | "dueDate" | "payOn" | "competence" | "situation";
+
+/** Ordena pelo que a conta tinha ao abrir a janela: a linha não pula de lugar enquanto se digita. */
+function sortValue(row: PayableRow, column: Column): SortValue {
+  if (column === "supplier") return row.payee;
+  if (column === "description") return row.description;
+  if (column === "amount") return Number(row.grossAmount);
+  if (column === "dueDate") return row.dueDate;
+  if (column === "payOn") return row.payOn;
+  if (column === "competence") return row.competence;
+  return situationLabel(row.situation);
+}
 
 /**
  * Edição em lote, conta por conta (Bruno, 18/11/2026, como na tela "Edição em Lote" do sistema antigo):
@@ -44,6 +59,7 @@ export function BatchEditForm({
   const editable = rows.filter((row) => !rowLocks(row).row);
   const checkedCount = editable.filter((row) => drafts[row.id].checked).length;
   const suppliers = reference.suppliers.map((s) => ({ id: s.id, label: `${s.nickname} · ${s.name}` }));
+  const [sort, changeSort] = useSort<Column>();
 
   // mexeu na linha: ela fica marcada para salvar (dá para desmarcar na caixa da esquerda)
   function change(id: number, patch: Partial<BatchDraft>) {
@@ -83,17 +99,23 @@ export function BatchEditForm({
                 onCheckedChange={(checked) => markAll(checked === true)}
               />
             </TableHead>
-            <TableHead className={cn(HEAD, "min-w-48")}>Fornecedor</TableHead>
-            <TableHead className={cn(HEAD, "min-w-52")}>Descrição e observação</TableHead>
-            <TableHead className={cn(HEAD, "min-w-28")}>Valor principal (R$)</TableHead>
-            <TableHead className={cn(HEAD, "min-w-40")}>Vencimento</TableHead>
-            <TableHead className={cn(HEAD, "min-w-40")}>Pagar em</TableHead>
-            <TableHead className={cn(HEAD, "min-w-24")}>Competência</TableHead>
-            <TableHead className={HEAD}>Situação</TableHead>
+            <SortHead label="Fornecedor" column="supplier" sort={sort} onSort={changeSort} className={cn(HEAD, "min-w-48")} />
+            <SortHead
+              label="Descrição e observação"
+              column="description"
+              sort={sort}
+              onSort={changeSort}
+              className={cn(HEAD, "min-w-52")}
+            />
+            <SortHead label="Valor principal (R$)" column="amount" sort={sort} onSort={changeSort} className={cn(HEAD, "min-w-28")} />
+            <SortHead label="Vencimento" column="dueDate" sort={sort} onSort={changeSort} className={cn(HEAD, "min-w-40")} />
+            <SortHead label="Pagar em" column="payOn" sort={sort} onSort={changeSort} className={cn(HEAD, "min-w-40")} />
+            <SortHead label="Competência" column="competence" sort={sort} onSort={changeSort} className={cn(HEAD, "min-w-24")} />
+            <SortHead label="Situação" column="situation" sort={sort} onSort={changeSort} className={HEAD} />
           </TableRow>
         </TableHeader>
         <TableBody>
-          {rows.map((row) => {
+          {arrange(rows, sort, sortValue).map((row) => {
             const draft = drafts[row.id];
             const locks = rowLocks(row);
             const name = row.description;

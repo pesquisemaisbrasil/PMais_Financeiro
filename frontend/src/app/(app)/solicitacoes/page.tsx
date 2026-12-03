@@ -4,6 +4,7 @@ import { ImageIcon, Inbox, KeyRound, RefreshCw } from "lucide-react";
 import Image from "next/image";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { CARD, ErrorBox, Field, FormError, PageHeader, TD, TH, Tag } from "@/components/finance";
+import { SortHead, useSort } from "@/components/RecordParts";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -20,10 +21,19 @@ import {
   savedFeedbackKey,
   type FeedbackItem,
 } from "@/lib/feedback";
+import { arrange } from "@/lib/sort";
 import { useFormAction } from "@/lib/use-form-action";
 import { cn } from "@/lib/utils";
 
 const TYPE_COLORS = { bug: "vermelho", regra: "ambar", melhoria: "azul" } as const;
+
+type Column = "createdAt" | "type" | "description" | "page" | "sender";
+
+function sortValue(item: FeedbackItem, column: Column): string {
+  if (column === "type") return feedbackTypeLabel(item.type);
+  if (column === "page") return pageLabel(item.page);
+  return item[column];
+}
 
 const when = (iso: string) =>
   new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" });
@@ -50,6 +60,7 @@ function FeedbackInbox() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [opened, setOpened] = useState<FeedbackItem | null>(null);
+  const [sort, changeSort] = useSort<Column>();
   // Atualizar: cada clique pede a lista de novo
   const [version, setVersion] = useState(0);
   const reload = useCallback(() => setVersion((current) => current + 1), []);
@@ -152,16 +163,16 @@ function FeedbackInbox() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className={TH}>Quando</TableHead>
-                    <TableHead className={TH}>Tipo</TableHead>
-                    <TableHead className={TH}>Descrição</TableHead>
-                    <TableHead className={TH}>Tela</TableHead>
-                    <TableHead className={TH}>Quem</TableHead>
+                    <SortHead label="Quando" column="createdAt" sort={sort} onSort={changeSort} />
+                    <SortHead label="Tipo" column="type" sort={sort} onSort={changeSort} />
+                    <SortHead label="Descrição" column="description" sort={sort} onSort={changeSort} />
+                    <SortHead label="Tela" column="page" sort={sort} onSort={changeSort} />
+                    <SortHead label="Quem" column="sender" sort={sort} onSort={changeSort} />
                     <TableHead className={TH}>Imagem</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {items.map((item) => (
+                  {arrange(items, sort, sortValue).map((item) => (
                     <TableRow key={item.id}>
                       <TableCell className={cn(TD, "whitespace-nowrap")}>{when(item.createdAt)}</TableCell>
                       <TableCell className={TD}>

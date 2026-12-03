@@ -3,13 +3,14 @@
 import { FileSpreadsheet, HandCoins } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { CARD, ErrorBox, Field, NUM, PageHeader, TD, TH } from "@/components/finance";
+import { CARD, ErrorBox, Field, NUM, PageHeader, TD } from "@/components/finance";
+import { SortHead, useSort } from "@/components/RecordParts";
 import { SavedFilters } from "@/components/SavedFilters";
 import { SearchSelect } from "@/components/SearchSelect";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
-import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableFooter, TableHeader, TableRow } from "@/components/ui/table";
 import { ApiError, getReference } from "@/lib/api";
 import { todayInSaoPaulo } from "@/lib/cashFlow";
 import { saveBlob } from "@/lib/documents";
@@ -22,10 +23,20 @@ import {
   type ProjectReceiptsReport,
   type ProjectReceiptsRow,
 } from "@/lib/projectReceipts";
+import { arrange } from "@/lib/sort";
 import { cn } from "@/lib/utils";
 
 // a coluna do projeto fica parada ao rolar os meses para o lado
 const STICKY = "sticky left-0 z-10 bg-card shadow-[inset_-1px_0_0_var(--color-border)]";
+
+/** A coluna: "projeto", "total" ou o mês ("2026-03"). A linha do total fica sempre embaixo. */
+function sortValue(months: ProjectReceiptsReport["months"]) {
+  return (row: ProjectReceiptsRow, column: string): string | number => {
+    if (column === "projeto") return row.label;
+    if (column === "total") return Number(row.total);
+    return Number(row.values[months.findIndex((month) => month.month === column)] ?? 0);
+  };
+}
 
 function Values({ row, strong }: { row: ProjectReceiptsRow; strong?: boolean }) {
   return (
@@ -48,6 +59,7 @@ export default function ProjectReceiptsPage() {
   const [data, setData] = useState<ProjectReceiptsReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [sort, changeSort] = useSort<string>();
   // a busca mais recente: a resposta de um filtro que já mudou é descartada
   const latest = useRef(0);
 
@@ -154,17 +166,23 @@ export default function ProjectReceiptsPage() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className={cn(TH, STICKY)}>Projeto</TableHead>
+                <SortHead label="Projeto" column="projeto" sort={sort} onSort={changeSort} className={STICKY} />
                 {data.months.map((month) => (
-                  <TableHead key={month.month} className={cn(TH, NUM)} title={month.label}>
-                    {shortMonth(month.label)}
-                  </TableHead>
+                  <SortHead
+                    key={month.month}
+                    label={shortMonth(month.label)}
+                    title={month.label}
+                    column={month.month}
+                    sort={sort}
+                    onSort={changeSort}
+                    numeric
+                  />
                 ))}
-                <TableHead className={cn(TH, NUM)}>Total</TableHead>
+                <SortHead label="Total" column="total" sort={sort} onSort={changeSort} numeric />
               </TableRow>
             </TableHeader>
             <TableBody>
-              {data.rows.map((row) => (
+              {arrange(data.rows, sort, sortValue(data.months)).map((row) => (
                 <TableRow key={row.projectId ?? "sem-projeto"}>
                   <TableCell className={cn(TD, STICKY, "font-medium text-brand-cinza-escuro")}>{row.label}</TableCell>
                   <Values row={row} />
