@@ -322,12 +322,13 @@ def test_only_launches_from_the_start_date_enter_and_without_it_nothing_runs(
     connect: FakeConnect,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    # o Connect manda só o dia (launchedOn); o cliente grava meia-noite UTC (connect_http)
     connect.payables = [
         item(1, 87, "40.00"),
         # lançada antes do corte: o sistema antigo já pagou, mesmo "a pagar" no Connect
-        item(2, 91, "150.00", launched=datetime(2026, 11, 30, 23, tzinfo=UTC)),
-        # 01/12 00h30 em São Paulo ainda é 01/12: entra
-        item(3, 100, "70.00", launched=datetime(2026, 12, 1, 3, 30, tzinfo=UTC)),
+        item(2, 91, "150.00", launched=datetime(2026, 11, 30, tzinfo=UTC)),
+        # lançada no próprio dia do corte: entra
+        item(3, 100, "70.00", launched=datetime(2026, 12, 1, tzinfo=UTC)),
     ]
     caplog.set_level(logging.WARNING)
     off = connect_payroll.sync_payroll(db_session, connect, incremental=False)
@@ -337,6 +338,8 @@ def test_only_launches_from_the_start_date_enter_and_without_it_nothing_runs(
     first = payables(db_session)[FIRST]
     assert set(people(first)) == {87, 100}
     assert first.amount == Decimal("110.00")
+    # e a competência é a do dia lançado (01/12), não a do dia anterior
+    assert first.competence == "2026-12"
     # o espelho dos comprovantes fica com tudo
     assert db_session.query(ConnectPayableItem).count() == 3
 
@@ -400,7 +403,7 @@ def test_the_history_shows_what_the_connect_did(
     assert shown["updatedBy"] == "P+ Connect"
 
 
-def test_a_closed_month_is_the_month_of_the_launch_not_of_the_due_date(
+def test_a_closed_month_only_blocks_new_payables_like_the_manual_launch(
     db_session: Session,
     world: dict[str, Any],
     connect: FakeConnect,
@@ -413,11 +416,24 @@ def test_a_closed_month_is_the_month_of_the_launch_not_of_the_due_date(
     db_session.commit()
     connect.payables = [item(1, 87, "40.00")]
     assert sync(db_session, connect, incremental=False).created == 1
-    # o mês de hoje fechado: nada entra nem muda
+    # o mês de hoje fechado: conta nova não entra; a que existe segue o Connect, como a edição
+    # à mão, que também não olha o mês fechado (Q77)
     month = payable_service.today().strftime("%Y-%m")
     db_session.add(PeriodClosing(company_id=company, month=month, closed_by_id=user.id))
     db_session.commit()
     connect.payables += [item(2, 87, "40.00", minutes=5), item(3, 91, "10.00", SECOND, minutes=5)]
     done = sync(db_session, connect)
-    assert (done.created, done.updated, done.frozen) == (0, 0, 2)
-    assert payables(db_session)[FIRST].amount == Decimal("40.00")
+    assert (done.created, done.updated, done.frozen) == (0, 1, 1)
+    assert sorted(payables(db_session)) == [FIRST]
+    assert payables(db_session)[FIRST].amount == Decimal("80.00")
+
+
+def test_someone_already_in_another_payable_gets_name_and_invoice_in_the_new_one(
+    db_session: Session, world: dict[str, Any], connect: FakeConnect
+) -> None:
+    connect.payables = [item(1, 87, "40.00")]
+    sync(db_session, connect, incremental=False)
+    # a Ana ganha entrevista em outra data: a conta nova já nasce com o nome e a nota dela
+    connect.payables.append(item(2, 87, "40.00", SECOND, minutes=5))
+    assert sync(db_session, connect).created == 1
+    assert people(payables(db_session)[SECOND]) == {87: ("Ana Exemplo", "40.00", "NF", "Recebida")}
