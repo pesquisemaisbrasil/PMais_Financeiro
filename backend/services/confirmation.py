@@ -16,12 +16,13 @@ from sqlalchemy.orm import Session
 from core.pix import has_cpf_or_pix_key
 from core.text import format_brl
 from models.connect_payable_item import ConnectPayableItem
+from models.connect_reconciliation import ConnectReconciliationDiff
 from models.payable import Payable, PayableItem, PayablePayment
 from models.project_ref import ProjectRef
 from models.receipt import PaymentReceipt, PaymentRequest, ReceiptAllocation, ReceiptBatch
 from models.reference import PaymentMethod
 from models.user import User
-from services import batches, connect_sync, payments, period_lock
+from services import batches, connect_reconcile, connect_sync, payments, period_lock
 from services import payable as payable_service
 from services.connect_gateway import ConnectGateway, ConnectWritesOff
 from services.connect_payroll import ADVANCE
@@ -37,7 +38,7 @@ class ConfirmConflict(Exception):
 
 
 class DivergenceNotFound(Exception):
-    """Não há baixa recusada com essa referência."""
+    """Não há baixa recusada nem diferença da conferência com essa referência."""
 
 
 def _mark_people_paid(
@@ -251,8 +252,9 @@ def confirm_batch(
 
 
 def divergences(db: Session, project_id: int | None = None) -> list[dict[str, object]]:
-    """Pedidos que o Connect recusou: ficam aqui para uma pessoa decidir. Nada é corrigido
-    sozinho. O resolvido continua na lista, com quem marcou e o que foi feito."""
+    """Pedidos que o Connect recusou e, depois deles, as diferenças da conferência diária com o
+    Connect (fase 2): ficam aqui para uma pessoa decidir. Nada é corrigido sozinho. O resolvido
+    continua na lista, com quem marcou e o que foi feito."""
     query = (
         db.query(PaymentRequest, PaymentReceipt, ReceiptBatch, ProjectRef, User.name)
         .join(PaymentReceipt, PaymentReceipt.id == PaymentRequest.receipt_id)
@@ -264,8 +266,9 @@ def divergences(db: Session, project_id: int | None = None) -> list[dict[str, ob
     if project_id is not None:
         query = query.filter(ReceiptBatch.project_ref_id == project_id)
     rows = query.order_by(PaymentRequest.id.desc()).all()
-    return [
+    refused: list[dict[str, object]] = [
         {
+            "kind": "baixa",
             "paymentRef": request.paymentRef,
             "projectId": project.id,
             "projectTitle": project.title,
@@ -283,20 +286,25 @@ def divergences(db: Session, project_id: int | None = None) -> list[dict[str, ob
         }
         for request, receipt, batch, project, resolver in rows
     ]
+    return refused + connect_reconcile.divergences(db, project_id)
 
 
 def resolve_divergence(db: Session, payment_ref: str, note: str, user: User) -> None:
-    """Marca a divergência como resolvida, com o que foi feito. Só registra: o pagamento e a reserva
-    das entrevistas continuam como estão, e nada é reenviado ao Connect."""
-    request = (
-        db.query(PaymentRequest)
-        .filter(
-            PaymentRequest.paymentRef == payment_ref,
-            PaymentRequest.status == payments.REFUSED,
+    """Marca a divergência como resolvida, com o que foi feito. Só registra: o pagamento, a reserva
+    das entrevistas e o espelho continuam como estão, e nada é reenviado ao Connect."""
+    request: PaymentRequest | ConnectReconciliationDiff | None
+    if payment_ref.startswith(connect_reconcile.REF_PREFIX):
+        request = connect_reconcile.open_for_update(db, payment_ref)
+    else:
+        request = (
+            db.query(PaymentRequest)
+            .filter(
+                PaymentRequest.paymentRef == payment_ref,
+                PaymentRequest.status == payments.REFUSED,
+            )
+            .with_for_update()
+            .first()
         )
-        .with_for_update()
-        .first()
-    )
     if request is None:
         raise DivergenceNotFound
     if request.resolvedAt is not None:

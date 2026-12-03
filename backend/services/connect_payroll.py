@@ -18,6 +18,9 @@ acerta valores e pessoas.
 - Conta com baixa não é recalculada; conta nova não entra com o mês de hoje fechado.
 - Só lê o Connect; a baixa continua pelo PDF de comprovantes, travada até a virada.
 - Leitura e gravação separadas: nenhuma chamada ao Connect com transação aberta.
+- Com o feed de eventos ligado (fase 2), a rodada periódica não relê os adiantamentos de todo
+  projeto: o evento `advances.changed` relê o projeto avisado e a leitura completa do dia relê
+  todos (`services/connect_events.py`).
 """
 
 import logging
@@ -84,7 +87,8 @@ class _Linked:
     people: set[tuple[date, int]]  # (vencimento, pessoa) a pagar no espelho
     named: set[tuple[date, int]]  # (vencimento, pessoa) que já tem linha na conta
     items: list[ConnectPayable] = field(default_factory=list)
-    advances: list[ConnectAdvance] = field(default_factory=list)
+    # None: não relidos nesta rodada (o feed de eventos ligado traz o `advances.changed`)
+    advances: list[ConnectAdvance] | None = None
     names: dict[int, str] = field(default_factory=dict)
     # None: não relida nesta rodada, as linhas guardam o que já tinham
     fiscal: dict[int, tuple[str | None, str | None]] | None = None
@@ -144,14 +148,17 @@ def _mirror(db: Session, ref_id: int, launched_from: date) -> list[ConnectPayabl
     )
 
 
-def _linked(db: Session, incremental: bool, launched_from: date) -> list[_Linked]:
-    rows = (
+def _linked(
+    db: Session, incremental: bool, launched_from: date, only: set[int] | None
+) -> list[_Linked]:
+    query = (
         db.query(Project, ProjectRef)
         .join(ProjectRef, ProjectRef.connect_project_id == Project.connect_project_id)
         .filter(Project.connect_project_id.isnot(None))
-        .order_by(Project.id)
-        .all()
     )
+    if only is not None:
+        query = query.filter(ProjectRef.connect_project_id.in_(only))
+    rows = query.order_by(Project.id).all()
     return [
         _Linked(
             project_id=project.id,
@@ -174,18 +181,22 @@ def _linked(db: Session, incremental: bool, launched_from: date) -> list[_Linked
 
 
 def _read(
-    connect: ConnectGateway, linked: list[_Linked], incremental: bool, launched_from: date
+    connect: ConnectGateway,
+    linked: list[_Linked],
+    incremental: bool,
+    launched_from: date,
+    advances: bool,
 ) -> None:
-    """Toda a leitura do Connect, antes de gravar: os itens que mudaram e, para quem entra numa
-    conta pela primeira vez (ou uma vez por dia, para todos), o nome e a situação fiscal."""
+    """Toda a leitura do Connect, antes de gravar: os itens que mudaram, os adiantamentos (o
+    `/advances` vem inteiro, sem `updatedSince`) e, para quem entra numa conta pela primeira vez
+    (ou uma vez por dia, para todos), o nome e a situação fiscal."""
     start = _start(launched_from)
     for project in linked:
         project.items = connect.list_project_payables(
             project.connect_id, status=None, updated_since=project.since
         )
-        # shortcut: /advances não tem `updatedSince`, então vem o projeto inteiro a cada rodada;
-        # com muitos projetos, trocar pelo evento `advances.changed` (fase 2)
-        project.advances = connect.list_advances(project.connect_id)
+        if advances:
+            project.advances = connect.list_advances(project.connect_id)
         if not project.ready:
             continue
         lines = (
@@ -197,7 +208,7 @@ def _read(
             }
             | {
                 (a.due_on, a.interviewer_id)
-                for a in project.advances
+                for a in project.advances or []
                 if a.status == "to_pay" and _as_utc(a.launched_at) >= start
             }
         )
@@ -442,10 +453,14 @@ def sync_payroll(
     *,
     incremental: bool = True,
     launched_from: date | None = None,
+    only: set[int] | None = None,
+    advances: bool = True,
 ) -> PayrollSync:
     """Uma rodada: lê o banco, fecha a transação, lê o Connect e grava espelho e contas numa
     transação só. `incremental=False` relê todos os itens, nomes e notas (uma vez por dia).
-    `launched_from` é o `CONNECT_PAYROLL_FROM`: sem ele, nada entra."""
+    `launched_from` é o `CONNECT_PAYROLL_FROM`: sem ele, nada entra. `only` limita aos projetos do
+    Connect avisados por evento (fase 2); `advances=False` não relê os adiantamentos, que então
+    ficam como estão no espelho."""
     result = PayrollSync()
     full = not incremental
     if launched_from is None:
@@ -456,22 +471,23 @@ def sync_payroll(
     if refs is None:
         db.rollback()
         return result
-    linked = _linked(db, incremental, launched_from)
+    linked = _linked(db, incremental, launched_from, only)
     db.commit()  # nada de chamada ao Connect com transação aberta
-    _read(connect, linked, incremental, launched_from)
+    _read(connect, linked, incremental, launched_from, advances)
     try:
         for project in linked:
             ref = db.get(ProjectRef, project.ref_id)
             assert ref is not None
             fresh = _fresh(db, project.items)
-            fresh_advances = _fresh_advances(db, project.advances)
+            fresh_advances = _fresh_advances(db, project.advances or [])
             result.read += len(fresh) + len(fresh_advances)
             for item in fresh:
                 apply_item(db, ref, item)
             for advance in fresh_advances:
                 apply_advance(db, ref, advance)
             db.flush()
-            retire_missing_advances(db, ref, {a.advance_id for a in project.advances})
+            if project.advances is not None:  # sem a lista inteira, nada se dá como apagado
+                retire_missing_advances(db, ref, {a.advance_id for a in project.advances})
             if not project.ready:
                 result.waiting += bool(_mirror(db, project.ref_id, launched_from))
                 continue

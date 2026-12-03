@@ -22,7 +22,7 @@ from core.config import (
     CONNECT_WRITES_ENABLED,
     ENVIRONMENT,
 )
-from schemas.connect_contract import BalanceRow, FiscalStatusAnswer
+from schemas.connect_contract import BalanceRow, EventsPage, FiscalStatusAnswer
 
 
 class ConnectUnavailable(Exception):
@@ -226,6 +226,10 @@ class ConnectGateway(Protocol):
         """`GET /payments/{ref}`: None se o Connect não conhece o pedido."""
         ...
 
+    def events_page(self, after: int = 0, limit: int = 500) -> EventsPage:
+        """`GET /events?after=`: os avisos do webhook em ordem de `seq` (fase 2). Só ids."""
+        ...
+
 
 class UnavailableConnect:
     """Enquanto a API do Connect não existe no ambiente."""
@@ -267,6 +271,9 @@ class UnavailableConnect:
         raise ConnectUnavailable
 
     def get_payment(self, payment_ref: str) -> PaymentApplied | None:
+        raise ConnectUnavailable
+
+    def events_page(self, after: int = 0, limit: int = 500) -> EventsPage:
         raise ConnectUnavailable
 
 
@@ -333,6 +340,9 @@ class SimulatedConnect:
 
     def get_payment(self, payment_ref: str) -> PaymentApplied | None:
         return None
+
+    def events_page(self, after: int = 0, limit: int = 500) -> EventsPage:
+        return EventsPage(items=[])
 
 
 def get_connect() -> ConnectGateway:

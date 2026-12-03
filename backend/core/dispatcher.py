@@ -9,6 +9,11 @@ shortcut: um laço dentro da API, sem fila; vira processo próprio se o volume c
 
 A busca dos feriados (ADR 0024) liga com `HOLIDAYS_SYNC_HOURS` maior que zero: espera o feriados.dev
 subir e carregar os dados, e depois busca o ano de hoje e o próximo a cada intervalo.
+
+Os eventos do Connect (fase 2, `services/connect_events.py`) ligam com `CONNECT_FEED_SECONDS` maior
+que zero ou com `CONNECT_WEBHOOK_SECRET`: a cada `EVENTS_TICK` segundos a API relê o que os avisos
+guardados apontam e, a cada `CONNECT_FEED_SECONDS` (e na subida), lê o feed antes. A leitura
+completa do dia termina com a conferência do espelho (`services/connect_reconcile.py`).
 """
 
 import asyncio
@@ -17,20 +22,30 @@ import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from time import monotonic
 
 from fastapi import FastAPI
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from core.config import (
+    CONNECT_FEED_SECONDS,
     CONNECT_PAYROLL_ENABLED,
     CONNECT_PAYROLL_FROM,
     CONNECT_PROJECTS_SYNC_SECONDS,
+    CONNECT_WEBHOOK_SECRET,
     HOLIDAYS_SYNC_HOURS,
     PAYMENT_DISPATCH_SECONDS,
 )
 from db.connection import SessionLocal
-from services import connect_payroll, connect_sync, holidays, payments
+from services import (
+    connect_events,
+    connect_payroll,
+    connect_reconcile,
+    connect_sync,
+    holidays,
+    payments,
+)
 from services.connect_gateway import ConnectGateway, ConnectUnavailable, get_connect
 
 logger = logging.getLogger(__name__)
@@ -69,7 +84,13 @@ _last_full_read: datetime | None = None
 
 def _payroll_round(db: Session, gateway: ConnectGateway, full: bool) -> None:
     payroll = connect_payroll.sync_payroll(
-        db, gateway, incremental=not full, launched_from=CONNECT_PAYROLL_FROM
+        db,
+        gateway,
+        incremental=not full,
+        launched_from=CONNECT_PAYROLL_FROM,
+        # com o feed ligado, o adiantamento chega pelo evento `advances.changed`; sem ele, ou na
+        # leitura completa do dia, relê o `/advances` de todo projeto
+        advances=full or CONNECT_FEED_SECONDS <= 0,
     )
     # só números; o que espera cadastro aparece uma vez por dia, não a cada rodada
     waiting = payroll.waiting or payroll.frozen or payroll.held
@@ -104,6 +125,9 @@ def sync_projects_once(
         done = connect_sync.sync_projects(db, gateway, incremental=not full)
         if payroll:
             _payroll_round(db, gateway, full)
+            if full:
+                # a conferência diária: o espelho que a folha acabou de reler contra o Connect
+                connect_reconcile.reconcile(db, gateway)
         if full:
             _last_full_read = moment
         return done
@@ -125,6 +149,56 @@ async def projects_loop(interval: float) -> None:
     while True:
         await run_in_threadpool(sync_projects_once)
         await asyncio.sleep(interval)
+
+
+# de quantos em quantos segundos tratar os avisos do Connect guardados (webhook e feed)
+EVENTS_TICK = 5
+
+
+def events_once(
+    connect: ConnectGateway | None = None,
+    session_factory: Callable[[], Session] = SessionLocal,
+    feed: bool = False,
+    payroll: bool = CONNECT_PAYROLL_ENABLED,
+) -> int | None:
+    """Uma rodada dos eventos do Connect: com `feed`, lê o feed antes; depois relê o que os avisos
+    guardados apontam. Devolve quantos avisos tratou. Nunca levanta: o Connect fora do ar deixa os
+    avisos e o cursor do feed como estavam, para a próxima rodada."""
+    global _last_full_read
+    db = session_factory()
+    try:
+        gateway = connect or get_connect()
+        if feed:
+            read = connect_events.read_feed(db, gateway)
+            if read.full_check:
+                # o Connect já apagou avisos que o Financeiro não leu: a próxima busca dos
+                # projetos relê tudo e confere o espelho
+                _last_full_read = None
+                logger.warning("Feed do Connect com avisos já expurgados: leitura completa")
+        return connect_events.process_pending(
+            db, gateway, payroll=payroll, launched_from=CONNECT_PAYROLL_FROM
+        )
+    except (ConnectUnavailable, connect_sync.SyncConflict) as exc:
+        logger.warning("Eventos do Connect adiados: %s", type(exc).__name__)
+        db.rollback()
+        return None
+    except Exception:
+        logger.exception("Falha na rodada dos eventos do Connect")
+        db.rollback()
+        return None
+    finally:
+        db.close()
+
+
+async def events_loop(feed_seconds: float, tick: float = EVENTS_TICK) -> None:
+    last_feed: float | None = None
+    while True:
+        now = monotonic()
+        feed = feed_seconds > 0 and (last_feed is None or now - last_feed >= feed_seconds)
+        if feed:
+            last_feed = now
+        await run_in_threadpool(events_once, feed=feed)
+        await asyncio.sleep(tick)
 
 
 def sync_holidays_once(session_factory: Callable[[], Session] = SessionLocal) -> None:
@@ -155,6 +229,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         tasks.append(asyncio.create_task(holidays_loop(HOLIDAYS_SYNC_HOURS)))
     if CONNECT_PROJECTS_SYNC_SECONDS > 0:
         tasks.append(asyncio.create_task(projects_loop(CONNECT_PROJECTS_SYNC_SECONDS)))
+    if CONNECT_FEED_SECONDS > 0 or CONNECT_WEBHOOK_SECRET:
+        tasks.append(asyncio.create_task(events_loop(CONNECT_FEED_SECONDS)))
     try:
         yield
     finally:

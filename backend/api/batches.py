@@ -294,7 +294,8 @@ def confirm_batch(
 @router.get(
     "/divergences",
     response_model=list[DivergenceItem],
-    description="Baixas que o Connect recusou, para decisão humana",
+    description="Baixas que o Connect recusou e diferenças da conferência diária com o Connect, "
+    "para decisão humana",
 )
 @limiter.limit("60/minute")
 def list_divergences(
@@ -311,7 +312,8 @@ def list_divergences(
     "/finance/divergences",
     dependencies=[DIVERGENCIAS, ALL_COMPANIES],
     response_model=list[DivergenceItem],
-    description="Baixas que o Connect recusou, de todos os projetos, as mais novas primeiro",
+    description="Baixas que o Connect recusou e diferenças da conferência diária com o Connect, "
+    "de todos os projetos, as mais novas primeiro",
 )
 @limiter.limit("60/minute")
 def all_divergences(request: Request, db: DbSession, _: FinanceUser) -> list[dict[str, object]]:
@@ -323,8 +325,8 @@ def all_divergences(request: Request, db: DbSession, _: FinanceUser) -> list[dic
     dependencies=[DIVERGENCIAS, ALL_COMPANIES],
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
-    description="Marca a baixa recusada como resolvida, com o que foi feito. Só registra: o "
-    "pagamento e a reserva das entrevistas não mudam",
+    description="Marca a baixa recusada ou a diferença da conferência como resolvida, com o que "
+    "foi feito. Só registra: o pagamento, a reserva das entrevistas e o espelho não mudam",
 )
 @limiter.limit("30/minute")
 def resolve_divergence(

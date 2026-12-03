@@ -18,6 +18,7 @@ from api.batches import router as batches_router
 from api.batches import shared as batches_shared_router
 from api.browsers import router as browsers_router
 from api.cash_flow import router as cash_flow_router
+from api.connect_events import router as connect_events_router
 from api.dre import monthly_router
 from api.dre import router as dre_router
 from api.fiscal_documents import router as fiscal_documents_router
@@ -33,7 +34,7 @@ from api.receivables import router as receivables_router
 from api.records import router as records_router
 from api.search import router as search_router
 from api.tax_rates import router as tax_rates_router
-from core.body_limit import AuthBodyLimit
+from core.body_limit import EVENT_BODY_LIMIT, AuthBodyLimit
 from core.config import CORS_ORIGINS, ENVIRONMENT
 from core.dispatcher import lifespan
 from core.limiter import limiter
@@ -67,6 +68,7 @@ app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_handler)  # type: ignore[arg-type]
 app.add_middleware(SlowAPIMiddleware)
 app.add_middleware(AuthBodyLimit)
+app.add_middleware(AuthBodyLimit, limit=EVENT_BODY_LIMIT, prefix="/integrations/")
 
 app.add_middleware(
     CORSMiddleware,
@@ -154,3 +156,4 @@ app.include_router(monthly_router)
 app.include_router(project_receipts_router)
 app.include_router(fiscal_documents_router)
 app.include_router(search_router)
+app.include_router(connect_events_router)

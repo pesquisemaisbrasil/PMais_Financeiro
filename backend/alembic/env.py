@@ -18,8 +18,15 @@ from models.bank_statement import (  # noqa: E402,F401 (registers model on Base.
     BankStatement,
     BankTransaction,
 )
+from models.connect_event import (  # noqa: E402,F401 (registers model on Base.metadata)
+    ConnectFeedCursor,
+    InboundEvent,
+)
 from models.connect_payable_item import (  # noqa: E402,F401 (registers model on Base.metadata)
     ConnectPayableItem,
+)
+from models.connect_reconciliation import (  # noqa: E402,F401 (registers model on Base.metadata)
+    ConnectReconciliationDiff,
 )
 from models.demand import Demand  # noqa: E402,F401 (registers model on Base.metadata)
 from models.login_event import LoginEvent  # noqa: E402,F401 (registers model on Base.metadata)

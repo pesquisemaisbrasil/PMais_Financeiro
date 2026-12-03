@@ -107,6 +107,9 @@ services:
       # sistema antigo (senão aparece duas vezes)
       CONNECT_PAYROLL_ENABLED: ${CONNECT_PAYROLL_ENABLED:-false}
       CONNECT_PAYROLL_FROM: ${CONNECT_PAYROLL_FROM:-}
+      # eventos do Connect (fase 2): o segredo do `webhook-set` e o feed a cada 300 s (0 = desligado)
+      CONNECT_WEBHOOK_SECRET: ${CONNECT_WEBHOOK_SECRET:-}
+      CONNECT_FEED_SECONDS: ${CONNECT_FEED_SECONDS:-0}
       PAYMENT_DISPATCH_SECONDS: ${PAYMENT_DISPATCH_SECONDS:-0}
       CNPJ_LOOKUP_MODE: ${CNPJ_LOOKUP_MODE:-brasilapi}
       HOLIDAYS_LOOKUP_MODE: ${HOLIDAYS_LOOKUP_MODE:-brasilapi}

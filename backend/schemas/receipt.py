@@ -106,12 +106,16 @@ class ConfirmResult(BaseModel):
 
 
 class DivergenceItem(BaseModel):
+    # baixa (o Connect recusou o pedido) | conferencia (diferença da conferência diária, fase 2)
+    kind: Literal["baixa", "conferencia"]
+    # na baixa, o `paymentRef`; na conferência, `conferencia-<id>`
     paymentRef: str
     projectId: int
     projectTitle: str
-    batchId: int
-    receiptId: int
-    page: int
+    # só na baixa: de que envio e de que página do PDF veio o Pix
+    batchId: int | None
+    receiptId: int | None
+    page: int | None
     keyMasked: str | None
     amount: Decimal | None
     paidOn: date | None
