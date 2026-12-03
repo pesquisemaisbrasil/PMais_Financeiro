@@ -195,6 +195,8 @@ Segredo novo entra em `core/config.py` e no `.env.example` (com valor `change-me
 | `CONNECT_PROJECTS_SYNC_SECONDS` | não | `0` | A cada quantos segundos buscar no Connect os projetos que mudaram (a criação lá não gera evento). 0 desliga |
 | `CONNECT_PAYROLL_ENABLED` | não | `false` | Na mesma busca, a folha do Connect vira conta a pagar "Do Connect" (`services/connect_payroll.py`). Ligar só na virada ou quando a folha sair do sistema antigo |
 | `CONNECT_PAYROLL_FROM` | com a folha ligada | vazio | Dia (AAAA-MM-DD) do primeiro lançamento do Connect que entra na folha: o primeiro dia sem a folha no sistema antigo. Vazio, a folha não roda |
+| `CONNECT_WEBHOOK_SECRET` | não | vazio | Segredo do webhook do Connect (o `webhook-set` do Connect mostra uma vez). Vazio, `POST /integrations/v1/connect-events` responde 401 a todo aviso e só o feed traz os eventos ([ADR 0032](../architecture/adr/0032-eventos-do-connect-aviso-guardado-e-conferencia-em-divergencias.md)) |
+| `CONNECT_FEED_SECONDS` | não | `0` | A cada quantos segundos ler o feed `GET /events` (o servidor usa 300). 0 desliga. Ligado, a folha deixa de reler os adiantamentos de todo projeto a cada rodada: vêm pelo evento `advances.changed` e pela leitura completa do dia |
 | `PAYMENT_DISPATCH_SECONDS` | não | `0` | Segundos entre as tentativas de reenviar ao Connect as baixas que ficaram esperando. 0 desliga o despachante (o `scripts/dispatch_payments.py` faz o mesmo na mão) |
 | `CONNECT_MODE` | não | `off` | `simulated` liga o Connect de mentira (dados fictícios), só fora de produção: para o E2E e para ver a tela sem o Connect |
 | `ENCRYPTION_KEY` | sim | — | base64 de 32 bytes, AES-256-GCM (envelope do backend). Própria do Financeiro |

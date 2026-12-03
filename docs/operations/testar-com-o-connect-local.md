@@ -79,7 +79,40 @@ docker compose -f docker-compose.yml -f docker-compose.connect.yml up -d --build
    - Projeto antigo do Connect, sem empresa, fica só no espelho dos comprovantes.
 4. **Ver a folha em Contas a pagar** (03/12): com `CONNECT_PAYROLL_ENABLED=true` e com **unidade** e **centro de custo** preenchidos no projeto em Cadastros, a mesma busca de 30 s traz as entrevistas a pagar do projeto como um lançamento **Do Connect** por data de pagamento. É preciso ter ativos o plano de contas **006.047** e a forma de pagamento **PIX**; sem eles, o log da API diz "Folha do Connect parada". Só entra o que o Connect lançou a partir de `CONNECT_PAYROLL_FROM`; vazia, a folha não roda. O histórico da conta mostra o que a folha fez, com "P+ Connect" como autor.
 
+## Eventos do Connect (fase 2)
+
+O webhook, o feed e a conferência diária ([ADR 0032](../architecture/adr/0032-eventos-do-connect-aviso-guardado-e-conferencia-em-divergencias.md)):
+
+1. No `.env` da API do Connect local, `INTEGRATION_WEBHOOK_ALLOWED_HOSTS=financeiro-api-1` (o nome da API do Financeiro na rede), e suba a API do Connect de novo.
+2. Cadastre o destino do webhook, no container do Connect:
+
+   ```bash
+   MSYS_NO_PATHCONV=1 docker exec -w /app entrevistadores-connect-api-1 python scripts/create_service_client.py      webhook-set --client-id financeiro-local --url http://financeiro-api-1:8000/integrations/v1/connect-events
+   ```
+
+   O segredo aparece uma vez e vai direto para o `backend/.env` do Financeiro, junto com o feed:
+
+   ```
+   CONNECT_WEBHOOK_SECRET=<o segredo>
+   CONNECT_FEED_SECONDS=300
+   ```
+
+   Suba a API do Financeiro de novo (`docker compose -f docker-compose.yml -f docker-compose.connect.yml up -d api`).
+3. **Webhook:** lance entrevistas ou um adiantamento nas telas do Connect. Em segundos a conta Do Connect muda, e o log da API mostra `POST /integrations/v1/connect-events` com 204.
+4. **Feed:** rode `create_service_client.py webhook-disable --client-id financeiro-local` e lance de novo. Em até 5 minutos a conta muda (ou na hora, reiniciando a API, que lê o feed ao subir). Depois, `webhook-set` de novo, com a mesma URL: o segredo continua o mesmo.
+5. **Conferência diária:** roda na subida da API e uma vez por dia. Quando acha diferença entre o espelho e o Connect, aparece uma linha em **Divergências** ("Conferência de dd/mm/aaaa: ...") e o log diz "Conferência diária com o Connect: N de M projetos com diferença".
+6. **Assinatura na mão** (sem o Connect), com o mesmo segredo do `backend/.env`:
+
+   ```bash
+   TS=$(date +%s)
+   BODY='{"eventId":"00000000-0000-4000-8000-000000000001","seq":1,"type":"project.changed","version":1,"occurredAt":"2026-12-03T15:30:00Z","data":{"projectId":12,"fields":["title"]}}'
+   SIG=$(printf '%s.%s' "$TS" "$BODY" | openssl dgst -sha256 -hmac "$CONNECT_WEBHOOK_SECRET" -hex | sed 's/^.* //')
+   curl -i http://localhost:8010/integrations/v1/connect-events -H "Content-Type: application/json"      -H "X-Timestamp: $TS" -H "X-Signature: sha256=$SIG" -d "$BODY"
+   ```
+
+   Responde 204; repetir dá 204 de novo, sem guardar outra vez. Com outro segredo, 401 "Assinatura inválida".
+
 ## Voltar ao normal
 
-- Tire as linhas `CONNECT_*` do `backend/.env` e suba de novo com `docker compose up -d api`, sem o `-f docker-compose.connect.yml`.
+- Rode `webhook-disable` no Connect, tire as linhas `CONNECT_*` do `backend/.env` e suba de novo com `docker compose up -d api`, sem o `-f docker-compose.connect.yml`.
 - Os projetos que vieram do Connect ficam no banco local. Para voltar ao banco de antes, restaure a cópia feita antes do teste: `pg_restore` do `backups/local-antes-do-connect-<data>.dump`.

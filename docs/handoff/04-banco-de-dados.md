@@ -397,17 +397,26 @@ Nenhuma delas é dado pessoal.
 | `nextAttemptAt` | DateTime(tz), nullable | backoff |
 | `sentAt` | DateTime(tz), nullable | |
 
-**`inbound_events`**: eventos recebidos do Connect (webhook).
+**`inbound_events`** (migration `e8b0c2d4f6a8`, fase 2, [ADR 0032](../architecture/adr/0032-eventos-do-connect-aviso-guardado-e-conferencia-em-divergencias.md)): os avisos do Connect, pelo webhook ou pelo feed `GET /events`.
 
 | Coluna | Tipo | Motivo |
 |---|---|---|
-| `eventId` | String(64), unique | `X-Event-Id`; deduplica reentrega |
-| `eventType` | String(60) | ex.: `interview.launched`, `interview.deleted` |
-| `status` | String(20) | `recebido → processado | erro` |
-| `processedAt` | DateTime(tz), nullable | |
-| `error` | String(255) | |
+| `eventId` | String(64), unique | o `eventId` do corpo assinado (igual ao `X-Event-Id`); deduplica reentrega e o que o feed traz de novo |
+| `seq` | BigInteger, index | ordem do aviso no Connect; trata na ordem |
+| `type`, `version` | String(60), Integer | ex.: `interviews.launched`, versão 1 |
+| `occurredAt` | DateTime(tz) | quando aconteceu no Connect |
+| `connect_project_id` | Integer, nullable | o projeto a reler (folha ou projetos) |
+| `paymentRef` | String(64), nullable | a baixa avisada (`payment.applied`, `payment.reversed`) |
+| `source` | String(10) | `webhook` ou `feed` |
+| `receivedAt` | DateTime(tz) | |
+| `processedAt` | DateTime(tz), nullable, index | nulo = esperando a rodada |
+| `outcome` | String(20), nullable | `feito` ou `ignorado` (tipo da fase 3, desconhecido, versão nova, folha desligada) |
 
-O corpo não é guardado: é processado e descartado.
+O resto do `data` não é guardado. A linha tratada há mais de 35 dias é apagada na leitura do feed (o Connect guarda 30 dias e reenvia por até ~17 h).
+
+**`connect_feed_cursor`** (mesma migration): uma linha (`id = 1`) com o `seq` até onde o feed foi lido e `readAt`. Fica separado de `inbound_events`: o aviso que chegou pelo webhook não prova que o feed leu os anteriores.
+
+**`connect_reconciliation_diffs`** (mesma migration): a diferença que a conferência diária achou entre o espelho e o Connect, mostrada em Divergências. `project_ref_id` (RESTRICT), `firstSeenOn` e `lastSeenOn` (Date), `message` (String(500): contagem e soma por situação, sem nome nem chave), `resolvedAt`, `resolved_by_id` (RESTRICT), `resolutionNote` (String(500), recusa CPF e chave Pix) e `createdAt`. Índice único parcial `uq_connect_reconciliation_diffs_open` em `project_ref_id` com `resolvedAt` nulo: uma linha aberta por projeto, que a conferência do dia seguinte atualiza.
 
 **`idempotency_keys`**: só se alguém chamar escrita do Financeiro por API.
 

@@ -388,6 +388,23 @@ Só leitura: a baixa pelo PDF do Connect continua travada até a virada. O contr
 4. Sem Connect local (`CONNECT_MODE=simulated`), a "Maria Exemplo" aparece no quadro com valores fictícios.
 5. Testes: `pytest tests/test_advance_payment.py tests/test_connect_payroll.py` e `npx playwright test e2e/comprovantes.spec.ts`.
 
+## Integração com o Connect, fase 2: eventos, feed e conferência diária (03/12/2026)
+
+O Financeiro passa a ouvir o Connect ([ADR 0032](../architecture/adr/0032-eventos-do-connect-aviso-guardado-e-conferencia-em-divergencias.md), [Ajuste do spec](../specs/integracao-com-o-connect.md#ajustes)):
+- **webhook** `POST /integrations/v1/connect-events`, com a assinatura e a janela de 5 minutos conferidas. O aviso é guardado uma vez e uma rodada de 5 s relê no Connect a folha do projeto, os projetos ou a baixa avisada;
+- **feed** `GET /events` a cada `CONNECT_FEED_SECONDS` (300 no servidor) e na subida, com cursor próprio, para o que o webhook não entregou. Com o feed ligado, os adiantamentos saem da busca de 30 s e chegam pelo aviso;
+- **conferência diária** depois da leitura completa da folha. A diferença de contagem ou soma por situação entre o espelho e o Connect vira uma linha em **Divergências**, com **Marcar como resolvida**. Nada é corrigido sozinho.
+
+Duas regras ficaram abertas com o que o sistema faz hoje: a diferença que some sozinha continua aberta até alguém marcar (Q80), e o projeto sem ligação com Cadastros não é conferido (Q81). A escrita no Connect continua travada.
+
+**Como testar** (Connect e Financeiro na máquina, [guia](../operations/testar-com-o-connect-local.md#eventos-do-connect-fase-2)):
+
+1. Cadastre o webhook no Connect local (`webhook-set` com a URL `http://financeiro-api-1:8000/integrations/v1/connect-events`) e ponha o segredo em `CONNECT_WEBHOOK_SECRET`, com `CONNECT_FEED_SECONDS=300`, no `backend/.env`.
+2. Lance entrevistas ou um adiantamento no Connect: em segundos, a conta Do Connect muda, e o log da API mostra o `POST` com 204.
+3. Desligue o webhook (`webhook-disable`) e lance de novo: em até 5 minutos a conta muda, pelo feed.
+4. Mude no banco do Connect local uma entrevista que o Financeiro já espelhou e reinicie a API do Financeiro (a subida faz a leitura completa e a conferência): em **Divergências** aparece "Conferência de dd/mm/aaaa: ...". **Marcar como resolvida** pede o que foi feito e não muda nada no Financeiro nem no Connect.
+5. Testes: `pytest tests/test_connect_events.py tests/test_connect_reconcile.py` e `npx playwright test e2e/divergencias.spec.ts`.
+
 ## Como testar
 
 Cada módulo, ao ser entregue, ganha aqui o roteiro manual de teste (como no roadmap do Connect).
