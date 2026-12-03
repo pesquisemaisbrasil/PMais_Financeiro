@@ -4,6 +4,7 @@ import { FileSpreadsheet, Info, Lock, LockOpen } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ReasonDialog } from "@/components/ReasonDialog";
+import { SortHead } from "@/components/RecordParts";
 import { CARD, ErrorBox, TD, TH, Tag } from "@/components/finance";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
@@ -29,11 +30,19 @@ import {
   reopenMonth,
   sheetFileName,
   type ClosingCompany,
+  type ClosingRow,
   type ClosingStatus,
 } from "@/lib/bank-month";
 import { saveBlob } from "@/lib/documents";
 import { formatDateTime, plural } from "@/lib/payables";
+import { arrange, nextSort, type SortState } from "@/lib/sort";
 import { cn } from "@/lib/utils";
+
+type ClosedColumn = "company" | "month" | "closedAt" | "closedBy";
+
+function closedValue(row: ClosingRow, column: ClosedColumn): string | null {
+  return row[column];
+}
 
 /**
  * Fechamento do mês: por empresa, fecha quando todas as linhas do extrato estão conferidas (a
@@ -48,6 +57,7 @@ export function ClosingView({ month }: { month: string }) {
   const [closing, setClosing] = useState<ClosingCompany | null>(null);
   const [reopening, setReopening] = useState<{ id: number; name: string; month: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [sort, setSort] = useState<SortState<ClosedColumn>>(null);
 
   const latest = useRef(0);
 
@@ -93,6 +103,10 @@ export function ClosingView({ month }: { month: string }) {
     } finally {
       setBusy(null);
     }
+  }
+
+  function changeSort(column: ClosedColumn) {
+    setSort((current) => nextSort(current, column));
   }
 
   if (error) return <ErrorBox message={error} onRetry={load} />;
@@ -221,17 +235,17 @@ export function ClosingView({ month }: { month: string }) {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className={TH}>Empresa</TableHead>
-                <TableHead className={TH}>Mês</TableHead>
-                <TableHead className={TH}>Fechado em</TableHead>
-                <TableHead className={TH}>Por</TableHead>
+                <SortHead label="Empresa" column="company" sort={sort} onSort={changeSort} />
+                <SortHead label="Mês" column="month" sort={sort} onSort={changeSort} />
+                <SortHead label="Fechado em" column="closedAt" sort={sort} onSort={changeSort} />
+                <SortHead label="Por" column="closedBy" sort={sort} onSort={changeSort} />
                 <TableHead className={TH} />
               </TableRow>
             </TableHeader>
             <TableBody>
-              {data.closings.map((row) => (
+              {arrange(data.closings, sort, closedValue).map((row) => (
                 <TableRow key={`${row.companyId}-${row.month}`}>
-                  <TableCell className={cn(TD, "font-semibold")}>{row.company}</TableCell>
+                  <TableCell className={cn(TD, "font-medium text-brand-cinza-escuro")}>{row.company}</TableCell>
                   <TableCell className={TD}>{monthLabel(row.month)}</TableCell>
                   <TableCell className={TD}>{formatDateTime(row.closedAt)}</TableCell>
                   <TableCell className={TD}>{row.closedBy ?? "—"}</TableCell>

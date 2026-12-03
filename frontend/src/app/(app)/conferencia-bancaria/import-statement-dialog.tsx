@@ -3,7 +3,8 @@
 import { TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { FilePicker } from "@/components/FilePicker";
-import { Field, FormError, NUM, TD, TH } from "@/components/finance";
+import { SortHead } from "@/components/RecordParts";
+import { Field, FormError, NUM, TD } from "@/components/finance";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -17,7 +18,7 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
 import { ApiError } from "@/lib/api";
 import {
   STATEMENT_ACCEPT,
@@ -28,9 +29,17 @@ import {
   previewStatement,
   type StatementPreview,
   type StatementResult,
+  type StatementSample,
 } from "@/lib/bank";
 import { brl, formatDate, formatDateTime } from "@/lib/payables";
+import { arrange, nextSort, type SortState } from "@/lib/sort";
 import { cn } from "@/lib/utils";
+
+type SampleColumn = "postedOn" | "description" | "amount";
+
+function sampleValue(line: StatementSample, column: SampleColumn): string | number {
+  return column === "amount" ? Number(line.amount) : line[column];
+}
 
 function Count({ label, value, tone }: { label: string; value: string; tone?: "verde" | "vermelho" }) {
   return (
@@ -68,6 +77,8 @@ export function ImportStatementDialog({
   const [preview, setPreview] = useState<StatementPreview | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [sort, setSort] = useState<SortState<SampleColumn>>(null);
+  const changeSort = (column: SampleColumn) => setSort((current) => nextSort(current, column));
   // Linha importada não se apaga: se o arquivo parece de outra conta, a pessoa confirma antes
   const [acknowledged, setAcknowledged] = useState(false);
   const needsAcknowledge = (preview?.warnings.length ?? 0) > 0;
@@ -182,13 +193,13 @@ export function ImportStatementDialog({
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead className={TH}>Data</TableHead>
-                        <TableHead className={TH}>Descrição</TableHead>
-                        <TableHead className={cn(TH, NUM)}>Valor</TableHead>
+                        <SortHead label="Data" column="postedOn" sort={sort} onSort={changeSort} />
+                        <SortHead label="Descrição" column="description" sort={sort} onSort={changeSort} />
+                        <SortHead label="Valor" column="amount" sort={sort} onSort={changeSort} numeric />
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {preview.sample.map((line, index) => (
+                      {arrange(preview.sample, sort, sampleValue).map((line, index) => (
                         <TableRow key={`${line.postedOn}-${index}`}>
                           <TableCell className={cn(TD, "whitespace-nowrap")}>{formatDate(line.postedOn)}</TableCell>
                           <TableCell className={cn(TD, "whitespace-normal")}>{line.description}</TableCell>

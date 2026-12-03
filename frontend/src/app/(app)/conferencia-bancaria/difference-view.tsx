@@ -3,14 +3,23 @@
 import { CircleHelp, FileQuestion, FileSpreadsheet, Scale, Undo2, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { CARD, ErrorBox, NUM, TD, TH } from "@/components/finance";
+import { SortHead } from "@/components/RecordParts";
+import { CARD, ErrorBox, MONEY_COL, NUM, TD } from "@/components/finance";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableFooter, TableHeader, TableRow } from "@/components/ui/table";
 import { ApiError } from "@/lib/api";
-import { exportDifference, getDifference, monthLabel, type Difference, type DifferenceGroup } from "@/lib/bank-month";
+import {
+  exportDifference,
+  getDifference,
+  monthLabel,
+  type Difference,
+  type DifferenceDay,
+  type DifferenceGroup,
+} from "@/lib/bank-month";
 import { saveBlob } from "@/lib/documents";
 import { brl, formatDate, plural } from "@/lib/payables";
+import { arrange, nextSort, type SortState } from "@/lib/sort";
 import { cn } from "@/lib/utils";
 
 function Tile({ label, value, detail, tone }: { label: string; value: string; detail: string; tone?: "ambar" | "verde" }) {
@@ -76,10 +85,18 @@ function Reason({
  * Extrato × sistema: as saídas do extrato contra as baixas do sistema, dia a dia, no mês, e o que
  * explica a diferença (saída sem par, baixa sem linha no extrato e Pix devolvido).
  */
+type DayColumn = "day" | "extract" | "system" | "difference";
+
+
+function dayValue(row: DifferenceDay, column: DayColumn): string | number {
+  return column === "day" ? row.day : Number(row[column]);
+}
+
 export function DifferenceView({ accountId, month }: { accountId: number; month: string }) {
   const [data, setData] = useState<Difference | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [sort, setSort] = useState<SortState<DayColumn>>(null);
 
   const latest = useRef(0);
 
@@ -100,6 +117,10 @@ export function DifferenceView({ accountId, month }: { accountId: number; month:
     // eslint-disable-next-line react-hooks/set-state-in-effect -- busca da tela quando a conta ou o mês muda
     void load();
   }, [load]);
+
+  function changeSort(column: DayColumn) {
+    setSort((current) => nextSort(current, column));
+  }
 
   if (error) return <ErrorBox message={error} onRetry={load} />;
   if (!data) {
@@ -148,7 +169,8 @@ export function DifferenceView({ accountId, month }: { accountId: number; month:
         />
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      {/* lado a lado só em tela larga: em 1366 px o "Por dia" esconderia a Diferença */}
+      <div className="grid gap-4 2xl:grid-cols-2">
         <div className={CARD}>
           <div className="px-4 pt-4">
             <h2 className="text-sm font-semibold text-brand-cinza-escuro">Por dia</h2>
@@ -157,14 +179,21 @@ export function DifferenceView({ accountId, month }: { accountId: number; month:
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className={TH}>Dia</TableHead>
-                <TableHead className={cn(TH, NUM)}>Extrato</TableHead>
-                <TableHead className={cn(TH, NUM)}>Sistema</TableHead>
-                <TableHead className={cn(TH, NUM)}>Diferença</TableHead>
+                <SortHead label="Dia" column="day" sort={sort} onSort={changeSort} className="w-full" />
+                <SortHead label="Extrato" column="extract" sort={sort} onSort={changeSort} numeric className={MONEY_COL} />
+                <SortHead label="Sistema" column="system" sort={sort} onSort={changeSort} numeric className={MONEY_COL} />
+                <SortHead
+                  label="Diferença"
+                  column="difference"
+                  sort={sort}
+                  onSort={changeSort}
+                  numeric
+                  className={MONEY_COL}
+                />
               </TableRow>
             </TableHeader>
             <TableBody>
-              {data.byDay.map((day) => (
+              {arrange(data.byDay, sort, dayValue).map((day) => (
                 <TableRow key={day.day} className={cn(Number(day.difference) !== 0 && "bg-[#fffbeb] hover:bg-[#fffbeb]")}>
                   <TableCell className={TD}>{formatDate(day.day)}</TableCell>
                   <TableCell className={cn(TD, NUM)}>{brl(day.extract)}</TableCell>
