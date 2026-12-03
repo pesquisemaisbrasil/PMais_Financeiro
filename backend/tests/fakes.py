@@ -2,7 +2,13 @@
 
 from datetime import UTC, datetime
 
-from schemas.connect_contract import BalanceRow, FiscalStatusAnswer, FiscalStatusRow
+from schemas.connect_contract import (
+    BalanceRow,
+    EventEnvelope,
+    EventsPage,
+    FiscalStatusAnswer,
+    FiscalStatusRow,
+)
 from services.connect_gateway import (
     ConnectAdvance,
     ConnectPayable,
@@ -61,6 +67,13 @@ class FakeConnect:
         self.projects_since: list[datetime | None] = []
         # o (projeto, `updated_since`) de cada leitura da folha do projeto inteiro
         self.payables_since: list[tuple[int, datetime | None]] = []
+        # o feed `GET /events` (fase 2): os avisos guardados, o menor `seq` que sobrou do expurgo
+        # e o `after` de cada leitura
+        self.events: list[EventEnvelope] = []
+        self.oldest_seq: int | None = None
+        self.events_after: list[int] = []
+        # quantos projetos cada leitura de adiantamentos pediu (a folha periódica e o evento)
+        self.advances_read: list[int] = []
 
     def _check(self) -> None:
         if self.down:
@@ -114,6 +127,7 @@ class FakeConnect:
 
     def list_advances(self, connect_project_id: int) -> list[ConnectAdvance]:
         self._check()
+        self.advances_read.append(connect_project_id)
         return [a for a in self.advances if a.project_id == connect_project_id]
 
     def balances(self, connect_project_id: int) -> list[BalanceRow]:
@@ -161,3 +175,14 @@ class FakeConnect:
         if self.payment_down:
             raise ConnectUnavailable
         return self.applied.get(payment_ref)
+
+    def events_page(self, after: int = 0, limit: int = 500) -> EventsPage:
+        self._check()
+        self.events_after.append(after)
+        items = sorted((e for e in self.events if e.seq > after), key=lambda e: e.seq)[:limit]
+        oldest = self.oldest_seq or min((e.seq for e in self.events), default=None)
+        return EventsPage(
+            items=items,
+            nextCursor=str(items[-1].seq) if items else None,
+            oldestAvailableSeq=oldest,
+        )

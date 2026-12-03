@@ -22,6 +22,7 @@ for _key in (
     "CONNECT_CLIENT_SECRET",
     "CONNECT_MODE",
     "CONNECT_WRITES_ENABLED",
+    "CONNECT_WEBHOOK_SECRET",
     # a consulta de CNPJ de verdade (BrasilAPI) também não: cada teste liga o que precisa
     "CNPJ_LOOKUP_MODE",
     # e a busca de feriados (BrasilAPI) idem
@@ -37,6 +38,8 @@ for _key in (
 os.environ["PAYMENT_DISPATCH_SECONDS"] = "0"
 # e a busca periódica dos projetos do Connect (ADR 0031): cada teste chama a rodada que quer
 os.environ["CONNECT_PROJECTS_SYNC_SECONDS"] = "0"
+# e o feed de eventos do Connect (fase 2): cada teste chama a rodada que quer
+os.environ["CONNECT_FEED_SECONDS"] = "0"
 # e a folha do Connect (03/12): desligada, como no servidor; o teste que a quer liga na chamada
 os.environ["CONNECT_PAYROLL_ENABLED"] = "false"
 # sem a data de corte a folha não roda: cada teste passa a sua
