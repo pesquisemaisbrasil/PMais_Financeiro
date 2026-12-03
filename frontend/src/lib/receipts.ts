@@ -89,12 +89,15 @@ export interface Notice {
 }
 
 export interface Divergence {
+  /** "baixa": o Connect recusou o pedido de baixa; "conferencia": a conferência diária achou diferença entre o Financeiro e o Connect. */
+  kind: "baixa" | "conferencia";
+  /** Na baixa, o paymentRef; na conferência, "conferencia-<número>". */
   paymentRef: string;
   projectId: number;
   projectTitle: string;
-  batchId: number;
-  receiptId: number;
-  page: number;
+  batchId: number | null;
+  receiptId: number | null;
+  page: number | null;
   keyMasked: string | null;
   amount: string | null;
   paidOn: string | null;

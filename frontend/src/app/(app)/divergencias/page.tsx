@@ -60,7 +60,7 @@ export default function DivergencesPage() {
   const resolved = rows?.filter((row) => row.resolvedAt) ?? [];
   const shown = view === "abertas" ? open : resolved;
   const empty = !rows?.length
-    ? "Nenhuma divergência. Toda baixa enviada ao Connect foi aceita."
+    ? "Nenhuma divergência. Toda baixa enviada ao Connect foi aceita e a conferência diária não achou diferença."
     : view === "abertas"
       ? "Nenhuma divergência aberta."
       : "Nenhuma divergência resolvida ainda.";
@@ -71,7 +71,7 @@ export default function DivergencesPage() {
         section="Financeiro"
         title="Divergências"
         icon={TriangleAlert}
-        subtitle="Baixas que o P+ Connect recusou. O Pix já saiu do banco, mas o Connect não aceitou marcar as entrevistas como pagas: nada é corrigido sozinho. Confira com o time do Connect e, resolvido, marque aqui o que foi feito."
+        subtitle="Baixas que o P+ Connect recusou (o Pix já saiu do banco, mas o Connect não aceitou marcar as entrevistas como pagas) e diferenças que a conferência diária achou entre o Financeiro e o Connect. Nada é corrigido sozinho: confira com o time do Connect e, resolvido, marque aqui o que foi feito."
       />
       {error && <ErrorBox message={error} onRetry={retry} />}
       {!error && rows === null && <Skeleton className="h-32 w-full rounded-2xl" />}
@@ -147,9 +147,13 @@ export default function DivergencesPage() {
       {resolving && (
         <ReasonDialog
           title="Marcar como resolvida"
-          description={`${resolving.projectTitle} · Pix de ${resolving.keyMasked ?? "chave não lida"} · ${
-            resolving.amount ? brl(resolving.amount) : "valor não lido"
-          } (${resolving.paymentRef}). Só registra o que foi feito: o pagamento não muda, as entrevistas continuam reservadas e nada é reenviado ao Connect. Depois não dá para reabrir.`}
+          description={
+            resolving.kind === "conferencia"
+              ? `${resolving.projectTitle} · ${resolving.message} Só registra o que foi feito: nada muda no Financeiro nem no Connect. Se a diferença continuar, a conferência do dia seguinte abre outra. Depois não dá para reabrir.`
+              : `${resolving.projectTitle} · Pix de ${resolving.keyMasked ?? "chave não lida"} · ${
+                  resolving.amount ? brl(resolving.amount) : "valor não lido"
+                } (${resolving.paymentRef}). Só registra o que foi feito: o pagamento não muda, as entrevistas continuam reservadas e nada é reenviado ao Connect. Depois não dá para reabrir.`
+          }
           label="O que foi feito"
           hint="Sem CPF nem chave Pix: eles não são guardados."
           maxLength={500}
