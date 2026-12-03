@@ -31,6 +31,7 @@ from models.payable import (
     PayableItem,
     PayablePayment,
 )
+from models.project_ref import ProjectRef
 from models.reference import (
     BankAccount,
     BusinessUnit,
@@ -807,6 +808,8 @@ def detail(db: Session, payable_id: int) -> dict[str, Any]:
     payable = _get(db, payable_id)
     undone = reversed_ids(payable)
     creator = payable.created_by.name if payable.created_by else None
+    if creator is None and payable.origin == "connect":
+        creator = SYSTEM_NAME
     # Baixar um documento não muda a conta: fica só no histórico.
     changes = [e for e in payable.events if not e.text.startswith("Documento baixado")]
     last = changes[-1] if changes else None
@@ -835,7 +838,7 @@ def detail(db: Session, payable_id: int) -> dict[str, Any]:
         "createdAt": payable.createdAt,
         "createdBy": creator,
         "updatedAt": last.createdAt if last else payable.updatedAt,
-        "updatedBy": last.user.name if last else creator,
+        "updatedBy": _who(last) if last else creator,
         "items": [
             {
                 "id": i.id,
@@ -862,16 +865,18 @@ def detail(db: Session, payable_id: int) -> dict[str, Any]:
                 "amount": p.amount,
                 "surcharge": p.surcharge,
                 "discount": p.discount,
-                "bankAccountName": p.bank_account.name,
+                "bankAccountName": p.bank_account.label,
                 "paymentMethodName": p.payment_method.name,
                 "transactionId": p.transactionId,
                 "note": p.note,
                 "itemName": names.get(p.item_id),
+                "createdByName": p.created_by.name,
+                "createdAt": p.createdAt,
             }
             for p in payable.payments
         ],
         "events": [
-            {"userName": e.user.name, "text": e.text, "createdAt": e.createdAt}
+            {"userName": _who(e), "text": e.text, "createdAt": e.createdAt}
             for e in reversed(payable.events)
         ],
         "adjustments": [
@@ -896,6 +901,14 @@ def detail(db: Session, payable_id: int) -> dict[str, Any]:
 
 
 # ---- Escrita ----
+
+
+# quem aparece no histórico do que o sistema fez sozinho (services/connect_payroll.py)
+SYSTEM_NAME = "P+ Connect"
+
+
+def _who(event: PayableEvent) -> str:
+    return str(event.user.name) if event.user else SYSTEM_NAME
 
 
 def audit(db: Session, payable: Payable, user: User, text: str) -> None:
@@ -1347,7 +1360,7 @@ def pay(db: Session, payable_id: int, data: PaymentCreate, user: User) -> Decima
         db,
         payable,
         user,
-        f"Baixa de {format_brl(data.amount)} em {format_date_br(data.paidOn)} ({account.name})",
+        f"Baixa de {format_brl(data.amount)} em {format_date_br(data.paidOn)} ({account.label})",
     )
     db.commit()
     db.refresh(payable)
@@ -1763,14 +1776,74 @@ def reference(db: Session) -> dict[str, Any]:
         "customers": active(Customer).all(),
         "paymentMethods": active(PaymentMethod).all(),
         "bankAccounts": [
-            {"id": b.id, "name": b.name, "companyId": b.company_id} for b in active(BankAccount)
+            {"id": b.id, "name": b.name, "legacyCode": b.legacyCode, "companyId": b.company_id}
+            for b in active(BankAccount)
         ],
         "suppliers": active(Supplier).all(),
-        "projects": company_scope.visible_projects(db, db.query(Project))
-        .order_by(Project.code)
-        .all(),
+        "projects": _projects_with_connect(
+            db, company_scope.visible_projects(db, db.query(Project)).order_by(Project.code).all()
+        ),
         "taxRates": _tax_rates(db),
     }
+
+
+def _projects_with_connect(db: Session, projects: list[Project]) -> list[dict[str, Any]]:
+    """Os projetos com a empresa e, no que veio do P+ Connect, o que veio de lá (só leitura aqui;
+    ADR 0031): a tela mostra a etiqueta, o filtro de origem e trava o que é do Connect."""
+    ids = [p.connect_project_id for p in projects if p.connect_project_id is not None]
+    refs = (
+        {
+            r.connect_project_id: r
+            for r in db.query(ProjectRef).filter(ProjectRef.connect_project_id.in_(ids))
+        }
+        if ids
+        else {}
+    )
+    out = []
+    for p in projects:
+        ref = refs.get(p.connect_project_id) if p.connect_project_id is not None else None
+        out.append(
+            {
+                "id": p.id,
+                "code": p.code,
+                "title": p.title,
+                "status": p.status,
+                "projectType": p.projectType,
+                "hasIncentive": p.hasIncentive,
+                "incentiveDays": p.incentiveDays,
+                "active": p.active,
+                "customerId": p.customer_id,
+                "unitId": p.unit_id,
+                "costCenterId": p.cost_center_id,
+                "notes": p.notes,
+                "legacyCode": p.legacyCode,
+                "companyId": p.company_id,
+                "connect": None
+                if p.connect_project_id is None
+                else {
+                    "projectId": p.connect_project_id,
+                    **(
+                        {
+                            "code": ref.code,
+                            "roc": ref.roc,
+                            "status": ref.status,
+                            "company": ref.company,
+                            "clientCode": ref.clientCode,
+                            "clientName": ref.clientName,
+                            "startDate": ref.startDate,
+                            "finishDate": ref.finishDate,
+                            "paymentTermDays": ref.paymentTermDays,
+                            "valuePerInterview": ref.valuePerInterview,
+                            "budget": ref.budget,
+                            "syncedAt": ref.syncedAt,
+                        }
+                        if ref is not None
+                        else {}
+                    ),
+                },
+            }
+        )
+    return out
 
 
 def _tax_rates(db: Session) -> list[dict[str, Any]]:

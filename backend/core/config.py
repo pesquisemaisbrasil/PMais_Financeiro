@@ -1,5 +1,6 @@
 import base64
 import os
+from datetime import date
 
 from dotenv import load_dotenv
 
@@ -40,6 +41,22 @@ ENVIRONMENT = os.getenv("ENVIRONMENT", "development")
 CONNECT_MODE = os.getenv("CONNECT_MODE", "off")
 # A cada quantos segundos a API reenvia ao Connect as baixas que ficaram esperando. 0 = desligado.
 PAYMENT_DISPATCH_SECONDS = int(os.getenv("PAYMENT_DISPATCH_SECONDS", "0"))
+# A cada quantos segundos a API busca no Connect os projetos que mudaram (ADR 0031): a criação de
+# projeto lá não gera evento, então é assim que ele chega em Cadastros. 0 = desligado.
+CONNECT_PROJECTS_SYNC_SECONDS = int(os.getenv("CONNECT_PROJECTS_SYNC_SECONDS", "0"))
+# A folha do Connect em Contas a pagar, na mesma busca (services/connect_payroll.py). Desligada por
+# padrão: antes da virada a conta do Connect não se paga por aqui, e com a folha ainda lançada no
+# sistema antigo ela apareceria duas vezes.
+CONNECT_PAYROLL_ENABLED = os.getenv("CONNECT_PAYROLL_ENABLED", "false").strip().lower() in {
+    "1",
+    "true",
+    "sim",
+}
+# O dia (AAAA-MM-DD) do primeiro lançamento do Connect que entra na folha. Obrigatório com a folha
+# ligada: o que o sistema antigo já pagou continua "a pagar" no Connect até a virada e seria pago
+# de novo. Vazio = a folha não roda.
+_PAYROLL_FROM = os.getenv("CONNECT_PAYROLL_FROM", "").strip()
+CONNECT_PAYROLL_FROM = date.fromisoformat(_PAYROLL_FROM) if _PAYROLL_FROM else None
 # API de integração do P+ Connect. Sem a URL, o Connect fica "fora do ar" para o Financeiro.
 CONNECT_BASE_URL = os.getenv("CONNECT_BASE_URL", "")
 CONNECT_CLIENT_ID = os.getenv("CONNECT_CLIENT_ID", "")

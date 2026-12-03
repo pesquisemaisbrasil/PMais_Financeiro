@@ -103,8 +103,10 @@ class Payable(Base):
     # Provisão trocada pelo lançamento real: sai das contas, e o real entra no lugar.
     # Resumo do arquivo importado, para avisar quando a mesma planilha vier de novo.
     importHash = Column(String(64), nullable=True, index=True)
-    # HMAC da linha do relatório do sistema antigo (origem "relatorio"): reenviar o relatório, ou um
-    # mais novo, só cria as contas que ainda não existem. Nulo nas contas de outra origem.
+    # A chave da conta que veio de fora, que não repete: o HMAC da linha do relatório do sistema
+    # antigo (origem "relatorio": reenviar o relatório só cria as contas que ainda não existem) ou
+    # `connect:<projeto do Connect>:<vencimento>` na folha do Connect (origem "connect", 03/12).
+    # Nulo nas demais.
     importKey = Column(String(64), nullable=True)
     # Lançamento de incentivos da planilha nova (27/11/2026): toda pessoa tem a chave Pix, e a
     # baixa só sai pelos comprovantes, cada um casado com a pessoa pela chave
@@ -254,6 +256,7 @@ class PayablePayment(Base):
 
     bank_account = relationship(BankAccount)
     payment_method = relationship(PaymentMethod)
+    created_by = relationship("User", foreign_keys=[created_by_user_id])
 
 
 class PayableEvent(Base):
@@ -265,8 +268,9 @@ class PayableEvent(Base):
     payable_id = Column(
         Integer, ForeignKey("payables.id", ondelete="RESTRICT"), nullable=False, index=True
     )
+    # vazio só no que o sistema fez sozinho (a folha do Connect, 03/12): a tela mostra "P+ Connect"
     user_id = Column(
-        Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True
+        Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=True, index=True
     )
     text = Column(String(500), nullable=False)
     createdAt = Column(DateTime(timezone=True), nullable=False, server_default=func.now())

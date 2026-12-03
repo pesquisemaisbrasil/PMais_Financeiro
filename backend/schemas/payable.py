@@ -305,6 +305,9 @@ class PaymentOut(BaseModel):
     note: str | None
     # a pessoa que este Pix pagou, na baixa pelos comprovantes (27/11/2026)
     itemName: str | None = None
+    # quem lançou a baixa e quando (pedido do Bruno, 03/12)
+    createdByName: str
+    createdAt: datetime
 
 
 class EventOut(BaseModel):
@@ -387,6 +390,26 @@ class UnitOut(CodeName):
 
 class BankAccountOut(CodeName):
     companyId: int
+    # o código do sistema antigo: a tela mostra "1 · Banco Itaú" (02/12)
+    legacyCode: str | None = None
+
+
+class ConnectProjectInfo(BaseModel):
+    """O que veio do P+ Connect no projeto: só leitura no Financeiro (ADR 0031, 02/12)."""
+
+    projectId: int
+    code: str | None = None
+    roc: str | None = None
+    status: str | None = None
+    company: str | None = None
+    clientCode: str | None = None
+    clientName: str | None = None
+    startDate: date | None = None
+    finishDate: date | None = None
+    paymentTermDays: int | None = None
+    valuePerInterview: Decimal | None = None
+    budget: Decimal | None = None
+    syncedAt: datetime | None = None
 
 
 class ProjectOut(BaseModel):
@@ -406,6 +429,10 @@ class ProjectOut(BaseModel):
     # como no sistema antigo (24/11)
     notes: str | None = None
     legacyCode: str | None = None
+    # a empresa do projeto (a da unidade; no projeto do Connect, a ligada ao `company` dele)
+    companyId: int | None = None
+    # o projeto que veio do P+ Connect, com o que veio de lá; nulo no cadastrado aqui (ADR 0031)
+    connect: ConnectProjectInfo | None = None
 
 
 class Reference(BaseModel):

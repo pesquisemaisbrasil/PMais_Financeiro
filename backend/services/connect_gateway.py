@@ -22,6 +22,7 @@ from core.config import (
     CONNECT_WRITES_ENABLED,
     ENVIRONMENT,
 )
+from schemas.connect_contract import FiscalStatusAnswer
 
 
 class ConnectUnavailable(Exception):
@@ -70,6 +71,20 @@ class ConnectProject:
     id: int
     title: str
     payment_term_days: int | None
+    # empresa que fatura: pesquisemais | ihea; nulo em projeto antigo (contrato 4.1.1)
+    company: str | None = None
+    # quando o projeto mudou no Connect: a busca periódica continua daí
+    updated_at: datetime | None = None
+    # o resto do que o Connect manda (contrato 4.1 e 4.1.1): só leitura no Financeiro
+    code: str | None = None
+    roc: str | None = None
+    status: str | None = None
+    client_code: str | None = None
+    client_name: str | None = None
+    start_date: date | None = None
+    finish_date: date | None = None
+    value_per_interview: Decimal | None = None
+    budget: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -143,8 +158,8 @@ class ConnectGateway(Protocol):
     # False antes da virada: baixa e chave completa não saem do Financeiro
     writes_enabled: bool
 
-    def list_projects(self) -> list[ConnectProject]:
-        """`GET /projects`."""
+    def list_projects(self, updated_since: datetime | None = None) -> list[ConnectProject]:
+        """`GET /projects`, todos ou só os que mudaram desde `updated_since`."""
         ...
 
     def list_payables(
@@ -153,8 +168,22 @@ class ConnectGateway(Protocol):
         """`GET /payables`: itens a pagar (e pagos) das pessoas, seguindo o cursor até o fim."""
         ...
 
+    def list_project_payables(
+        self,
+        connect_project_id: int,
+        status: str | None = "to_pay",
+        updated_since: datetime | None = None,
+    ) -> list[ConnectPayable]:
+        """`GET /payables` do projeto inteiro, de todas as pessoas. `status=None` traz todas as
+        situações (a folha precisa das pagas e das devolvidas para não perder valor)."""
+        ...
+
     def interviewer_names(self, interviewer_ids: list[int]) -> dict[int, str]:
         """`GET /interviewers`: nome de exibição, nunca a chave."""
+        ...
+
+    def fiscal_status(self, connect_project_id: int) -> FiscalStatusAnswer:
+        """`GET /projects/{id}/fiscal-status`: modelo fiscal e situação da nota, sem nome."""
         ...
 
     def match_pix_keys(self, connect_project_id: int, keys: dict[str, str]) -> dict[str, KeyMatch]:
@@ -177,7 +206,7 @@ class UnavailableConnect:
 
     writes_enabled = True
 
-    def list_projects(self) -> list[ConnectProject]:
+    def list_projects(self, updated_since: datetime | None = None) -> list[ConnectProject]:
         raise ConnectUnavailable
 
     def list_payables(
@@ -185,7 +214,18 @@ class UnavailableConnect:
     ) -> list[ConnectPayable]:
         raise ConnectUnavailable
 
+    def list_project_payables(
+        self,
+        connect_project_id: int,
+        status: str | None = "to_pay",
+        updated_since: datetime | None = None,
+    ) -> list[ConnectPayable]:
+        raise ConnectUnavailable
+
     def interviewer_names(self, interviewer_ids: list[int]) -> dict[int, str]:
+        raise ConnectUnavailable
+
+    def fiscal_status(self, connect_project_id: int) -> FiscalStatusAnswer:
         raise ConnectUnavailable
 
     def match_pix_keys(self, connect_project_id: int, keys: dict[str, str]) -> dict[str, KeyMatch]:
@@ -209,13 +249,24 @@ class SimulatedConnect:
 
     writes_enabled = True
 
-    def list_projects(self) -> list[ConnectProject]:
+    def list_projects(self, updated_since: datetime | None = None) -> list[ConnectProject]:
         return []
 
     def list_payables(
         self, connect_project_id: int, interviewer_ids: list[int]
     ) -> list[ConnectPayable]:
         return []
+
+    def list_project_payables(
+        self,
+        connect_project_id: int,
+        status: str | None = "to_pay",
+        updated_since: datetime | None = None,
+    ) -> list[ConnectPayable]:
+        return []
+
+    def fiscal_status(self, connect_project_id: int) -> FiscalStatusAnswer:
+        return FiscalStatusAnswer(items=[])
 
     def interviewer_names(self, interviewer_ids: list[int]) -> dict[int, str]:
         names = {87: "Maria Exemplo", 91: "João Exemplo"}
