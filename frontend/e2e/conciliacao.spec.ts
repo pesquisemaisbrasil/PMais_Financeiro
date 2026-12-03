@@ -68,7 +68,9 @@ test("conciliar o extrato: aceitar a sugestão, painel da linha, NF, exceção e
   await expect(panel.getByText("Pagamento com NF pede o número e a data de emissão da nota.")).toBeVisible();
   await panel.getByLabel("Número da nota *").fill("5521");
   await panel.getByRole("button", { name: "Conciliar", exact: true }).click();
-  await expect(page.getByText("Linha conciliada.")).toBeVisible();
+  // exato: o aviso "1 linha conciliada." do lote pode ainda estar na tela (02/12: a lista não espera
+  // mais as sugestões em lote e tudo ficou mais rápido)
+  await expect(page.getByText("Linha conciliada.", { exact: true })).toBeVisible();
   await expect(graphic).toContainText("Conciliação E2E · material gráfico · Pagamento com NF · NF 5521");
 
   // ---- Linha sem lançamento: exceção com motivo ----

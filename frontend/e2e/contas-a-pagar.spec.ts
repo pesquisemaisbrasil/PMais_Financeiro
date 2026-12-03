@@ -86,6 +86,8 @@ test("do Início ao Contas a pagar: abrir itens, dar baixa e lançar conta", asy
   // Histórico guarda a baixa, e o estorno devolve o valor
   await page.getByRole("row", { name: /Passagens de ônibus/ }).getByRole("button", { name: "Ver detalhes" }).click();
   await page.getByRole("tab", { name: /Baixas/ }).click();
+  // quem lançou a baixa e quando (03/12)
+  await expect(page.getByText(/^Lançada por contas em \d{2}\/\d{2}\/\d{4} \d{2}:\d{2}:\d{2}$/)).toBeVisible();
   await page.getByRole("button", { name: "Estornar" }).click();
   await page.getByLabel("Motivo").fill("Conta errada");
   await page.getByRole("dialog").getByRole("button", { name: "Estornar" }).last().click();

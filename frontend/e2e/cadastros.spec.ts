@@ -263,11 +263,15 @@ test("cadastros: o CNPJ preenche nome e apelido pela Receita, e tudo continua ed
   await company.getByLabel("CNPJ").fill(ALFA);
   await expect(company.getByLabel("Nome / razão social *")).toHaveValue("ALFA PESQUISAS LTDA");
   await expect(company.getByLabel("Código", { exact: true })).toBeDisabled();
+  // a empresa do P+ Connect que ela é: os projetos do Connect dessa empresa entram nela (ADR 0031)
+  await company.getByRole("combobox", { name: "Empresa no P+ Connect" }).click();
+  await page.getByRole("option", { name: "IHEA" }).click();
   await company.getByRole("button", { name: "Cadastrar" }).click();
   await expect(page.getByText("Cadastro criado.")).toBeVisible();
   const companyRow = page.getByRole("row", { name: /Alfa Pesquisas/ });
   await expect(companyRow.getByRole("cell").first()).toHaveText(/^\d{4}$/);
   await expect(companyRow).toContainText("11.222.333/0001-81");
+  await expect(companyRow).toContainText("IHEA"); // a coluna No P+ Connect
   await page.getByRole("button", { name: "Nova empresa" }).click();
   const again = page.getByRole("dialog");
   await again.getByLabel("CNPJ").fill(ALFA);
@@ -276,10 +280,10 @@ test("cadastros: o CNPJ preenche nome e apelido pela Receita, e tudo continua ed
   await expect(again.getByRole("alert")).toContainText("Já existe uma empresa ativa com esse documento");
   await again.getByRole("button", { name: "Cancelar" }).click();
 
-  // Até a fase 6 da integração (ADR 0031), o projeto do Connect não entra nesta lista: o botão não aparece
+  // Os projetos do Connect com empresa ligada entram com o botão (ADR 0031); o Connect simulado não tem nenhum
   await page.goto("/cadastros?aba=projects");
-  await expect(page.getByRole("button", { name: "Novo projeto" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Atualizar do Connect" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Atualizar do Connect" }).click();
+  await expect(page.getByText("Nenhum projeto novo do Connect (0 lidos).")).toBeVisible();
 
   // Os cabeçalhos ordenam (um clique ordena, o seguinte inverte) e o sub-centro fica embaixo do principal
   await page.goto("/cadastros?aba=costCenters");
