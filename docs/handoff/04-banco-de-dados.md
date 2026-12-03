@@ -273,17 +273,19 @@ Convenção: colunas camelCase, FKs locais snake `*_id`, ids do Connect `connect
 
 É a linha travada com `with_for_update()` na confirmação de lote (papel que `projects` tem hoje em `_lock_batch`).
 
-**`payable_items`** (no código: **`connect_payable_items`**, porque `payable_items` já é das pessoas de um lançamento em Contas a pagar): espelho de entrevista a pagar. Sem nome nem chave Pix.
+**`payable_items`** (no código: **`connect_payable_items`**, porque `payable_items` já é das pessoas de um lançamento em Contas a pagar): espelho de entrevista e, desde 03/12/2026, de adiantamento a pagar (migration `d4f6b8a0c2e3`, fase 1 da integração). Sem nome nem chave Pix.
 
 | Coluna | Tipo | Motivo |
 |---|---|---|
-| `connect_interview_id` | Integer, **unique** | idempotência da sincronização; uma linha por entrevista |
+| `kind` | String(20), padrão `entrevista` | `entrevista` ou `adiantamento`; um *check* exige exatamente um dos dois ids abaixo, o do tipo certo |
+| `connect_interview_id` | Integer, **unique**, nullable | idempotência da sincronização; uma linha por entrevista |
+| `connect_advance_id` | Integer, **unique**, nullable | o mesmo para o adiantamento (`GET /projects/{id}/advances`) |
 | `project_ref_id` | FK `project_refs.id`, `RESTRICT` | não some com o projeto |
 | `connect_interviewer_id` | Integer, index | id da ficha no Connect; casa com o comprovante |
 | `amount` | Numeric(10,2) | a parte do Financeiro: `amount − advanceCovered` do Connect (o valor da entrevista menos o que o adiantamento já pagou), a pagar ou já pago por baixa. Desde 23/11/2026; antes, o `earnedValue` cheio |
 | `launchedAt` | DateTime(tz) | `Interview.createdAt` (base do prazo) |
 | `dueOn` | Date | `expected_payment_date` calculado no Connect |
-| `status` | String(20) | `a_pagar → pago`; `adiantamento` se o adiantamento já pagou a entrevista inteira (`covered`, nunca vai para pagamento); `cancelado` se o Connect apagou o lançamento ou mandou um status desconhecido |
+| `status` | String(20) | `a_pagar → pago` (adiantamento: `to_pay` e `paid` do Connect); `adiantamento` se o adiantamento já pagou a entrevista inteira (`covered`, nunca vai para pagamento); `cancelado` se o Connect apagou o lançamento ou mandou um status desconhecido |
 | `paidOn` | Date, nullable | data do Pix que pagou |
 | `connectUpdatedAt` | DateTime(tz) | ignorar evento mais velho que o já aplicado |
 | `syncedAt` | DateTime(tz) | |

@@ -371,6 +371,23 @@ Pedidos do Bruno ([registro](../transcricoes/2026-12-03-folha-do-connect-e-detal
 7. Abra a conta Do Connect, aba **Histórico**: "Lançada pelo P+ Connect" e cada mudança, com "P+ Connect" como autor. Mude a unidade do projeto em Cadastros: a conta (sem baixa) muda junto. Entrevista lançada antes do `CONNECT_PAYROLL_FROM` não entra.
 8. Testes: `pytest tests/test_connect_payroll.py tests/test_payables.py` e `npx playwright test e2e/contas-a-pagar.spec.ts`.
 
+## Integração com o Connect, fase 1: adiantamento na baixa (03/12/2026)
+
+A Q63 já dizia que o adiantamento **a pagar** no Connect é pago pelo Financeiro na mesma baixa das entrevistas, e que a tela de pagamento mostra o saldo de cada pessoa. O Bruno decidiu as duas regras que faltavam ([registro](../transcricoes/2026-12-03-fase-1-adiantamento-na-baixa.md)):
+- **o comprovante Pix** paga adiantamento e entrevistas da mesma pessoa numa fila só, do lançamento mais antigo para o mais novo ([Ajuste de comprovantes e baixa](../specs/comprovantes-e-baixa.md#ajustes)). A baixa manda o adiantamento ao Connect em `advanceIds`;
+- **a conta Do Connect** ganha uma linha "Adiantamento" da pessoa, na conta do vencimento do adiantamento ([Ajuste de Contas a pagar](../specs/contas-a-pagar.md#ajustes));
+- **a janela de comprovantes** mostra o quadro **Saldo no Connect**: feito, já pago, adiantado, adiantamento a pagar e total a pagar de cada pessoa do envio, com o aviso de saldo negativo.
+
+Só leitura: a baixa pelo PDF do Connect continua travada até a virada. O contrato com o Connect não muda.
+
+**Como testar** (Connect e Financeiro na máquina, [guia](../operations/testar-com-o-connect-local.md)):
+
+1. No Connect local, lance um adiantamento a pagar para uma pessoa de um projeto ligado em Cadastros, com a folha ligada (`CONNECT_PAYROLL_ENABLED=true`, `CONNECT_PAYROLL_FROM` preenchida).
+2. Em até 30 s, em Contas a pagar → **Do Connect**, a conta do vencimento do adiantamento mostra a pessoa com uma linha **Adiantamento**, e o total da conta inclui o valor. Marque o adiantamento como pago no Connect, ou apague-o: a linha sai. Se a pessoa ainda tem entrevista de antes do `CONNECT_PAYROLL_FROM` a pagar no Connect, a linha **Adiantamento** espera (Q79).
+3. Na conta, **Enviar comprovantes** com um PDF que tenha a pessoa: a janela mostra **Saldo no Connect** com os valores da pessoa. Com o adiantamento maior que o feito, aparece "Saldo negativo de R$ X".
+4. Sem Connect local (`CONNECT_MODE=simulated`), a "Maria Exemplo" aparece no quadro com valores fictícios.
+5. Testes: `pytest tests/test_advance_payment.py tests/test_connect_payroll.py` e `npx playwright test e2e/comprovantes.spec.ts`.
+
 ## Como testar
 
 Cada módulo, ao ser entregue, ganha aqui o roteiro manual de teste (como no roadmap do Connect).
