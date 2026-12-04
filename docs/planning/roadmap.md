@@ -405,6 +405,32 @@ Duas regras ficaram abertas com o que o sistema faz hoje: a diferença que some 
 4. Mude no banco do Connect local uma entrevista que o Financeiro já espelhou e reinicie a API do Financeiro (a subida faz a leitura completa e a conferência): em **Divergências** aparece "Conferência de dd/mm/aaaa: ...". **Marcar como resolvida** pede o que foi feito e não muda nada no Financeiro nem no Connect.
 5. Testes: `pytest tests/test_connect_events.py tests/test_connect_reconcile.py` e `npx playwright test e2e/divergencias.spec.ts`.
 
+## Projetos do Connect sem empresa (04/12/2026)
+
+O Connect não manda mais a empresa que fatura do projeto (PR #197 de lá). Decisão do Bruno ([ADR 0031, atualização de 04/12](../architecture/adr/0031-integracao-com-o-connect-contrato-copiado-e-trava-de-escrita.md), [Ajuste do spec](../specs/projetos-financeiros.md#ajustes)):
+- todo projeto do Connect entra em Cadastros → Projetos **sem empresa**, com a etiqueta **Completar cadastro**;
+- a empresa é a da **unidade** escolhida ao completar, e qualquer unidade serve;
+- projeto daqui com o mesmo número, de qualquer empresa, não é tocado;
+- saiu a **Empresa no P+ Connect** de Cadastros → Empresas.
+
+Na revisão da entrega (04/12) entraram também:
+- só quem vê todas as empresas completa o projeto do Connect sem empresa (a conta restrita não vê o Editar, Q82 com a Vivi);
+- a folha e a conferência diária leem só o projeto pronto (unidade, centro de custo, não encerrado);
+- o aviso de baixa do Connect só consulta a baixa, sem reenviar;
+- a lista velha de adiantamentos não apaga o que uma leitura mais nova gravou;
+- o expurgo dos avisos roda também sem o feed.
+
+Substitui o "Como testar" dos projetos do Connect de 01/12 (ligar a empresa não existe mais).
+
+**Como testar:**
+
+1. Em Cadastros → Empresas, abra uma empresa: não há mais o campo nem a coluna **No P+ Connect**.
+2. Em Cadastros → Projetos, **Atualizar do Connect**: os projetos do Connect entram sem empresa, com **Do Connect** e **Completar cadastro**. Um número que já existe aqui aparece no aviso como "ficou de fora".
+3. Edite um deles: "Vem do P+ Connect" não tem Empresa, a dica da Unidade diz "A empresa do projeto sai da unidade escolhida." e a Unidade oferece todas as unidades.
+4. Escolha unidade, cliente e centro de custo e salve: a dica passa a dizer a empresa, a etiqueta some e a lista mostra a empresa da unidade.
+5. Entre com uma conta que vê só uma empresa (Acessos): o projeto do Connect sem empresa aparece na lista, mas sem o **Editar**.
+6. Testes: `pytest tests/test_connect_projects.py tests/test_acesso_por_empresa.py tests/test_connect_payroll.py tests/test_connect_events.py tests/test_connect_reconcile.py tests/test_confirmation.py tests/test_connect_prod_check.py`, `npx vitest run src/lib/connect.test.ts` e `npx playwright test e2e/projetos-do-connect.spec.ts e2e/cadastros.spec.ts e2e/divergencias.spec.ts e2e/comprovantes.spec.ts`.
+
 ## Como testar
 
 Cada módulo, ao ser entregue, ganha aqui o roteiro manual de teste (como no roadmap do Connect).

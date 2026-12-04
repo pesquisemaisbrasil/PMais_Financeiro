@@ -32,8 +32,6 @@ Contrato dos cadastros-base e das dimensões de gestão que classificam todo lan
 | Salvar sem campo obrigatório | 422 | (validação por campo) |
 | CNPJ/CPF já cadastrado em outro fornecedor ativo | 409 | Já existe um fornecedor ativo com esse documento |
 | Excluir cadastro com lançamentos | 409 | Esse cadastro tem lançamentos — inative em vez de excluir |
-| Ligar à empresa do P+ Connect que já está ligada a outra | 409 | A {Pesquise+/IHEA} do P+ Connect já está ligada a outra empresa |
-| Ligar, trocar ou desligar a empresa do P+ Connect sem ver todas as empresas | 409 | Só quem vê todas as empresas liga uma empresa ao P+ Connect |
 | Lançar em conta sintética | 422 | Escolha uma conta analítica |
 | Conta analítica sem linha do DRE | 422 | Vincule a conta a uma linha do DRE |
 
@@ -76,6 +74,7 @@ Origem do requisito:
 
 ## Ajustes
 
+- 2026-12-04 (**sai a Empresa no P+ Connect**, [ADR 0031, atualização de 04/12](../architecture/adr/0031-integracao-com-o-connect-contrato-copiado-e-trava-de-escrita.md)): o Connect não manda mais a empresa do projeto, então a empresa deixa de ser ligada a ele. Saem o campo e a coluna **No P+ Connect** de Cadastros → Empresas. O projeto do Connect entra sem empresa e ganha a da unidade escolhida ([projetos-financeiros](projetos-financeiros.md#ajustes)).
 - 2026-12-01 (**Empresa no P+ Connect**, [ADR 0031](../architecture/adr/0031-integracao-com-o-connect-contrato-copiado-e-trava-de-escrita.md)): a empresa ganha o campo **Empresa no P+ Connect** (Nenhuma, Pesquise+ ou IHEA). Cada empresa do Connect fica ligada a uma empresa daqui, no máximo; ligar a mesma a outra é recusado ("A Pesquise+ do P+ Connect já está ligada a outra empresa"). É por ele que o projeto do Connect entra em Cadastros → Projetos na empresa certa. Revisão de 02/12: só quem vê todas as empresas liga, troca ou desliga (a ligação decide onde entram os projetos do grupo todo); a mudança fica no histórico da empresa ("Ligou PPlus à Pesquise+ do P+ Connect") e faz a próxima busca ler todos os projetos de novo.
 - 2026-11-16 (unidade e empresa no lançamento): **Contas a pagar** segue o sistema antigo: a **unidade é obrigatória** e a **empresa vem dela** (não há campo Empresa na Nova conta a pagar). **Contas a receber** aceita o título **sem unidade** (nem toda empresa tem unidade) e mantém o campo Empresa (pergunta Q48). Projeto e centro de custo: o projeto é opcional nos dois; o centro de custo é obrigatório. Pedido do Bruno.
 - 2026-10-23: o Grupo tem **4 empresas** (MC, PPlus, P Plus Log e Medtrek). A **I-hea** é uma unidade de negócio com sistema próprio e fica **fora** do Financeiro por enquanto (pergunta F13) ([respostas do financeiro](../transcricoes/2026-10-23-respostas-do-financeiro-e-decisoes-do-po.md), A1).

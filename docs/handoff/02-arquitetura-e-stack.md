@@ -216,7 +216,6 @@ Segredo novo entra em `core/config.py` e no `.env.example` (com valor `change-me
 | `MINIO_SSE_KMS_KEY_ID` | sim em produção | — | **novo, não existe no Connect**: nome da chave no KES para SSE-KMS |
 | `CONNECT_API_URL` | sim | — | **novo**: base HTTPS da API do Connect |
 | `CONNECT_CLIENT_ID` / `CONNECT_CLIENT_SECRET` | sim | — | **novo**: conta de serviço do Financeiro no Connect (`client_credentials`) |
-| `CONNECT_WEBHOOK_SECRET` | sim | — | **novo**: segredo HMAC para validar eventos vindos do Connect (`X-Signature`) |
 | `OUTBOX_DISPATCHER_ENABLED` | não | `true` | **novo**: liga a thread do outbox (desligada nos testes) |
 | `PAYMENT_TERM_DAYS` | não | `30` | só se o Financeiro calcular prazo sem o projeto (o prazo real vem do Connect) |
 

@@ -71,13 +71,12 @@ docker compose -f docker-compose.yml -f docker-compose.connect.yml up -d --build
    docker compose exec api python scripts/connect_prod_check.py
    ```
 
-   Ela mostra os escopos, os projetos (quantos com empresa), itens a pagar, adiantamentos, saldo, orçamento, situação fiscal e o feed.
-2. **Ligar as empresas:** em Cadastros → Empresas, em cada empresa, escolha a **Empresa no P+ Connect** (Pesquise+ ou IHEA).
-3. **Ver os projetos:**
-   - Em Cadastros → Projetos, **Atualizar do Connect** traz os projetos com empresa ligada. O aviso diz o que ficou de fora e por quê.
+   Ela mostra os escopos, os projetos (quantos com cliente), itens a pagar, adiantamentos, saldo, orçamento, situação fiscal e o feed.
+2. **Ver os projetos:**
+   - Em Cadastros → Projetos, **Atualizar do Connect** traz os projetos, sem empresa (04/12). O aviso diz o que ficou de fora (número igual a um projeto daqui) e por quê.
    - A busca a cada 30 s (`CONNECT_PROJECTS_SYNC_SECONDS`) traz sozinha o projeto que você criar ou editar nas telas do Connect.
-   - Projeto antigo do Connect, sem empresa, fica só no espelho dos comprovantes.
-4. **Ver a folha em Contas a pagar** (03/12): com `CONNECT_PAYROLL_ENABLED=true` e com **unidade** e **centro de custo** preenchidos no projeto em Cadastros, a mesma busca de 30 s traz as entrevistas a pagar do projeto como um lançamento **Do Connect** por data de pagamento. É preciso ter ativos o plano de contas **006.047** e a forma de pagamento **PIX**; sem eles, o log da API diz "Folha do Connect parada". Só entra o que o Connect lançou a partir de `CONNECT_PAYROLL_FROM`; vazia, a folha não roda. O histórico da conta mostra o que a folha fez, com "P+ Connect" como autor.
+   - Complete o cadastro (cliente, unidade e centro de custo): a empresa do projeto passa a ser a da unidade.
+3. **Ver a folha em Contas a pagar** (03/12): com `CONNECT_PAYROLL_ENABLED=true` e com **unidade** e **centro de custo** preenchidos no projeto em Cadastros, a mesma busca de 30 s traz as entrevistas a pagar do projeto como um lançamento **Do Connect** por data de pagamento. É preciso ter ativos o plano de contas **006.047** e a forma de pagamento **PIX**; sem eles, o log da API diz "Folha do Connect parada". Só entra o que o Connect lançou a partir de `CONNECT_PAYROLL_FROM`; vazia, a folha não roda. O histórico da conta mostra o que a folha fez, com "P+ Connect" como autor.
 
 ## Eventos do Connect (fase 2)
 

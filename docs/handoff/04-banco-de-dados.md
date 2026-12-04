@@ -346,12 +346,13 @@ Convenção: colunas camelCase, FKs locais snake `*_id`, ids do Connect `connect
 - `projects.connect_project_id` (Integer, nulo): o projeto do Connect que criou este, com índice único parcial `uq_projects_connect_project`; só os marcados a sincronização atualiza;
 - `project_refs.connectUpdatedAt` (DateTime com fuso, nulo): de onde a busca periódica continua.
 
+**Projeto do Connect sem empresa** (migration `c3e5a7b9d1f4`, 04/12): saem `companies.connectCompany` (com o índice `uq_companies_connect_company`) e `project_refs.company`. O Connect não manda mais a empresa que fatura; o projeto do Connect entra com `company_id` nulo e ganha a empresa da unidade escolhida aqui.
+
 Nenhuma delas é dado pessoal.
 
 **O que o Connect manda do projeto** (migration `b9d1f3a5c7e0`, 02/12), em `project_refs`, só para mostrar. São todas nulas:
 - `code` e `roc` (String(30));
 - `status` (String(20): `active`, `finished`...);
-- `company` (String(20));
 - `clientCode` (String(10)) e `clientName` (String(120)): o cliente é uma empresa contratante, não dado pessoal;
 - `startDate` e `finishDate` (Date);
 - `valuePerInterview` (Numeric(12,2));

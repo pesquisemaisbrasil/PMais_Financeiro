@@ -92,3 +92,19 @@ A pedido do Bruno ([registro](../../transcricoes/2026-12-03-folha-do-connect-e-d
 - **Conta com baixa ou de mês fechado não é recalculada.** Isso não acontece antes da virada, porque a baixa pelo PDF do Connect continua travada.
 - **Nome da pessoa copiado do Connect** para `payable_items.name` (o nome de exibição), com o tipo do documento e a situação da NF. Inventário de dados e ROPA atualizados.
 - A planilha com a chave completa continua condição da virada.
+
+## Atualização de 04/12/2026: o projeto do Connect chega sem empresa
+
+O Connect tirou a empresa que fatura do projeto (`company`, PR #197 de lá, pergunta 136 revisada em 01/12): a empresa é escolhida no Financeiro. Decisão do Bruno ([registro](../../transcricoes/2026-12-01-plano-da-integracao-com-o-connect.md)):
+
+- **Todo projeto do Connect entra em Cadastros sem empresa**, com a etiqueta "Completar cadastro". A empresa sai da **unidade** escolhida ao completar o cadastro, como em qualquer projeto, e muda se a unidade mudar.
+- Sem empresa, o projeto segura o número em todas as empresas: um projeto daqui com o mesmo número, de qualquer empresa e sem marca, continua **nunca tocado** e conta como "coincide".
+- Saem `companies.connectCompany` (a **Empresa no P+ Connect** de Cadastros → Empresas), `project_refs.company`, os avisos "sem empresa no Connect" e "empresa não ligada" e a recusa de unidade de outra empresa (migration `c3e5a7b9d1f4`).
+- A cópia do contrato perdeu o `company` em `projects` e `project.changed`, como no commit `fa6a2943` do Connect.
+
+Substitui a ligação por empresa da atualização de 01/12 (tarde) e, da atualização de 02/12, as regras "a unidade tem de ser da empresa com que o projeto veio" e "a empresa fica a da criação".
+
+**Revisão da entrega (04/12):**
+
+- O projeto do Connect sem empresa aparece para todas as contas (ADR 0029), mas **só quem vê todas as empresas o completa** (409 para as outras, e o Editar some na tela): a unidade escolhida o levaria para a empresa de quem completou. Quem deve completar e se a conta restrita deve vê-lo ficou para a Vivi (Q82).
+- **A folha e a conferência diária só leem o projeto pronto** (unidade, centro de custo, não encerrado). Com os cerca de 1.400 projetos do Connect em Cadastros, ler todos a cada rodada passaria do limite de chamadas do Connect. O projeto lido pela primeira vez traz também os adiantamentos.
