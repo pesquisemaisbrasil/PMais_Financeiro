@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  connectCompanyLabel,
+  canEditProject,
   connectStatusLabel,
   matchesOrigin,
   needsCompletion,
@@ -8,26 +8,16 @@ import {
   type ProjectSync,
 } from "./connect";
 
-const none: ProjectSync = { read: 0, created: 0, updated: 0, withoutCompany: 0, unmapped: 0, clashes: 0, mirror: 0 };
+const none: ProjectSync = { read: 0, created: 0, updated: 0, clashes: 0, mirror: 0 };
 
 describe("projetos do Connect em Cadastros", () => {
-  it("a empresa do Connect aparece pelo nome", () => {
-    expect(connectCompanyLabel("pesquisemais")).toBe("Pesquise+");
-    expect(connectCompanyLabel("ihea")).toBe("IHEA");
-    expect(connectCompanyLabel(null)).toBeNull();
-    expect(connectCompanyLabel("outra")).toBeNull();
-  });
-
   it("o aviso diz o que entrou e o que ficou de fora, e por quê", () => {
     expect(projectSyncMessage({ ...none, read: 3, created: 2, updated: 1 })).toEqual({
       text: "2 projetos entraram em Cadastros e 1 projeto atualizado.",
       warn: false,
     });
-    expect(projectSyncMessage({ ...none, read: 4, created: 1, withoutCompany: 1, unmapped: 1, clashes: 1 })).toEqual({
-      text:
-        "1 projeto entrou em Cadastros. Ficaram de fora: 1 projeto sem empresa no Connect; 1 projeto de empresa do " +
-        "Connect não ligada aqui (ligue em Cadastros → Empresas); 1 projeto com o mesmo número de um projeto daqui " +
-        "(esse não é alterado).",
+    expect(projectSyncMessage({ ...none, read: 2, created: 1, clashes: 1 })).toEqual({
+      text: "1 projeto entrou em Cadastros. Ficaram de fora: 1 projeto com o mesmo número de um projeto daqui (esse não é alterado).",
       warn: true,
     });
     expect(projectSyncMessage({ ...none, read: 5 })).toEqual({
@@ -47,6 +37,13 @@ describe("origem do projeto", () => {
     expect(needsCompletion(pending)).toBe(true);
     expect(needsCompletion(complete)).toBe(false);
     expect(needsCompletion(local)).toBe(false); // o cadastrado aqui já nasce completo
+  });
+
+  it("o do Connect sem empresa só se edita por quem vê todas as empresas", () => {
+    expect(canEditProject({ connect, companyId: null }, false)).toBe(false);
+    expect(canEditProject({ connect, companyId: null }, true)).toBe(true);
+    expect(canEditProject({ connect, companyId: 4 }, false)).toBe(true); // já tem empresa, que a pessoa vê
+    expect(canEditProject({ connect: null, companyId: null }, false)).toBe(true); // o daqui sem empresa segue como era
   });
 
   it("o filtro separa o que veio do Connect do que é do Financeiro", () => {
