@@ -227,13 +227,47 @@ def test_a_project_without_unit_or_cost_center_waits_for_the_register(
     done = sync(db_session, connect, incremental=False)
     assert (done.created, done.waiting) == (0, 1)
     assert payables(db_session) == {}
-    assert db_session.query(ConnectPayableItem).count() == 1
-    # o financeiro completou o cadastro: a próxima rodada cria a conta, sem item novo no Connect
+    # o que espera nem é lido no Connect (04/12: todo projeto de lá entra em Cadastros)
+    assert (connect.payables_since, connect.advances_read) == ([], [])
+    assert db_session.query(ConnectPayableItem).count() == 0
+    # o financeiro completou o cadastro: a próxima rodada, mesmo a curta e sem os adiantamentos de
+    # todo projeto, lê o projeto inteiro e cria a conta
     project.unit_id = world["unit"].id
     db_session.commit()
-    later = sync(db_session, connect)
-    assert (later.read, later.created, later.waiting) == (0, 1, 0)
+    later = sync(db_session, connect, advances=False)
+    assert (later.read, later.created, later.waiting) == (1, 1, 0)
+    assert (connect.payables_since, connect.advances_read) == ([(12, None)], [12])
     assert people(payables(db_session)[FIRST]) == {87: ("Ana Exemplo", "40.00", "NF", "Recebida")}
+
+
+def test_only_the_ready_projects_are_read_however_many_came_from_the_connect(
+    db_session: Session, world: dict[str, Any], connect: FakeConnect
+) -> None:
+    """Desde 04/12 todo projeto do Connect entra em Cadastros (uns 1.400 em produção), quase todos
+    sem unidade ou encerrados. A folha e a conferência leem só os prontos: ler todos a cada rodada
+    passaria do limite de chamadas do Connect (S1 da revisão de 04/12)."""
+    for pid in range(100, 150):
+        db_session.add_all(
+            [
+                Project(code=str(pid), title=f"Projeto {pid}", connect_project_id=pid),
+                ProjectRef(connect_project_id=pid, title=f"Projeto {pid}"),
+            ]
+        )
+    closed = Project(
+        code="150",
+        title="Encerrado",
+        connect_project_id=150,
+        unit_id=world["unit"].id,
+        cost_center_id=world["center"].id,
+        status="encerrado",
+    )
+    db_session.add_all([closed, ProjectRef(connect_project_id=150, title="Encerrado")])
+    db_session.commit()
+    connect.payables = [item(1, 87, "40.00")]
+    done = sync(db_session, connect, incremental=False)
+    assert (done.created, done.waiting) == (1, 51)
+    assert [pid for pid, _ in connect.payables_since] == [12]
+    assert connect.advances_read == [12]
 
 
 def test_a_payable_with_a_payment_is_not_recalculated(
@@ -353,7 +387,7 @@ def test_a_closed_project_waits_and_its_payable_does_not_change(
     db_session.commit()
     connect.payables.append(item(2, 91, "150.00", minutes=5))
     done = sync(db_session, connect)
-    assert (done.read, done.updated, done.waiting) == (1, 0, 1)
+    assert (done.read, done.updated, done.waiting) == (0, 0, 1)
     assert payables(db_session)[FIRST].amount == Decimal("40.00")
 
 
@@ -450,6 +484,35 @@ def advance(number: int, person: int, amount: str, due: date = FIRST, **kw: Any)
         status=kw.get("status", "to_pay"),
         paid_on=None,
         updated_at=NOW + timedelta(minutes=kw.get("minutes", 0)),
+    )
+
+
+def test_an_older_advances_list_does_not_retire_what_a_newer_read_stored(
+    db_session: Session, world: dict[str, Any], connect: FakeConnect
+) -> None:
+    """Duas leituras ao mesmo tempo (a rodada da folha e um aviso): a lista de `/advances` lida
+    antes de o adiantamento existir não o dá como apagado depois que a leitura mais nova o gravou
+    (C2 da revisão de 04/12)."""
+    newer = advance(7, 87, "30.00")
+    read = connect.list_advances
+
+    def racing(connect_project_id: int) -> list[ConnectAdvance]:
+        listed = read(connect_project_id)  # a lista de antes do adiantamento
+        connect_sync.apply_advance(db_session, world["ref"], newer)  # o aviso grava o novo
+        db_session.commit()
+        return listed
+
+    connect.list_advances = racing  # type: ignore[method-assign]
+    sync(db_session, connect, incremental=False)
+    db_session.expire_all()
+    row = db_session.query(ConnectPayableItem).filter_by(connect_advance_id=7).one()
+    assert row.status == "a_pagar"
+    # e o apagado de verdade (gravado antes da leitura e fora da lista) continua saindo
+    connect.list_advances = read  # type: ignore[method-assign]
+    sync(db_session, connect, incremental=False)
+    db_session.expire_all()
+    assert db_session.query(ConnectPayableItem).filter_by(connect_advance_id=7).one().status == (
+        "cancelado"
     )
 
 

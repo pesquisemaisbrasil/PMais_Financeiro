@@ -14,6 +14,7 @@ from core import dispatcher
 from models.connect_payable_item import ConnectPayableItem
 from models.connect_reconciliation import ConnectReconciliationDiff
 from models.project_ref import ProjectRef
+from models.reference import Project
 from services import connect_payroll, connect_reconcile
 from services.connect_gateway import ConnectUnavailable
 from tests.fakes import FakeConnect
@@ -97,7 +98,7 @@ def test_a_forged_difference_appears_in_divergences_and_nothing_is_corrected(
         409,
         "Essa divergência já foi marcada como resolvida",
     )
-    for unknown in ("conferencia-999", "conferencia-abc"):
+    for unknown in ("conferencia-999", "conferencia-abc", "conferencia-²"):
         url = f"/finance/divergences/{unknown}/resolve"
         missing = client.post(url, json={"note": "x"}, headers=auth)
         assert (missing.status_code, missing.json()["detail"]) == (
@@ -173,23 +174,28 @@ def test_only_linked_projects_with_recent_movement_are_checked(
     old = item(1, 87, "40.00", status="paid")
     connect.payables = [replace(old, paid_on=DAY - timedelta(days=31))]
     mirror(db_session, connect)
-    # projeto do espelho sem ligação com Cadastros: o espelho só tem quem passou nos comprovantes
+    # projeto do espelho sem ligação com Cadastros, e projeto ligado esperando unidade (a folha não
+    # o lê, S1 de 04/12): nos dois, o espelho só tem quem passou nos comprovantes
     loose = ProjectRef(connect_project_id=99, title="Sem cadastro", paymentTermDays=30)
-    db_session.add(loose)
-    db_session.flush()
-    db_session.add(
-        ConnectPayableItem(
-            kind="entrevista",
-            connect_interview_id=500,
-            project_ref_id=loose.id,
-            connect_interviewer_id=87,
-            amount=40,
-            launchedAt=NOW,
-            dueOn=DAY,
-            status="a_pagar",
-            connectUpdatedAt=NOW,
-        )
+    waiting = ProjectRef(connect_project_id=98, title="Esperando unidade", paymentTermDays=30)
+    db_session.add_all(
+        [loose, waiting, Project(code="98", title="Esperando", connect_project_id=98)]
     )
+    db_session.flush()
+    for interview, ref in ((500, loose), (501, waiting)):
+        db_session.add(
+            ConnectPayableItem(
+                kind="entrevista",
+                connect_interview_id=interview,
+                project_ref_id=ref.id,
+                connect_interviewer_id=87,
+                amount=40,
+                launchedAt=NOW,
+                dueOn=DAY,
+                status="a_pagar",
+                connectUpdatedAt=NOW,
+            )
+        )
     db_session.commit()
     connect.payables_since = []
     assert connect_reconcile.reconcile(db_session, connect, DAY) == 0
@@ -235,6 +241,12 @@ def test_the_daily_full_read_ends_with_the_conference(
     monkeypatch.setattr(dispatcher, "_last_full_read", None)
     assert dispatcher.sync_projects_once(connect, lambda: db_session, now=later, payroll=False)
     assert diffs(db_session) == []
+    # a folha ligada sem a data de corte não roda: o espelho não foi relido, não se confere (C6)
+    monkeypatch.setattr(dispatcher, "CONNECT_PAYROLL_FROM", None)
+    monkeypatch.setattr(dispatcher, "_last_full_read", None)
+    assert dispatcher.sync_projects_once(connect, lambda: db_session, now=later, payroll=True)
+    assert diffs(db_session) == []
+    monkeypatch.setattr(dispatcher, "CONNECT_PAYROLL_FROM", START)
     monkeypatch.setattr(dispatcher, "_last_full_read", None)
     assert dispatcher.sync_projects_once(connect, lambda: db_session, now=later, payroll=True)
     assert len(diffs(db_session)) == 1

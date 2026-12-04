@@ -24,7 +24,7 @@ from models.project_ref import ProjectRef
 from models.receipt import PaymentReceipt, PaymentRequest, ReceiptBatch
 from schemas.connect_contract import EventEnvelope
 from services import connect_events, connect_payroll
-from services.connect_gateway import ConnectProject
+from services.connect_gateway import ConnectProject, PaymentApplied
 from tests.fakes import FakeConnect
 from tests.test_connect_payroll import FIRST, NOW, START, advance, connect, item, payables, world  # noqa: F401
 
@@ -115,6 +115,10 @@ def test_a_wrong_signature_or_an_old_event_is_refused(
     assert changed.status_code == 401
     unsigned = client.post(URL, content=body, headers={"Content-Type": "application/json"})
     assert (unsigned.status_code, unsigned.json()["detail"]) == (401, "Assinatura inválida")
+    # caractere fora do ASCII na assinatura: 401, não 500
+    odd: dict[str, Any] = {**headers(body), "X-Signature": "sha256=é".encode()}
+    accented = client.post(URL, content=body, headers=odd)
+    assert (accented.status_code, accented.json()["detail"]) == (401, "Assinatura inválida")
     old = post(client, launched(1), ts=int(time.time()) - 600)
     assert (old.status_code, old.json()["detail"]) == (401, "Evento fora da janela de tempo")
     future = post(client, launched(1), ts=int(time.time()) + 600)
@@ -156,6 +160,10 @@ def test_every_contract_example_is_accepted_and_phase_3_types_are_ignored(
     # tipo novo do v1 (aditivo): aceito e ignorado
     assert post(client, event(20000, "interviewer.something_new", interviewerId=87)).status_code
     outcomes = {kind: outcome for kind, _, outcome in stored(db_session)}
+    # versão diferente de 1, mesmo de tipo conhecido e com outro formato: 204, ignorado
+    v2 = {**event(20001, "advances.changed", algoNovo=True), "version": 2}
+    assert post(client, v2).status_code == 204
+    assert stored(db_session)[-1] == ("advances.changed", "webhook", "ignorado")
     assert outcomes == {
         "advances.changed": None,
         "interviews.changed": None,
@@ -174,7 +182,7 @@ def test_every_contract_example_is_accepted_and_phase_3_types_are_ignored(
 def test_a_body_too_large_is_refused_before_being_read(client: TestClient) -> None:
     body = json.dumps(event(1, "interviews.launched", projectId=12, interviewIds=[1] * 40000))
     answer = client.post(URL, content=body.encode(), headers=headers(body.encode()))
-    assert answer.status_code == 413
+    assert (answer.status_code, answer.json()["detail"]) == (413, "Pedido grande demais")
 
 
 # ---- a rodada que relê o Connect ----
@@ -240,18 +248,24 @@ def test_a_project_change_rereads_the_projects(
     assert stored(db_session) == [("project.changed", "webhook", "feito")]
 
 
+def baixa(db: Session, world: dict[str, Any], status: str) -> PaymentRequest:
+    """O pedido de baixa feito aqui que o exemplo `payment.applied.json` do contrato aponta."""
+    batch = ReceiptBatch(project_ref_id=world["ref"].id, status="confirmado", partsExpected=1)
+    db.add(batch)
+    db.flush()
+    receipt = PaymentReceipt(batch_id=batch.id, page=1, group="no_projeto", status="pago")
+    db.add(receipt)
+    db.flush()
+    request = PaymentRequest(receipt_id=receipt.id, paymentRef="fin-pay-000231", status=status)
+    db.add(request)
+    db.commit()
+    return request
+
+
 def test_a_payment_event_rereads_the_project_of_a_baixa_made_here(
     client: TestClient, db_session: Session, world: dict[str, Any], connect: FakeConnect
 ) -> None:
-    batch = ReceiptBatch(project_ref_id=world["ref"].id, status="confirmado", partsExpected=1)
-    db_session.add(batch)
-    db_session.flush()
-    receipt = PaymentReceipt(batch_id=batch.id, page=1, group="no_projeto", status="pago")
-    db_session.add(receipt)
-    db_session.flush()
-    request = PaymentRequest(receipt_id=receipt.id, paymentRef="fin-pay-000231", status="aplicada")
-    db_session.add(request)
-    db_session.commit()
+    baixa(db_session, world, "aplicada")
     post(client, json.loads((EVENTS / "payment.applied.json").read_text()))
     post(client, event(2, "payment.reversed", paymentRef="fin-pay-999999"))  # não saiu daqui
     assert run(db_session, connect) == 2
@@ -260,6 +274,32 @@ def test_a_payment_event_rereads_the_project_of_a_baixa_made_here(
         ("payment.applied", "webhook", "feito"),
         ("payment.reversed", "webhook", "ignorado"),
     ]
+
+
+def test_a_payment_event_confirms_a_waiting_request_without_sending_it_again(
+    client: TestClient, db_session: Session, world: dict[str, Any], connect: FakeConnect
+) -> None:
+    """A resposta do POST não voltou (`enviada`) e o Connect avisa que aplicou: o aviso confirma o
+    pedido só com `GET /payments/{ref}`, sem outro POST junto com o do despachante (C3, 04/12)."""
+    request_id = baixa(db_session, world, "enviada").id
+    connect.applied["fin-pay-000231"] = PaymentApplied("fin-pay-000231", [1], NOW)
+    post(client, json.loads((EVENTS / "payment.applied.json").read_text()))
+    assert run(db_session, connect) == 1
+    db_session.expire_all()
+    assert db_session.get(PaymentRequest, request_id).status == "aplicada"  # type: ignore[union-attr]
+    assert connect.orders == []  # nenhum POST /payments
+
+
+def test_with_the_writes_locked_a_payment_event_calls_nothing(
+    client: TestClient, db_session: Session, world: dict[str, Any], connect: FakeConnect
+) -> None:
+    request_id = baixa(db_session, world, "enviada").id
+    connect.writes_enabled = False
+    connect.payment_down = True  # se o aviso chamasse o Connect, a rodada falharia
+    post(client, json.loads((EVENTS / "payment.applied.json").read_text()))
+    assert run(db_session, connect) == 1
+    db_session.expire_all()
+    assert db_session.get(PaymentRequest, request_id).status == "enviada"  # type: ignore[union-attr]
 
 
 def test_with_the_feed_on_the_periodic_round_leaves_the_advances_to_the_event(
@@ -396,6 +436,29 @@ def test_events_handled_more_than_35_days_ago_are_purged(
     db_session.expire_all()
     # o novo e o que ainda espera ficam
     assert [e.seq for e in db_session.query(InboundEvent).order_by(InboundEvent.seq)] == [2, 3]
+
+
+def test_with_the_feed_off_the_events_round_also_purges(
+    db_session: Session, connect: FakeConnect
+) -> None:
+    """Só o webhook ligado (`CONNECT_FEED_SECONDS=0`): a rodada dos avisos também expurga (S7)."""
+    connect_events.store(db_session, [envelope(launched(1))], "webhook")
+    db_session.query(InboundEvent).one().processedAt = datetime.now(UTC) - timedelta(days=36)
+    db_session.commit()
+    connect_events.store(db_session, [envelope(launched(2))], "webhook")
+    db_session.commit()
+    assert run(db_session, connect, feed=False) == 1
+    assert [(e.seq, e.outcome) for e in db_session.query(InboundEvent)] == [(2, "feito")]
+
+
+def test_a_repeated_event_with_a_long_id_is_stored_once(db_session: Session) -> None:
+    """O `eventId` é guardado com 64 caracteres: o repetido é comparado assim (C4)."""
+    long_id = {**launched(1), "eventId": "x" * 80}
+    assert connect_events.store(db_session, [envelope(long_id)], "feed") == 1
+    db_session.commit()
+    assert connect_events.store(db_session, [envelope(long_id)], "webhook") == 0
+    db_session.commit()
+    assert db_session.query(InboundEvent).count() == 1
 
 
 class Stop(Exception):
