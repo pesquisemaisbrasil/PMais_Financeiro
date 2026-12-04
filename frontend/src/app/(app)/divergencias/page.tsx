@@ -60,7 +60,7 @@ export default function DivergencesPage() {
   const resolved = rows?.filter((row) => row.resolvedAt) ?? [];
   const shown = view === "abertas" ? open : resolved;
   const empty = !rows?.length
-    ? "Nenhuma divergência. Toda baixa enviada ao Connect foi aceita e a conferência diária não achou diferença."
+    ? "Nenhuma divergência registrada: nenhuma baixa recusada pelo Connect nem diferença da conferência diária."
     : view === "abertas"
       ? "Nenhuma divergência aberta."
       : "Nenhuma divergência resolvida ainda.";
@@ -96,7 +96,7 @@ export default function DivergencesPage() {
                     <SortHead label="Pix de" column="key" sort={sort} onSort={changeSort} />
                     <SortHead label="Valor" column="amount" sort={sort} onSort={changeSort} numeric />
                     <SortHead label="Pix em" column="paidOn" sort={sort} onSort={changeSort} />
-                    <SortHead label="O que o Connect disse" column="message" sort={sort} onSort={changeSort} />
+                    <SortHead label="O que houve" column="message" sort={sort} onSort={changeSort} />
                     <SortHead label="Referência" column="ref" sort={sort} onSort={changeSort} />
                     {view === "abertas" ? (
                       <TableHead className={TH}>
@@ -110,7 +110,7 @@ export default function DivergencesPage() {
                 <TableBody>
                   {arrange(shown, sort, sortValue).map((row) => (
                     <TableRow key={row.paymentRef}>
-                      <TableCell className={TD}>{row.projectTitle}</TableCell>
+                      <TableCell className={cn(TD, "font-medium text-brand-cinza-escuro")}>{row.projectTitle}</TableCell>
                       <TableCell className={TD}>{row.keyMasked ?? "—"}</TableCell>
                       <TableCell className={cn(TD, NUM, "whitespace-nowrap")}>{row.amount ? brl(row.amount) : "—"}</TableCell>
                       <TableCell className={cn(TD, "whitespace-nowrap")}>{formatDate(row.paidOn)}</TableCell>
