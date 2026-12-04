@@ -20,6 +20,7 @@ import {
   Download,
   Eye,
   FileCheck2,
+  FileSpreadsheet,
   FileUp,
   HandCoins,
   Hourglass,
@@ -133,6 +134,7 @@ import {
 } from "./dialogs";
 import { ImportDialog } from "./import-dialog";
 import { IncentiveReceiptsDialog } from "./incentive-receipts";
+import { PaymentSheetDialog } from "./payment-sheet-dialog";
 import { ReceiptsDialog } from "./receipts-dialog";
 import { SeriesDialog } from "@/components/SeriesDialog";
 
@@ -479,6 +481,7 @@ function PayablesContent({ linkedSearch }: { linkedSearch: string }) {
   const [creating, setCreating] = useState(false);
   const [paying, setPaying] = useState<PayableRow | null>(null);
   const [sendingReceipts, setSendingReceipts] = useState<PayableRow | null>(null);
+  const [sheetFor, setSheetFor] = useState<PayableRow | null>(null);
   // lançamento de incentivos da planilha nova: a baixa pelos comprovantes Pix (27/11/2026)
   const [payingByReceipts, setPayingByReceipts] = useState<PayableRow | null>(null);
   const [seriesAction, setSeriesAction] = useState<{ row: PayableRow; mode: "edit" | "cancel" } | null>(null);
@@ -1113,6 +1116,13 @@ function PayablesContent({ linkedSearch }: { linkedSearch: string }) {
                           )}
                           {row.origin === "connect" && row.type === "real" && Number(row.pending) > 0 && seesEveryCompany(user) && (
                             <IconButton
+                              icon={FileSpreadsheet}
+                              label="Baixar planilha de pagamento"
+                              onClick={() => setSheetFor(row)}
+                            />
+                          )}
+                          {row.origin === "connect" && row.type === "real" && Number(row.pending) > 0 && seesEveryCompany(user) && (
+                            <IconButton
                               icon={Receipt}
                               label="Enviar comprovantes"
                               onClick={() => setSendingReceipts(row)}
@@ -1244,6 +1254,15 @@ function PayablesContent({ linkedSearch }: { linkedSearch: string }) {
               `Baixa feita pelos comprovantes: ${plural(count, "pessoa", "pessoas")}, ${brl(total)}. O comprovante de cada uma está nela.`
             );
             changed();
+          }}
+        />
+      )}
+      {sheetFor && (
+        <PaymentSheetDialog
+          row={sheetFor}
+          onClose={() => {
+            setSheetFor(null);
+            changed(); // o histórico da conta ganhou a linha de quem gerou
           }}
         />
       )}
