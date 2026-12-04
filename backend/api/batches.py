@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Annotated, Any, TypeVar
@@ -5,6 +6,7 @@ from typing import Annotated, Any, TypeVar
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
+from core import xlsx
 from core.limiter import limiter
 from core.permissions import require_all_companies, require_finance, require_screen
 from db.connection import get_db
@@ -22,20 +24,25 @@ from schemas.receipt import (
     DivergenceItem,
     NotificationOut,
     PartResult,
+    PaymentSheetIn,
     ProjectOut,
     ProjectSyncOut,
     ReceiptItem,
     ResolveDivergenceIn,
 )
-from services import batches, confirmation, connect_sync, mfa
+from services import batches, confirmation, connect_sync, mfa, payment_sheet
 from services import payable as payable_service
 from services.auth import get_current_user
 from services.connect_gateway import (
     ConnectGateway,
+    ConnectRateLimited,
+    ConnectRefused,
     ConnectUnavailable,
     ConnectWritesOff,
     get_connect,
 )
+
+logger = logging.getLogger(__name__)
 
 DIVERGENCIAS = require_screen("divergencias")
 # os lotes do Connect juntam pessoas de várias empresas (ADR 0029)
@@ -66,6 +73,12 @@ WRITES_OFF = (
     "A baixa pelo P+ Connect ainda não está ligada: ela liga no dia da virada. "
     "Nenhum Pix foi baixado."
 )
+SHEET_OFF = (
+    "A planilha de pagamento com a chave Pix ainda não está ligada: ela liga no dia da virada, "
+    "junto com a baixa pelo P+ Connect."
+)
+KEYS_LIMIT = "Limite diário de consultas de chave Pix atingido — fale com o administrador"
+SHEET_REFUSED = "O P+ Connect recusou o pedido da planilha. Fale com o administrador."
 
 
 def finance_user(user: Annotated[User, Depends(get_current_user)]) -> User:
@@ -267,19 +280,7 @@ def confirm_batch(
     # Antes da virada (ADR 0031) a recusa vem antes do código do autenticador, que não é gasto à toa
     if not connect.writes_enabled:
         raise HTTPException(status.HTTP_409_CONFLICT, WRITES_OFF)
-    # Quem tem MFA digita o código de novo para pagar. Quem entrou por Google ou Microsoft e
-    # não tem TOTP segue sem etapa extra até a decisão da Q20.
-    if user.mfaEnabledAt is not None:
-        try:
-            mfa.verify_code(db, user, data.code or "")
-        except mfa.MfaLocked as exc:
-            raise HTTPException(
-                status.HTTP_429_TOO_MANY_REQUESTS, "Muitas tentativas — aguarde alguns minutos"
-            ) from exc
-        except mfa.InvalidMfaCode as exc:
-            raise HTTPException(
-                status.HTTP_401_UNAUTHORIZED, "Código de verificação inválido"
-            ) from exc
+    _check_code(db, user, data.code)
 
     def action() -> dict[str, object]:
         batches.get_project(db, project_id)
@@ -289,6 +290,70 @@ def confirm_batch(
         )
 
     return _handle(db, action)
+
+
+def _check_code(db: Session, user: User, code: str | None) -> None:
+    """Quem tem MFA digita o código de novo para pagar ou ver a chave completa. Quem entrou por
+    Google ou Microsoft e não tem TOTP segue sem etapa extra até a decisão da Q20."""
+    if user.mfaEnabledAt is None:
+        return
+    try:
+        mfa.verify_code(db, user, code or "")
+    except mfa.MfaLocked as exc:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, "Muitas tentativas — aguarde alguns minutos"
+        ) from exc
+    except mfa.InvalidMfaCode as exc:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Código de verificação inválido") from exc
+
+
+@shared.post(
+    "/payables/{payable_id}/payment-sheet",
+    dependencies=[require_screen("contas-a-pagar"), ALL_COMPANIES],
+    response_class=Response,
+    responses={200: {"content": {xlsx.MEDIA_TYPE: {}}, "description": "A planilha .xlsx"}},
+    description="A planilha de pagamento da conta Do Connect (.xlsx): uma linha por pessoa sem "
+    "baixa, com a chave Pix completa pedida ao Connect na hora e nunca guardada. Pede o código "
+    "do autenticador",
+)
+@limiter.limit("10/minute")
+def download_payment_sheet(
+    request: Request,
+    payable_id: int,
+    data: PaymentSheetIn,
+    db: DbSession,
+    connect: Connect,
+    user: FinanceUser,
+) -> Response:
+    # Antes da virada a chave completa não sai (cada uma entra na trilha do titular no Connect)
+    if not connect.writes_enabled:
+        raise HTTPException(status.HTTP_409_CONFLICT, SHEET_OFF)
+    _check_code(db, user, data.code)
+
+    def action() -> tuple[str, bytes]:
+        try:
+            return payment_sheet.build(db, connect, payable_id, user)
+        except ConnectRateLimited as exc:
+            raise _fail(db, status.HTTP_429_TOO_MANY_REQUESTS, KEYS_LIMIT, exc) from exc
+        except ConnectRefused as exc:
+            logger.warning(
+                "O Connect recusou a planilha da conta %s: %s (pedido %s)",
+                payable_id,
+                exc.code,
+                exc.request_id,
+            )
+            raise _fail(db, status.HTTP_409_CONFLICT, SHEET_REFUSED, exc) from exc
+
+    filename, content = _handle(db, action)
+    return Response(
+        content,
+        media_type=xlsx.MEDIA_TYPE,
+        # a planilha tem a chave completa: nada de guardar em cache no caminho
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @router.get(

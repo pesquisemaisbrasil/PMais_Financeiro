@@ -76,6 +76,8 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    # a tela lê o nome do arquivo baixado (planilha de pagamento) do outro endereço
+    expose_headers=["Content-Disposition"],
 )
 
 

@@ -46,6 +46,8 @@ from schemas.connect_contract import (
     PaymentBody,
     PaymentDataAnswer,
     PaymentDataBody,
+    PaymentSheetBody,
+    PaymentSheetPixAnswer,
     ProjectRow,
     ReversalAnswer,
     ReversalBody,
@@ -56,6 +58,7 @@ from services.connect_gateway import (
     ConnectBadAnswer,
     ConnectPayable,
     ConnectProject,
+    ConnectRateLimited,
     ConnectRefused,
     ConnectTimeout,
     ConnectUnavailable,
@@ -65,6 +68,7 @@ from services.connect_gateway import (
     PaymentData,
     PaymentOrder,
     PaymentReversed,
+    SheetPerson,
 )
 
 logger = logging.getLogger(__name__)
@@ -366,6 +370,8 @@ class HttpConnect:
                 continue
             if not replayable and status in (500, 502, 504):
                 raise ConnectTimeout  # pode ter aplicado: confira em GET /payments/{ref}
+            if status == 429:
+                raise ConnectRateLimited  # na chave completa: o teto do dia ou o de 30/min
             raise ConnectUnavailable
         raise ConnectUnavailable
 
@@ -563,6 +569,48 @@ class HttpConnect:
                     pix_key_updated_at=item.pixKeyUpdatedAt,
                 )
                 for item in answer.items
+            )
+        return people
+
+    def payment_sheet_keys(
+        self,
+        connect_project_id: int,
+        interviewer_ids: list[int],
+        finance_user_id: int,
+        finance_user_name: str,
+    ) -> list[SheetPerson]:
+        """`POST /projects/{id}/payment-sheet/with-pix` (contrato 4.11), em partes de até 200
+        pessoas: a folha volta inteira, mas só as pedidas recebem a chave, e só elas voltam daqui.
+        Cada chave entra na trilha do titular no Connect e gasta o teto diário: não repete sozinha
+        e fica travada antes da virada. Só em memória: nunca gravar."""
+        self._writes()
+        people: list[SheetPerson] = []
+        for start in range(0, len(interviewer_ids), PAYMENT_DATA_BATCH):
+            batch = interviewer_ids[start : start + PAYMENT_DATA_BATCH]
+            body = _body(
+                PaymentSheetBody,
+                purpose="payment_sheet",
+                onBehalfOf={
+                    "financeUserId": finance_user_id,
+                    "financeUserName": finance_user_name[:120],
+                },
+                interviewerIds=batch,
+            )
+            path = f"/projects/{connect_project_id}/payment-sheet/with-pix"
+            answer = _read(PaymentSheetPixAnswer, self._post(path, body))
+            wanted = set(batch)
+            people.extend(
+                SheetPerson(
+                    interviewer_id=item.interviewerId,
+                    name=item.name,
+                    to_pay=item.toPay,
+                    payable=item.payable,
+                    pix_type=item.pixType,
+                    pix_key=item.pixKey,
+                    pix_key_updated_at=item.pixKeyUpdatedAt,
+                )
+                for item in answer.items
+                if item.interviewerId in wanted
             )
         return people
 

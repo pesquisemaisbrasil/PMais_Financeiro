@@ -48,6 +48,11 @@ class ConnectWritesOff(ConnectUnavailable):
     baixado, desfeito ou pedido com a chave completa por aqui. O pedido nem sai do Financeiro."""
 
 
+class ConnectRateLimited(ConnectUnavailable):
+    """O Connect respondeu 429 a um pedido que não se repete sozinho: na chave completa, o teto
+    diário de chaves ou o limite de 30 por minuto (`payment-data` e a folha com chave somados)."""
+
+
 class ConnectRefused(Exception):
     """O Connect entendeu e recusou (`already_paid`, `duplicate_e2e`, `amount_mismatch`...).
     Nunca é corrigido sozinho: vira divergência para decisão humana. `request_id` é o
@@ -169,6 +174,23 @@ class PaymentData:
     pix_key_updated_at: datetime | None
 
 
+@dataclass(frozen=True)
+class SheetPerson:
+    """Uma pessoa da folha do projeto no Connect, com a chave completa
+    (`POST /projects/{id}/payment-sheet/with-pix`): o que falta pagar a ela no projeto inteiro e a
+    chave. Só em memória, para montar a planilha de pagamento: nunca gravada, e o nome e a chave
+    fora do `repr` para não irem parar em log."""
+
+    interviewer_id: int
+    name: str = field(repr=False)
+    to_pay: Decimal
+    # False: saldo negativo, nada a pagar (o Connect manda a linha para o aviso)
+    payable: bool
+    pix_type: str | None
+    pix_key: str | None = field(repr=False)
+    pix_key_updated_at: datetime | None
+
+
 class ConnectGateway(Protocol):
     # False antes da virada: baixa e chave completa não saem do Financeiro
     writes_enabled: bool
@@ -224,6 +246,17 @@ class ConnectGateway(Protocol):
         """`GET /payments/{ref}`: None se o Connect não conhece o pedido."""
         ...
 
+    def payment_sheet_keys(
+        self,
+        connect_project_id: int,
+        interviewer_ids: list[int],
+        finance_user_id: int,
+        finance_user_name: str,
+    ) -> list[SheetPerson]:
+        """A folha com a chave completa, só das pessoas pedidas (`purpose=payment_sheet`). Travada
+        antes da virada (`ConnectWritesOff`); `ConnectRateLimited` no teto de chaves."""
+        ...
+
     def events_page(self, after: int = 0, limit: int = 500) -> EventsPage:
         """`GET /events?after=`: os avisos do webhook em ordem de `seq` (fase 2). Só ids."""
         ...
@@ -269,6 +302,15 @@ class UnavailableConnect:
         raise ConnectUnavailable
 
     def get_payment(self, payment_ref: str) -> PaymentApplied | None:
+        raise ConnectUnavailable
+
+    def payment_sheet_keys(
+        self,
+        connect_project_id: int,
+        interviewer_ids: list[int],
+        finance_user_id: int,
+        finance_user_name: str,
+    ) -> list[SheetPerson]:
         raise ConnectUnavailable
 
     def events_page(self, after: int = 0, limit: int = 500) -> EventsPage:
@@ -338,6 +380,22 @@ class SimulatedConnect:
 
     def get_payment(self, payment_ref: str) -> PaymentApplied | None:
         return None
+
+    def payment_sheet_keys(
+        self,
+        connect_project_id: int,
+        interviewer_ids: list[int],
+        finance_user_id: int,
+        finance_user_name: str,
+    ) -> list[SheetPerson]:
+        # a pessoa do projeto tem a chave fictícia; as outras, sem chave. Nada a menos no Connect
+        plenty = Decimal("9999.00")
+        return [
+            SheetPerson(i, "Maria Exemplo", plenty, True, "email", SIMULATED_IN_PROJECT, None)
+            if i == 87
+            else SheetPerson(i, "Pessoa Exemplo", plenty, True, None, None, None)
+            for i in interviewer_ids
+        ]
 
     def events_page(self, after: int = 0, limit: int = 500) -> EventsPage:
         return EventsPage(items=[])

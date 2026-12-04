@@ -116,6 +116,38 @@ class ProjectsPage(Answer):
     nextCursor: str | None = None
 
 
+class PaymentLine(Answer):
+    """Linha de pagamento do projeto (contrato 4.1.2): o tipo diz o que a folha paga."""
+
+    lineId: int
+    name: str
+    # interview, daily, hourly, bonus, advance
+    kind: str
+    unitValue: Decimal | None = None
+    active: bool = True
+
+
+class TeamMember(Answer):
+    """Quem coordena ou supervisiona: o nome só em memória, nunca gravado aqui."""
+
+    name: str = Field(repr=False)
+    responsible: bool | None = None
+
+
+class ProjectTeam(Answer):
+    coordinator: TeamMember | None = None
+    supervisors: list[TeamMember] = []
+
+
+class ProjectDetail(ProjectRow):
+    """`GET /projects/{id}` (contrato 4.1.2, desde 01/12/2026): o projeto com as linhas de
+    pagamento, a plataforma de coleta e a equipe. O Financeiro ainda não lê esta rota."""
+
+    paymentLines: list[PaymentLine] = []
+    collectionPlatform: str | None = None
+    team: ProjectTeam | None = None
+
+
 class BudgetItem(Answer):
     itemId: int
     name: str
@@ -266,6 +298,73 @@ class PaymentDataRow(Answer):
 
 class PaymentDataAnswer(Answer):
     items: list[PaymentDataRow]
+
+
+# ---- Folha do projeto (`GET /projects/{id}/payment-sheet` e `POST .../with-pix`, 4.11) ----
+
+
+class PaymentSheetRow(Answer):
+    """Uma linha da folha: uma pessoa, um Pix. O nome só em memória (fora do `repr`)."""
+
+    interviewerId: int
+    name: str = Field(repr=False)
+    toPay: Decimal
+    # False: saldo negativo, sem nada a pagar (não pagar; a linha existe para o aviso)
+    payable: bool
+    dueOn: date | None = None
+    interviews: int = 0
+    dailies: int = 0
+    bonuses: int = 0
+    minutes: int = 0
+    firstDay: date | None = None
+    lastDay: date | None = None
+    days: list[date] = []
+    earned: Decimal = ZERO
+    paidBefore: Decimal = ZERO
+    advanceToPay: Decimal = ZERO
+    negativeValue: Decimal = ZERO
+
+
+class PaymentSheetPixRow(PaymentSheetRow):
+    """Com a chave completa: só em memória até montar a planilha, nunca gravada nem logada."""
+
+    pixType: str | None = None
+    pixKey: str | None = Field(default=None, repr=False)
+    pixKeyUpdatedAt: datetime | None = None
+
+
+class PaymentSheetTotals(Answer):
+    toPay: Decimal
+    interviews: int = 0
+    dailies: int = 0
+    bonuses: int = 0
+    minutes: int = 0
+    earned: Decimal = ZERO
+    paidBefore: Decimal = ZERO
+    advanceToPay: Decimal = ZERO
+    negativeValue: Decimal = ZERO
+    people: int = 0
+    payablePeople: int = 0
+    negativePeople: int = 0
+
+
+class PaymentSheetAnswer(Answer):
+    projectId: int
+    items: list[PaymentSheetRow]
+    totals: PaymentSheetTotals
+
+
+class PaymentSheetPixAnswer(Answer):
+    projectId: int
+    items: list[PaymentSheetPixRow]
+    totals: PaymentSheetTotals
+
+
+class PaymentSheetBody(Body):
+    purpose: Literal["payment_sheet", "payment_check"]
+    onBehalfOf: OnBehalfOf
+    # sem eles, a folha entrega no máximo 500 chaves (acima disso, 422): peça em partes
+    interviewerIds: list[int] | None = Field(default=None, min_length=1, max_length=200)
 
 
 class KeyRef(Body):
