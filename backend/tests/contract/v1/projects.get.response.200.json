@@ -12,8 +12,7 @@
       "updatedAt": "2026-10-15T13:02:11Z",
       "client": { "code": "CLX", "name": "Cliente Exemplo" },
       "startDate": "2026-11-03",
-      "finishDate": "2026-12-15",
-      "company": "pesquisemais"
+      "finishDate": "2026-12-15"
     },
     {
       "projectId": 7,
@@ -27,8 +26,7 @@
       "updatedAt": "2026-10-16T09:40:00Z",
       "client": null,
       "startDate": null,
-      "finishDate": null,
-      "company": null
+      "finishDate": null
     }
   ],
   "nextCursor": null

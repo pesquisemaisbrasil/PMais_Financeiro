@@ -71,7 +71,7 @@ def item(
 
 @pytest.fixture
 def world(db_session: Session) -> dict[str, Any]:
-    company = Company(name="Pesquise Mais Ltda", connectCompany="pesquisemais")
+    company = Company(name="Pesquise Mais Ltda")
     db_session.add(company)
     db_session.flush()
     unit = BusinessUnit(company_id=company.id, name="Consumo")

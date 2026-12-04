@@ -6,6 +6,6 @@
   "occurredAt": "2026-10-16T14:15:00Z",
   "data": {
     "projectId": 12,
-    "fields": ["paymentTermDays", "finishDate", "client", "company"]
+    "fields": ["paymentTermDays", "finishDate", "client"]
   }
 }

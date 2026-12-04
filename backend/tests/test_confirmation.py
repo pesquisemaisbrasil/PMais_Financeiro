@@ -877,12 +877,11 @@ def test_projects_come_from_the_connect_and_are_listed_to_pick_one(
     assert client.post("/finance/connect/sync", headers=auth).status_code == 503
 
 
-def test_syncing_projects_fills_only_the_mirror_and_never_touches_the_financial_projects(
+def test_syncing_projects_never_touches_a_project_here_with_the_same_number(
     client: TestClient, db_session: Session, auth: dict[str, str], connect: FakeConnect
 ) -> None:
-    """ADR 0031, revisão de 01/12: o número do Connect pode coincidir com o código de um projeto
-    importado do sistema antigo, até de outra empresa. Até a fase 6 trazer a empresa, nada é
-    ligado."""
+    """ADR 0031: o número do Connect pode coincidir com o código de um projeto importado do
+    sistema antigo, até de outra empresa: esse não é tocado. O resto entra sem empresa (04/12)."""
     connect.projects = [
         ConnectProject(1820, "Teste de embalagem", 30),
         ConnectProject(1821, "Novo no Connect", 30),
@@ -892,8 +891,10 @@ def test_syncing_projects_fills_only_the_mirror_and_never_touches_the_financial_
     assert client.post("/finance/connect/sync", headers=auth).status_code == 200
     db_session.expire_all()
     assert db_session.query(ProjectRef).count() == 2
-    project = db_session.query(Project).one()
-    assert (project.code, project.title) == ("1820", "Embalagem (sistema antigo)")
+    old = db_session.query(Project).filter_by(code="1820").one()
+    assert (old.title, old.connect_project_id) == ("Embalagem (sistema antigo)", None)
+    new = db_session.query(Project).filter_by(code="1821").one()
+    assert (new.connect_project_id, new.company_id) == (1821, None)
 
 
 def test_with_the_writes_off_the_confirmation_is_refused_before_anything_is_saved(

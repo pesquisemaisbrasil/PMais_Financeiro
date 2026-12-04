@@ -434,6 +434,52 @@ def test_the_money_and_register_checks_see_every_company(
     assert (refused.status_code, "tem lançamentos" in refused.json()["detail"]) == (409, True)
 
 
+def test_only_who_sees_every_company_completes_a_connect_project_without_company(
+    client: TestClient,
+    restricted: tuple[User, dict[str, str]],
+    admin: dict[str, str],
+    world: dict[str, Any],
+    db_session: Session,
+) -> None:
+    """O projeto do Connect chega sem empresa e aparece para todos (ADR 0029); a unidade escolhida
+    dá a empresa (04/12). Quem vê só a PPlus não o leva para a PPlus: só quem vê todas (Q82)."""
+    customer = Customer(nickname="Cliente Comum", name="Cliente Comum Ltda")
+    connect_project = Project(code="12", title="Pesquisa do Connect", connect_project_id=12)
+    db_session.add_all([customer, connect_project])
+    db_session.commit()
+    url = f"/projects/{connect_project.id}"
+    body = {
+        "code": "12",
+        "title": "Pesquisa do Connect",
+        "hasIncentive": False,
+        "unitId": world["unit"].id,
+        "customerId": customer.id,
+        "costCenterId": world["cost_center"].id,
+    }
+    incentive = {"projectType": None, "hasIncentive": True, "incentiveDays": 5}
+    for path, json in ((url, body), (f"{url}/incentive", incentive)):
+        refused = client.patch(path, json=json, headers=restricted[1])
+        assert (refused.status_code, refused.json()["detail"]) == (
+            409,
+            "Só quem vê todas as empresas completa o projeto do P+ Connect que ainda não tem "
+            "empresa",
+        ), path
+    db_session.expire_all()
+    kept = db_session.get(Project, connect_project.id)
+    assert kept is not None and (kept.company_id, kept.unit_id, kept.hasIncentive) == (
+        None,
+        None,
+        False,
+    )
+    # quem vê todas completa; depois disso, o projeto é da PPlus e a restrita o altera
+    assert client.patch(url, json=body, headers=admin).status_code == 200
+    db_session.expire_all()
+    assert db_session.get(Project, connect_project.id).company_id == world["company"].id  # type: ignore[union-attr]
+    assert (
+        client.patch(f"{url}/incentive", json=incentive, headers=restricted[1]).status_code == 200
+    )
+
+
 def test_the_connect_receipts_ask_for_every_company(
     client: TestClient, restricted: tuple[User, dict[str, str]], admin: dict[str, str]
 ) -> None:
