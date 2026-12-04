@@ -100,6 +100,7 @@ Quando o Financeiro recebe eventos:
 
 ## Ajustes
 
+- 2026-12-04 (**fase 3: cópia nova do contrato e planilha de pagamento**): a cópia do contrato foi para o commit `939a6edf` do Connect (rotas novas: detalhe do projeto e folha do projeto com e sem chave). A **folha com chave** (`POST /projects/{id}/payment-sheet/with-pix`, 4.11) é usada pela planilha de pagamento da conta Do Connect ([pagamentos-a-pagar](pagamentos-a-pagar.md), Ajustes de 04/12): só as pessoas da conta, em partes de 200, `purpose=payment_sheet`, em nome de quem baixou; **não repete sozinha** e fica **travada até a virada**, como `payment-data`. O 429 de um pedido que não se repete vira "Limite diário de consultas de chave Pix atingido". O detalhe do projeto ainda não é lido.
 - 2026-12-04 (**revisão da entrega da fase 2 e dos projetos sem empresa**):
   - **Só o projeto pronto é lido:** a folha e a conferência diária leem só o projeto com unidade e centro de custo e não encerrado. Desde 04/12 todo projeto do Connect entra em Cadastros (cerca de 1.400 em produção), e ler todos a cada rodada passaria do limite de chamadas do Connect (600/min), deixando a leitura completa sem nunca fechar. O projeto que fica pronto é lido inteiro na rodada seguinte, com os adiantamentos, mesmo com o feed ligado.
   - **A folha não rodou, a conferência não roda:** sem `CONNECT_PAYROLL_FROM` ou sem o plano de contas 006.047, o espelho não foi relido e não se confere.
