@@ -294,7 +294,8 @@ def confirm_batch(
 @router.get(
     "/divergences",
     response_model=list[DivergenceItem],
-    description="Baixas que o Connect recusou, para decisão humana",
+    description="Baixas que o Connect recusou e diferenças da conferência diária com o Connect, "
+    "para decisão humana",
 )
 @limiter.limit("60/minute")
 def list_divergences(
@@ -311,7 +312,8 @@ def list_divergences(
     "/finance/divergences",
     dependencies=[DIVERGENCIAS, ALL_COMPANIES],
     response_model=list[DivergenceItem],
-    description="Baixas que o Connect recusou, de todos os projetos, as mais novas primeiro",
+    description="Baixas que o Connect recusou e diferenças da conferência diária com o Connect, "
+    "de todos os projetos, as mais novas primeiro",
 )
 @limiter.limit("60/minute")
 def all_divergences(request: Request, db: DbSession, _: FinanceUser) -> list[dict[str, object]]:
@@ -323,8 +325,8 @@ def all_divergences(request: Request, db: DbSession, _: FinanceUser) -> list[dic
     dependencies=[DIVERGENCIAS, ALL_COMPANIES],
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
-    description="Marca a baixa recusada como resolvida, com o que foi feito. Só registra: o "
-    "pagamento e a reserva das entrevistas não mudam",
+    description="Marca a baixa recusada ou a diferença da conferência como resolvida, com o que "
+    "foi feito. Só registra: o pagamento, a reserva das entrevistas e o espelho não mudam",
 )
 @limiter.limit("30/minute")
 def resolve_divergence(
@@ -368,8 +370,8 @@ def list_projects(request: Request, db: DbSession, _: FinanceUser) -> list[dict[
     "/finance/connect/sync",
     dependencies=[ALL_COMPANIES],
     response_model=list[ProjectOut],
-    description="Traz os projetos do Connect: o espelho e, com a empresa do Connect ligada a uma "
-    "empresa daqui, os projetos de Cadastros (ADR 0031)",
+    description="Traz os projetos do Connect: o espelho e os projetos de Cadastros, que chegam "
+    "sem empresa (ADR 0031)",
 )
 @limiter.limit("10/minute")
 def sync_projects(
@@ -384,8 +386,8 @@ def sync_projects(
     # grava em Cadastros: quem tem a tela bloqueada não cria projeto por aqui (revisão de 02/12)
     dependencies=[ALL_COMPANIES, require_screen("cadastros")],
     response_model=ProjectSyncOut,
-    description="Traz os projetos do Connect: o espelho e, com a empresa do Connect ligada a uma "
-    "empresa daqui, os projetos de Cadastros (ADR 0031)",
+    description="Traz os projetos do Connect: o espelho e os projetos de Cadastros, que chegam "
+    "sem empresa (ADR 0031)",
 )
 @limiter.limit("10/minute")
 def sync_connect_projects(
@@ -396,8 +398,6 @@ def sync_connect_projects(
         "read": done.read,
         "created": done.created,
         "updated": done.updated,
-        "withoutCompany": done.without_company,
-        "unmapped": done.unmapped,
         "clashes": done.clashes,
         "mirror": done.mirror,
     }

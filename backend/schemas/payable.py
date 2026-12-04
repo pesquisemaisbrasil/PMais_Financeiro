@@ -401,7 +401,6 @@ class ConnectProjectInfo(BaseModel):
     code: str | None = None
     roc: str | None = None
     status: str | None = None
-    company: str | None = None
     clientCode: str | None = None
     clientName: str | None = None
     startDate: date | None = None

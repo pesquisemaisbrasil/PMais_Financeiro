@@ -125,3 +125,8 @@ Vendo o projeto do Connect em Cadastros → Projetos, o Bruno pediu:
   > "AS TABELAS TEM QUE SEMPRE TER COLUNAS ORDENADAS TAMBÉM" / "SEMPRE"
 
   As tabelas da Conferência passaram a ordenar pelas colunas (a lista do extrato, no servidor), e o Saldo do mês ficou com as colunas de valor da mesma largura. A regra entrou no padrão de interface e na revisão de interface, para valer em toda tabela nova, e no mesmo dia passou para todas as tabelas do sistema (Início, Divergências, Notas e RPA, relatórios, DRE, Incentivos, Acessos, Demandas, as janelas de Contas a pagar e a receber e os painéis de itens e de repetição).
+- **Empresa que fatura saiu do Connect (04/12):** depois da conferência só de leitura contra o Connect de dev (6 projetos, nenhum com empresa), o Bruno avisou:
+
+  > "O João removeu isso, então não vamos mais ter isso. Os projetos do Connect vão ter que vir para o Financeiro sem a empresa"
+
+  O Connect tirou o `company` do projeto em 01/12 (PR #197 de lá: "a empresa que fatura é escolhida no cadastro de projetos do próprio Financeiro"). Perguntado como os projetos entram (no Connect de produção são cerca de 1.400), o Bruno escolheu **todos, sem empresa**: entram com a etiqueta "Completar cadastro", e a empresa sai da unidade que o financeiro escolher; número igual a um projeto daqui sem ligação não entra. Saíram a **Empresa no P+ Connect** de Cadastros → Empresas e a regra de unidade da mesma empresa ([ADR 0031, atualização de 04/12](../architecture/adr/0031-integracao-com-o-connect-contrato-copiado-e-trava-de-escrita.md)).

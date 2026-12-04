@@ -454,7 +454,6 @@ class HttpConnect:
                 p.projectId,
                 p.title,
                 p.paymentTermDays,
-                p.company,
                 p.updatedAt,
                 code=p.code,
                 roc=p.roc,

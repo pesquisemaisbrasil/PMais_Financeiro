@@ -6,7 +6,7 @@ Contrato da **visão financeira** do projeto: receita, custo, provisão, margem 
 
 ## Comportamento
 
-- **O projeto chega sozinho do Connect** quando a empresa do Connect dele está ligada a uma empresa daqui (Ajuste de 01/12, tarde), com código, nome, datas, orçamento por itens e situação. O Financeiro não cria projeto, não muda a situação e não altera o orçamento [Reunião 21/10 3:00, 33:26; E5].
+- **O projeto chega sozinho do Connect**, sem empresa (Ajuste de 04/12), com código, nome, datas, orçamento por itens e situação. A empresa sai da unidade que o financeiro escolhe ao completar o cadastro. O Financeiro não cria projeto, não muda a situação e não altera o orçamento [Reunião 21/10 3:00, 33:26; E5].
 - **O que o financeiro completa aqui:**
   - valor vendido (receita);
   - mês de **venda** e mês de **execução**, que são diferentes: vende num ano e executa no outro [S1 08:25];
@@ -30,12 +30,13 @@ Contrato da **visão financeira** do projeto: receita, custo, provisão, margem 
 |---|---|---|
 | Lançar em projeto fechado | 409 | Projeto fechado — peça a reabertura a um administrador |
 | Fechar resultado negativo sem causa | 422 | Informe a causa do resultado negativo |
-| Projeto do P+ Connect com unidade de outra empresa | 422 | Escolha uma unidade da {empresa}: o projeto vem do P+ Connect nessa empresa |
 | Excluir projeto do P+ Connect | 409 | Projeto do P+ Connect não se exclui aqui: ele vem de lá. Inative, se precisar |
+| Completar (ou mudar o incentivo de) projeto do P+ Connect sem empresa, vendo só algumas empresas | 409 | Só quem vê todas as empresas completa o projeto do P+ Connect que ainda não tem empresa |
 
 ## Critérios de aceite
 
-- [x] Um projeto criado no Connect, de empresa ligada aqui, aparece em Cadastros sem digitação em até `CONNECT_PROJECTS_SYNC_SECONDS` (`test_the_periodic_search_asks_only_for_what_changed_since_the_last_one`); o financeiro completa o cliente, a unidade e o centro de custo (`test_the_connect_project_is_completed_here_without_changing_what_came_from_there`).
+- [x] Um projeto criado no Connect aparece em Cadastros, sem empresa, sem digitação em até `CONNECT_PROJECTS_SYNC_SECONDS` (`test_the_periodic_search_asks_only_for_what_changed_since_the_last_one`); o financeiro completa o cliente, a unidade e o centro de custo (`test_the_connect_project_is_completed_here_without_changing_what_came_from_there`).
+- [x] Quem vê só algumas empresas não completa o projeto do Connect sem empresa, e o Editar dele não aparece (`test_only_who_sees_every_company_completes_a_connect_project_without_company`, `canEditProject`).
 - [ ] O relatório do projeto lista orçamento, lançado, pago, a pagar, saldo e os anexos de todos os seus lançamentos de Contas a pagar, e cada lançamento abre ao ser clicado.
 - [ ] Um projeto vendido em dez/2025 e executado em mar/2026 aparece nos dois filtros (venda e execução).
 - [ ] Incentivo marcado como "link do cliente" não gera título a pagar, mas aparece como informativo no planejado × realizado.
@@ -59,6 +60,13 @@ Origem do requisito:
 
 ## Ajustes
 
+- 2026-12-04 (**o projeto do Connect chega sem empresa**, [registro](../transcricoes/2026-12-01-plano-da-integracao-com-o-connect.md), [ADR 0031, atualização de 04/12](../architecture/adr/0031-integracao-com-o-connect-contrato-copiado-e-trava-de-escrita.md)): o Connect não manda mais a empresa que fatura. Decisão do Bruno:
+  - todo projeto do Connect entra em Cadastros sem empresa, com a etiqueta **Completar cadastro**;
+  - a empresa é a da **unidade** escolhida ao completar, como em qualquer projeto, e qualquer unidade serve;
+  - projeto daqui com o mesmo número, de qualquer empresa, continua sem ser tocado ("coincide");
+  - saem a **Empresa no P+ Connect** (Cadastros → Empresas) e a recusa "Escolha uma unidade da {empresa}".
+  Substitui o Ajuste de 01/12 (tarde) e a regra da unidade da mesma empresa de 02/12.
+- 2026-12-04, revisão da entrega (**só quem vê todas as empresas completa o projeto do Connect sem empresa**): o projeto sem empresa aparece para todas as contas (ADR 0029), e a unidade escolhida dá a empresa. Sem trava, quem vê só a IHEA completaria um projeto da Pesquise+ com uma unidade da IHEA e o tiraria da vista de quem só vê a Pesquise+. Até a Vivi decidir (Q82), o padrão mais seguro: a conta restrita recebe 409 ao completar ou mudar o incentivo desse projeto, e o Editar some da lista para ela. Depois de completado, o projeto é da empresa da unidade e segue a regra de todo projeto.
 - 2026-12-02 (**o projeto do Connect não se altera aqui e o cadastro se completa aqui**, [registro](../transcricoes/2026-12-01-plano-da-integracao-com-o-connect.md), [ADR 0031](../architecture/adr/0031-integracao-com-o-connect-contrato-copiado-e-trava-de-escrita.md)):
   - **Chega com tudo o que o Connect manda:** número, nome, empresa, ROC, cliente do Connect, início, fim previsto, situação, prazo, valor por entrevista e orçamento. Na edição, isso aparece só para ler, em "Vem do P+ Connect".
   - **O que não se altera aqui:**

@@ -37,7 +37,9 @@ from models.bank_reconciliation import (  # noqa: E402,F401
     BankReconciliationEvent,
 )
 from models.bank_statement import BankStatement, BankTransaction  # noqa: E402,F401
+from models.connect_event import ConnectFeedCursor, InboundEvent  # noqa: E402,F401
 from models.connect_payable_item import ConnectPayableItem  # noqa: E402
+from models.connect_reconciliation import ConnectReconciliationDiff  # noqa: E402,F401
 from models.demand import Demand  # noqa: E402,F401
 from models.login_event import LoginEvent  # noqa: E402,F401
 from models.mfa_recovery_code import MfaRecoveryCode  # noqa: E402
@@ -107,6 +109,9 @@ WITH_MFA = [
     "extrato@e2e.invalid",
     "conciliacao@e2e.invalid",
     "divergencias@e2e.invalid",
+    # a diferença da conferência diária em Divergências (fase 2, 03/12): outra conta, porque o
+    # código do autenticador não vale duas vezes na mesma janela de 30 s
+    "conferencia@e2e.invalid",
     "projetos-connect@e2e.invalid",
     # o filtro de origem no relatório do projeto (frontend/e2e/projetos-do-connect.spec.ts, 02/12)
     "relatorio-origem@e2e.invalid",
@@ -186,10 +191,8 @@ def seed_receipts(db) -> None:  # type: ignore[no-untyped-def]
 
 
 def seed_connect_project(db) -> None:  # type: ignore[no-untyped-def]
-    """Um projeto que veio do P+ Connect (ADR 0031, 02/12) na PPlus, ligada à Pesquise+ do Connect,
-    ainda sem cliente, unidade e centro de custo: o cadastro se completa no Financeiro."""
-    pplus = db.query(Company).filter_by(name="PPlus").one()
-    pplus.connectCompany = "pesquisemais"
+    """Um projeto que veio do P+ Connect (ADR 0031) sem empresa (04/12), ainda sem cliente, unidade
+    e centro de custo: o cadastro se completa no Financeiro, e a unidade escolhida dá a empresa."""
     db.add(
         ProjectRef(
             connect_project_id=2001,
@@ -197,7 +200,6 @@ def seed_connect_project(db) -> None:  # type: ignore[no-untyped-def]
             code="PRJ-2001",
             roc="9001",
             status="active",
-            company="pesquisemais",
             clientCode="CLX",
             clientName="Cliente Exemplo",
             startDate=date(2026, 11, 3),
@@ -211,7 +213,6 @@ def seed_connect_project(db) -> None:  # type: ignore[no-untyped-def]
         Project(
             code="2001",
             title="Estudo do Connect E2E",
-            company_id=pplus.id,
             connect_project_id=2001,
         )
     )

@@ -1829,7 +1829,6 @@ def _projects_with_connect(db: Session, projects: list[Project]) -> list[dict[st
                             "code": ref.code,
                             "roc": ref.roc,
                             "status": ref.status,
-                            "company": ref.company,
                             "clientCode": ref.clientCode,
                             "clientName": ref.clientName,
                             "startDate": ref.startDate,

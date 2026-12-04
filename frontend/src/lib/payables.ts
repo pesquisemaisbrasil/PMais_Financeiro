@@ -350,7 +350,7 @@ export interface Project {
   /** Como no sistema antigo (24/11): as observações e o código de lá (CARPE DIEM). */
   notes?: string | null;
   legacyCode?: string | null;
-  /** A empresa do projeto (a da unidade; no projeto do Connect, a ligada em Empresas). */
+  /** A empresa do projeto: a da unidade (o do Connect chega sem empresa e a ganha ao completar o cadastro). */
   companyId?: number | null;
   /** O que veio do P+ Connect (só leitura aqui, ADR 0031); nulo no cadastrado no Financeiro. */
   connect?: ConnectProjectInfo | null;
@@ -971,8 +971,6 @@ export interface RecordRow {
   document: string | null;
   /** PF (pessoa física, sem documento) ou PJ (pessoa jurídica, com CNPJ). */
   personType: "PF" | "PJ" | null;
-  /** Só na empresa: qual empresa do P+ Connect ela é (pesquisemais ou ihea; ADR 0031). */
-  connectCompany?: string | null;
   contactName: string | null;
   phone: string | null;
   email: string | null;

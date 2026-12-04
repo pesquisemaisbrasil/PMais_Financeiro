@@ -69,8 +69,7 @@ import {
 } from "@/lib/api";
 import { seesEveryCompany } from "@/lib/access";
 import {
-  CONNECT_COMPANIES,
-  connectCompanyLabel,
+  canEditProject,
   connectStatusLabel,
   matchesOrigin,
   needsCompletion,
@@ -160,8 +159,7 @@ type SortColumn =
   | "accountType"
   | "bank"
   | "agency"
-  | "account"
-  | "connect";
+  | "account";
 type Sort = SortState<SortColumn>;
 
 /** Uma linha da lista; no plano de contas, `planGroup` marca a linha do grupo (24/11). */
@@ -209,8 +207,6 @@ function recordText(row: RecordRow, column: SortColumn, company: string, code: s
       return row.agency ?? "";
     case "account":
       return row.accountNumber ?? "";
-    case "connect":
-      return connectCompanyLabel(row.connectCompany) ?? "";
     default:
       return row.nickname ?? row.name;
   }
@@ -288,9 +284,6 @@ function RecordDialog({
   /** Salvou, mas a janela continua aberta (cliente que segue para os documentos): atualiza a lista. */
   onSaved: () => void;
 }) {
-  const { user } = useAuth();
-  // ligar a empresa ao P+ Connect é de quem vê todas as empresas (revisão de 02/12)
-  const linksAllCompanies = seesEveryCompany(user);
   const { error, submitting, run } = useFormAction();
   const [form, setForm] = useState({
     name: record?.name ?? "",
@@ -304,8 +297,6 @@ function RecordDialog({
     document: record?.document ? formatCnpj(record.document) : "",
     // cadastro novo começa como pessoa jurídica (o caminho do CNPJ); o antigo sem tipo fica em branco
     personType: record?.personType ?? (record ? (record.document ? "PJ" : "") : "PJ"),
-    // só na empresa: a empresa do P+ Connect que ela é
-    connectCompany: record?.connectCompany ?? "",
     contactName: record?.contactName ?? "",
     phone: record?.phone ?? "",
     email: record?.email ?? "",
@@ -437,9 +428,7 @@ function RecordDialog({
       return setLocalError("Escolha o centro principal em que o sub-centro fica.");
     }
     // Os dados da conta bancária só vão quando o cadastro é de conta bancária
-    // Os dados da conta bancária só vão na conta bancária, e a empresa do Connect só na empresa
-    const { bankName, agency, accountNumber, accountType, openingBalance, openingDate, impactsCashFlow, connectCompany, ...common } =
-      form;
+    const { bankName, agency, accountNumber, accountType, openingBalance, openingDate, impactsCashFlow, ...common } = form;
     const balance = parseBalance(openingBalance);
     if (kind === "bankAccounts" && balance === null) {
       return setLocalError("Saldo inicial inválido. Use o formato 1.234,56.");
@@ -465,7 +454,6 @@ function RecordDialog({
         dreLine: form.dreLine || null,
         parentId: subCenter && form.parentId ? Number(form.parentId) : null,
         personType: form.personType || null,
-        ...(kind === "companies" && { connectCompany: connectCompany || null }),
         ...(wizard && {
           phone: joinPhone(phones[0]),
           phone2: joinPhone(phones[1]),
@@ -675,34 +663,12 @@ function RecordDialog({
                   <Input id="c-nome" {...input("name")} />
                 </Field>
                 {kind === "companies" && (
-                  <>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <Field label="IE (inscrição estadual)" id="c-ie">
-                        <Input id="c-ie" {...input("stateRegistration")} />
-                      </Field>
-                      <LegacyCodeField input={input("legacyCode")} />
-                    </div>
-                    <Field
-                      label="Empresa no P+ Connect"
-                      id="c-connect"
-                      hint={
-                        linksAllCompanies
-                          ? "Os projetos do Connect dessa empresa entram em Cadastros → Projetos nesta empresa."
-                          : "Só quem vê todas as empresas muda esta ligação: ela decide onde entram os projetos do grupo."
-                      }
-                    >
-                      {linksAllCompanies ? (
-                        <SearchSelect
-                          id="c-connect"
-                          value={form.connectCompany}
-                          onChange={(value) => setForm((current) => ({ ...current, connectCompany: value }))}
-                          options={[{ id: "", label: "Nenhuma" }, ...CONNECT_COMPANIES]}
-                        />
-                      ) : (
-                        <Input id="c-connect" disabled value={connectCompanyLabel(form.connectCompany) ?? "Nenhuma"} />
-                      )}
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Field label="IE (inscrição estadual)" id="c-ie">
+                      <Input id="c-ie" {...input("stateRegistration")} />
                     </Field>
-                  </>
+                    <LegacyCodeField input={input("legacyCode")} />
+                  </div>
                 )}
                 {wizard && (
                   <div className="grid gap-3 sm:grid-cols-2">
@@ -1107,16 +1073,13 @@ function DeleteDialog({
  * custo daqui. A ligação com o projeto do Connect é plano futuro.
  */
 /** O que veio do P+ Connect no projeto, só para ver (02/12): no Financeiro não se altera. */
-function ConnectFacts({ project, reference }: { project: Project; reference: Reference }) {
+function ConnectFacts({ project }: { project: Project }) {
   const facts = project.connect;
   if (!facts) return null;
-  const company = reference.companies.find((c) => c.id === project.companyId)?.name;
+  // a empresa não vem do Connect (04/12): é a da unidade escolhida aqui, dita na dica da Unidade
   const rows: [string, string][] = [
     ["Código no Connect", facts.code ?? `PRJ-${facts.projectId}`],
     ["ROC", facts.roc ?? "—"],
-    // as duas: se a empresa mudou no Connect depois que o projeto entrou, a diferença aparece (Q72)
-    ["Empresa aqui", company ?? "—"],
-    ["Empresa no Connect", connectCompanyLabel(facts.company) ?? "—"],
     ["Cliente no Connect", facts.clientName ? `${facts.clientName}${facts.clientCode ? ` (${facts.clientCode})` : ""}` : "—"],
     ["Início", facts.startDate ? formatDate(facts.startDate) : "—"],
     ["Fim previsto", facts.finishDate ? formatDate(facts.finishDate) : "—"],
@@ -1169,17 +1132,18 @@ function ProjectDialog({
   });
   const [confirmDelete, setConfirmDelete] = useState(false);
   const set = (key: keyof typeof form) => (value: string) => setForm((current) => ({ ...current, [key]: value }));
-  const companyName = (id: number) => reference.companies.find((c) => c.id === id)?.name ?? "";
-  // O projeto do P+ Connect (02/12): número, nome, empresa e o resto do que veio de lá não se alteram
-  // aqui; o cadastro se completa com cliente, unidade (da mesma empresa) e centro de custo.
+  // O projeto do P+ Connect (02/12): número, nome e o resto do que veio de lá não se alteram aqui; o
+  // cadastro se completa com cliente, unidade e centro de custo. Ele chega sem empresa (04/12): a
+  // unidade escolhida dá a empresa, como em todo projeto.
   const fromConnect = project?.connect ?? null;
-  const units = reference.units.filter((u) => !fromConnect || u.companyId === project?.companyId);
-  const projectCompany = project?.companyId ? companyName(project.companyId) : "";
+  const units = reference.units;
+  const companyName = (id: number) => reference.companies.find((c) => c.id === id)?.name ?? "";
+  const chosenUnit = units.find((u) => String(u.id) === form.unitId);
   const unitHint = !fromConnect
     ? "Vem preenchida no lançamento."
-    : units.length
-      ? `Só as unidades da ${projectCompany || "empresa do projeto"}.`
-      : `A ${projectCompany || "empresa do projeto"} ainda não tem unidade: cadastre em Cadastros → Unidades.`;
+    : chosenUnit
+      ? `O projeto fica na empresa da unidade: ${companyName(chosenUnit.companyId)}.`
+      : "A empresa do projeto sai da unidade escolhida.";
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -1229,7 +1193,7 @@ function ProjectDialog({
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-3.5 py-4">
-            {fromConnect && project && <ConnectFacts project={project} reference={reference} />}
+            {fromConnect && project && <ConnectFacts project={project} />}
             <div className="grid gap-3 sm:grid-cols-[160px_1fr]">
               <Field label="Código *" id="pj-num" hint={fromConnect ? "Vem do P+ Connect" : "Ex.: 1804"}>
                 <Input
@@ -1367,7 +1331,7 @@ function ProjectDialog({
  * empresa (a da unidade), a unidade e o centro de custo pelo nome. */
 function projectParts(project: Project, reference: Reference | null) {
   const unit = reference?.units.find((u) => u.id === project.unitId);
-  // a empresa do projeto; sem ela, a da unidade (o do Connect chega com a empresa e sem unidade)
+  // a empresa do projeto; sem ela, a da unidade (o do Connect chega sem empresa até completar o cadastro)
   const companyId = project.companyId ?? unit?.companyId ?? null;
   return {
     customer: reference?.customers.find((c) => c.id === project.customerId)?.name ?? "",
@@ -1587,7 +1551,7 @@ function Records({ tab, linkedSearch }: { tab: TabId; linkedSearch: string }) {
   const page = Math.min(requestedPage, pageCount);
   const visible = shown.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
-  /** Os projetos do Connect com empresa ligada aqui entram na lista (fase 6, parte 1; ADR 0031). */
+  /** Os projetos do Connect entram na lista, sem empresa até a unidade ser escolhida (fase 6, parte 1; ADR 0031). */
   async function syncProjects() {
     setSyncing(true);
     try {
@@ -1727,7 +1691,7 @@ function Records({ tab, linkedSearch }: { tab: TabId; linkedSearch: string }) {
           )}
           {tab === "projects" && (
             <span className="text-xs text-muted-foreground">
-              Os projetos do P+ Connect chegam sozinhos na empresa ligada em Empresas; os outros são cadastrados aqui.
+              Os projetos do P+ Connect chegam sozinhos, sem empresa: ao completar o cadastro, a unidade dá a empresa. Os outros são cadastrados aqui.
             </span>
           )}
         </div>
@@ -1790,11 +1754,13 @@ function Records({ tab, linkedSearch }: { tab: TabId; linkedSearch: string }) {
                           </Tag>
                         </TableCell>
                         <TableCell className={cn(TD, "text-right")}>
-                          <RowButton
-                            icon={Pencil}
-                            label={`Editar PRJ-${project.code}`}
-                            onClick={() => setEditingProject({ project })}
-                          />
+                          {canEditProject(project, seesEveryCompany(user)) && (
+                            <RowButton
+                              icon={Pencil}
+                              label={`Editar PRJ-${project.code}`}
+                              onClick={() => setEditingProject({ project })}
+                            />
+                          )}
                         </TableCell>
                       </TableRow>
                     );
@@ -1846,7 +1812,6 @@ function Records({ tab, linkedSearch }: { tab: TabId; linkedSearch: string }) {
                     </>
                   )}
                   {tab === "companies" && <SortHead label="CNPJ" column="document" sort={sort} onSort={changeSort} />}
-                  {tab === "companies" && <SortHead label="No P+ Connect" column="connect" sort={sort} onSort={changeSort} />}
                   {isParty && (
                     <>
                       <SortHead label="Fones" column="phones" sort={sort} onSort={changeSort} />
@@ -1948,10 +1913,6 @@ function Records({ tab, linkedSearch }: { tab: TabId; linkedSearch: string }) {
                     )}
                     {tab === "companies" && (
                       <TableCell className={cn(TD, "tabular-nums")}>{row.document ? formatCnpj(row.document) : row.personType === "PF" ? "Pessoa física" : "—"}</TableCell>
-                    )}
-                    {tab === "companies" && (
-                      // a empresa do Connect ligada a esta: os projetos dela entram aqui (ADR 0031)
-                      <TableCell className={TD}>{connectCompanyLabel(row.connectCompany) ?? "—"}</TableCell>
                     )}
                     {isParty && (
                       <>

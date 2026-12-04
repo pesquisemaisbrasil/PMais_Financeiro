@@ -20,5 +20,8 @@ http://{$DOMINIO} {
 }
 
 http://{$DOMINIO_API} {
+	# o webhook do Connect só chega pela rede interna do Docker (financeiro-*-api:8000, ADR 0032):
+	# pelo endereço público, 404
+	respond /integrations/* 404
 	reverse_proxy api:8000
 }

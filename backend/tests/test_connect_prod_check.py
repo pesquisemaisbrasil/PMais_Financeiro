@@ -69,7 +69,7 @@ def test_it_only_reads_and_asks_for_a_read_only_token(session: FakeSession) -> N
 def test_the_report_has_counts_and_sums_but_no_personal_data(session: FakeSession) -> None:
     text = _texts(check(session).run())
     assert "2 (active 1, finished 1)" in text
-    assert "pesquisemais 1" in text
+    assert "com cliente: 1" in text
     # to_pay: R$ 20,00 da entrevista coberta em parte + R$ 150,00 da diária
     assert "2 itens a pagar (1 entrevistas, 1 diárias), R$ 170,00" in text
     assert "1 adiantamentos a pagar, R$ 105,00" in text
@@ -88,7 +88,7 @@ def test_it_counts_which_connect_projects_already_exist_here(
     db_session.commit()
     text = _texts(check(session, db_session).run())
     assert "0 projetos do Connect já ligados em Cadastros; 1 números coincidem" in text
-    assert "empresas do Connect ligadas: nenhuma" in text
+    assert "(não entram em Cadastros)" in text
     assert db_session.query(Project).count() == 1  # nada gravado
 
 

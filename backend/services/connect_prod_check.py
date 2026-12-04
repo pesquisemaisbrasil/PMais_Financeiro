@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from core.text import format_brl
 from models.project_ref import ProjectRef
-from models.reference import Company, Project
+from models.reference import Project
 from schemas.connect_contract import PayableRow, ProjectRow
 from services.connect_gateway import ConnectRefused, ConnectUnavailable
 from services.connect_http import HttpConnect
@@ -94,14 +94,9 @@ class ProdCheck:
     def _projects(self) -> str:
         self.projects = self.connect.project_rows()
         status = Counter(p.status or "sem situação" for p in self.projects)
-        companies = Counter(p.company for p in self.projects if p.company)
         with_client = sum(p.client is not None for p in self.projects)
         by_status = ", ".join(f"{name} {count}" for name, count in sorted(status.items()))
-        by_company = ", ".join(f"{name} {count}" for name, count in sorted(companies.items()))
-        return (
-            f"{len(self.projects)} ({by_status or 'nenhum'}); com empresa: "
-            f"{sum(companies.values())} ({by_company or 'nenhuma'}); com cliente: {with_client}"
-        )
+        return f"{len(self.projects)} ({by_status or 'nenhum'}); com cliente: {with_client}"
 
     def _here(self) -> str:
         assert self.db is not None
@@ -116,17 +111,11 @@ class ProdCheck:
         same_number = {
             code for (code,) in self.db.query(Project.code).filter(Project.code.in_(codes or {""}))
         }
-        mapped = sorted(
-            code
-            for (code,) in self.db.query(Company.connectCompany).filter(
-                Company.connectCompany.isnot(None)
-            )
-        )
         mirror = self.db.query(ProjectRef).count()
         return (
             f"{len(linked)} projetos do Connect já ligados em Cadastros; "
             f"{len(same_number)} números coincidem com projetos daqui sem ligação "
-            f"(não são tocados); empresas do Connect ligadas: {', '.join(mapped) or 'nenhuma'}; "
+            "(não entram em Cadastros); "
             f"espelho dos comprovantes com {mirror}"
         )
 

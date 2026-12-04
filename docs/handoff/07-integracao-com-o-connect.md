@@ -585,7 +585,7 @@ async def receive(request: Request, db: Session = Depends(get_db)) -> None:
 ```
 
 - Responder rápido (204); processar em fila própria.
-- `inbound_events(eventId PK, seq, type, receivedAt, processedAt)` deduplica e guarda o maior `seq` visto (cursor da sincronização).
+- `inbound_events(eventId PK, seq, type, receivedAt, processedAt)` deduplica e guarda o maior `seq` visto (cursor da sincronização). (No código, 03/12: o cursor do feed fica à parte, em `connect_feed_cursor`, porque o aviso que chegou pelo webhook não prova que o feed leu os anteriores; [ADR 0032](../architecture/adr/0032-eventos-do-connect-aviso-guardado-e-conferencia-em-divergencias.md).)
 - Processar = reler na API do Connect os recursos citados (ex.: `GET /payables?...&interviewIds=`). Não confiar só no conteúdo do evento.
 
 ## 6. Idempotência

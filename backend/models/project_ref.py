@@ -22,8 +22,6 @@ class ProjectRef(Base):
     roc = Column(String(30), nullable=True)
     # active | finished...; finished vira "encerrado" no projeto de Cadastros
     status = Column(String(20), nullable=True)
-    # pesquisemais | ihea
-    company = Column(String(20), nullable=True)
     clientCode = Column(String(10), nullable=True)
     clientName = Column(String(120), nullable=True)
     startDate = Column(Date, nullable=True)

@@ -109,8 +109,6 @@ class ProjectRow(Answer):
     client: ClientRef | None = None
     startDate: date | None = None
     finishDate: date | None = None
-    # empresa que fatura: pesquisemais | ihea (lista fechada; valor novo é aditivo)
-    company: str | None = None
 
 
 class ProjectsPage(Answer):

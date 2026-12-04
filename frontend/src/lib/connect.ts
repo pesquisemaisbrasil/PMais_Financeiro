@@ -1,28 +1,14 @@
 /**
- * Projetos do P+ Connect em Cadastros (fase 6 da integração, parte 1; ADR 0031). O projeto do Connect com
- * empresa (Pesquise+ ou IHEA) entra na empresa daqui ligada a ela, em Cadastros → Empresas.
+ * Projetos do P+ Connect em Cadastros (fase 6 da integração, parte 1; ADR 0031). O projeto do Connect entra
+ * sem empresa (04/12): a unidade escolhida aqui, ao completar o cadastro, dá a empresa.
  */
 import { send } from "./api";
-
-/** As empresas do Connect (o `company` do projeto), como aparecem na tela. */
-export const CONNECT_COMPANIES = [
-  { id: "pesquisemais", label: "Pesquise+" },
-  { id: "ihea", label: "IHEA" },
-] as const;
-
-export type ConnectCompany = (typeof CONNECT_COMPANIES)[number]["id"];
-
-export function connectCompanyLabel(id: string | null | undefined): string | null {
-  return CONNECT_COMPANIES.find((company) => company.id === id)?.label ?? null;
-}
 
 /** O que "Atualizar do Connect" fez: só números (o servidor não manda nome nem chave). */
 export interface ProjectSync {
   read: number;
   created: number;
   updated: number;
-  withoutCompany: number;
-  unmapped: number;
   clashes: number;
   mirror: number;
 }
@@ -41,12 +27,6 @@ export function projectSyncMessage(sync: ProjectSync): { text: string; warn: boo
   if (sync.created) done.push(`${count(sync.created, "projeto entrou", "projetos entraram")} em Cadastros`);
   if (sync.updated) done.push(`${count(sync.updated, "projeto atualizado", "projetos atualizados")}`);
   const left: string[] = [];
-  if (sync.withoutCompany) left.push(`${count(sync.withoutCompany, "projeto", "projetos")} sem empresa no Connect`);
-  if (sync.unmapped) {
-    left.push(
-      `${count(sync.unmapped, "projeto", "projetos")} de empresa do Connect não ligada aqui (ligue em Cadastros → Empresas)`
-    );
-  }
   if (sync.clashes) {
     left.push(
       `${count(sync.clashes, "projeto", "projetos")} com o mesmo número de um projeto daqui (esse não é alterado)`
@@ -62,7 +42,6 @@ export interface ConnectProjectInfo {
   code?: string | null;
   roc?: string | null;
   status?: string | null;
-  company?: string | null;
   clientCode?: string | null;
   clientName?: string | null;
   startDate?: string | null;
@@ -83,6 +62,14 @@ type ProjectLike = {
 /** O projeto do Connect chega com o que tem lá; cliente, unidade e centro de custo se completam aqui. */
 export function needsCompletion(project: ProjectLike): boolean {
   return Boolean(project.connect) && (!project.unitId || !project.customerId || !project.costCenterId);
+}
+
+/**
+ * O do Connect sem empresa aparece para todos, mas só quem vê todas as empresas o completa: a unidade escolhida dá a
+ * empresa (04/12, Q82). O servidor recusa do mesmo jeito.
+ */
+export function canEditProject(project: { connect?: unknown; companyId?: number | null }, everyCompany: boolean): boolean {
+  return !project.connect || Boolean(project.companyId) || everyCompany;
 }
 
 // Só a origem (02/12): o "completar cadastro" saiu do filtro a pedido do Bruno e fica só na etiqueta da linha

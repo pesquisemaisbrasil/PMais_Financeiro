@@ -60,7 +60,7 @@ export default function DivergencesPage() {
   const resolved = rows?.filter((row) => row.resolvedAt) ?? [];
   const shown = view === "abertas" ? open : resolved;
   const empty = !rows?.length
-    ? "Nenhuma divergência. Toda baixa enviada ao Connect foi aceita."
+    ? "Nenhuma divergência registrada: nenhuma baixa recusada pelo Connect nem diferença da conferência diária."
     : view === "abertas"
       ? "Nenhuma divergência aberta."
       : "Nenhuma divergência resolvida ainda.";
@@ -71,7 +71,7 @@ export default function DivergencesPage() {
         section="Financeiro"
         title="Divergências"
         icon={TriangleAlert}
-        subtitle="Baixas que o P+ Connect recusou. O Pix já saiu do banco, mas o Connect não aceitou marcar as entrevistas como pagas: nada é corrigido sozinho. Confira com o time do Connect e, resolvido, marque aqui o que foi feito."
+        subtitle="Baixas que o P+ Connect recusou (o Pix já saiu do banco, mas o Connect não aceitou marcar as entrevistas como pagas) e diferenças que a conferência diária achou entre o Financeiro e o Connect. Nada é corrigido sozinho: confira com o time do Connect e, resolvido, marque aqui o que foi feito."
       />
       {error && <ErrorBox message={error} onRetry={retry} />}
       {!error && rows === null && <Skeleton className="h-32 w-full rounded-2xl" />}
@@ -96,7 +96,7 @@ export default function DivergencesPage() {
                     <SortHead label="Pix de" column="key" sort={sort} onSort={changeSort} />
                     <SortHead label="Valor" column="amount" sort={sort} onSort={changeSort} numeric />
                     <SortHead label="Pix em" column="paidOn" sort={sort} onSort={changeSort} />
-                    <SortHead label="O que o Connect disse" column="message" sort={sort} onSort={changeSort} />
+                    <SortHead label="O que houve" column="message" sort={sort} onSort={changeSort} />
                     <SortHead label="Referência" column="ref" sort={sort} onSort={changeSort} />
                     {view === "abertas" ? (
                       <TableHead className={TH}>
@@ -110,7 +110,7 @@ export default function DivergencesPage() {
                 <TableBody>
                   {arrange(shown, sort, sortValue).map((row) => (
                     <TableRow key={row.paymentRef}>
-                      <TableCell className={TD}>{row.projectTitle}</TableCell>
+                      <TableCell className={cn(TD, "font-medium text-brand-cinza-escuro")}>{row.projectTitle}</TableCell>
                       <TableCell className={TD}>{row.keyMasked ?? "—"}</TableCell>
                       <TableCell className={cn(TD, NUM, "whitespace-nowrap")}>{row.amount ? brl(row.amount) : "—"}</TableCell>
                       <TableCell className={cn(TD, "whitespace-nowrap")}>{formatDate(row.paidOn)}</TableCell>
@@ -147,9 +147,13 @@ export default function DivergencesPage() {
       {resolving && (
         <ReasonDialog
           title="Marcar como resolvida"
-          description={`${resolving.projectTitle} · Pix de ${resolving.keyMasked ?? "chave não lida"} · ${
-            resolving.amount ? brl(resolving.amount) : "valor não lido"
-          } (${resolving.paymentRef}). Só registra o que foi feito: o pagamento não muda, as entrevistas continuam reservadas e nada é reenviado ao Connect. Depois não dá para reabrir.`}
+          description={
+            resolving.kind === "conferencia"
+              ? `${resolving.projectTitle} · ${resolving.message} Só registra o que foi feito: nada muda no Financeiro nem no Connect. Se a diferença continuar, a conferência do dia seguinte abre outra. Depois não dá para reabrir.`
+              : `${resolving.projectTitle} · Pix de ${resolving.keyMasked ?? "chave não lida"} · ${
+                  resolving.amount ? brl(resolving.amount) : "valor não lido"
+                } (${resolving.paymentRef}). Só registra o que foi feito: o pagamento não muda, as entrevistas continuam reservadas e nada é reenviado ao Connect. Depois não dá para reabrir.`
+          }
           label="O que foi feito"
           hint="Sem CPF nem chave Pix: eles não são guardados."
           maxLength={500}

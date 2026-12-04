@@ -147,6 +147,32 @@ def _send(db: Session, connect: ConnectGateway, request: PaymentRequest) -> None
     db.commit()
 
 
+def resolve(db: Session, connect: ConnectGateway, request_ids: list[int]) -> int:
+    """O aviso do Connect (`payment.applied` ou `payment.reversed`) sobre um pedido que esperava
+    resposta: só consulta `GET /payments/{ref}` e aplica o que o Connect diz que aplicou. Nunca
+    reenvia: o envio é do despachante, e dois POST juntos com a mesma chave podem voltar recusados
+    (C3 da revisão de 04/12). Devolve quantos foram aplicados agora."""
+    if not connect.writes_enabled:
+        return 0  # antes da virada nenhum pedido saiu daqui
+    query = db.query(PaymentRequest).filter(
+        PaymentRequest.id.in_(request_ids), PaymentRequest.status.in_([PENDING, SENT])
+    )
+    requests = [(r.id, r.paymentRef) for r in query.order_by(PaymentRequest.id)]
+    db.commit()  # nada de chamada ao Connect com transação aberta
+    applied = 0
+    for request_id, payment_ref in requests:
+        done = connect.get_payment(payment_ref)
+        request = db.get(PaymentRequest, request_id)
+        if done is None or request is None or request.status not in (PENDING, SENT):
+            continue  # o Connect não conhece, ou o despachante já resolveu
+        receipt = db.get(PaymentReceipt, request.receipt_id)
+        assert receipt is not None
+        _apply(db, request, receipt, done)
+        db.commit()
+        applied += 1
+    return applied
+
+
 def dispatch(db: Session, connect: ConnectGateway, request_ids: list[int] | None = None) -> int:
     """Envia os pedidos que ainda não foram aplicados nem recusados. Devolve quantos foram
     aplicados agora. Erro do Connect nunca vira "pago": o pedido só muda com a resposta dele."""

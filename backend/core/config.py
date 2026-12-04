@@ -57,6 +57,13 @@ CONNECT_PAYROLL_ENABLED = os.getenv("CONNECT_PAYROLL_ENABLED", "false").strip().
 # de novo. Vazio = a folha não roda.
 _PAYROLL_FROM = os.getenv("CONNECT_PAYROLL_FROM", "").strip()
 CONNECT_PAYROLL_FROM = date.fromisoformat(_PAYROLL_FROM) if _PAYROLL_FROM else None
+# Eventos do Connect (fase 2 da integração). O segredo é o que o `webhook-set` do Connect imprime:
+# vazio, o webhook recusa todo aviso (401) e só o feed traz os eventos.
+CONNECT_WEBHOOK_SECRET = os.getenv("CONNECT_WEBHOOK_SECRET", "")
+# A cada quantos segundos ler o feed de eventos (`GET /events`); o servidor usa 300. Ligado, a busca
+# periódica deixa de reler os adiantamentos de todo projeto a cada rodada: eles vêm pelo evento
+# `advances.changed` e pela leitura completa do dia. 0 = desligado.
+CONNECT_FEED_SECONDS = int(os.getenv("CONNECT_FEED_SECONDS", "0"))
 # API de integração do P+ Connect. Sem a URL, o Connect fica "fora do ar" para o Financeiro.
 CONNECT_BASE_URL = os.getenv("CONNECT_BASE_URL", "")
 CONNECT_CLIENT_ID = os.getenv("CONNECT_CLIENT_ID", "")

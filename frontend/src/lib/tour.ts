@@ -30,7 +30,7 @@ export const TOUR_STEPS: TourStep[] = [
   {
     target: "menu-financeiro",
     title: "Financeiro",
-    text: "O dia a dia: Contas a pagar e a receber, onde você lança, dá baixa e anexa documentos, e as Divergências, quando o Connect recusa uma baixa. O aviso laranja mostra quantas contas pedem atenção.",
+    text: "O dia a dia: Contas a pagar e a receber, onde você lança, dá baixa e anexa documentos, e as Divergências, quando o Connect recusa uma baixa ou a conferência diária acha diferença. O aviso laranja mostra quantas contas pedem atenção.",
   },
   {
     target: "menu-relatorios",
@@ -40,7 +40,7 @@ export const TOUR_STEPS: TourStep[] = [
   {
     target: "menu-cadastros",
     title: "Cadastros",
-    text: "Empresas, unidades, centros de custo, clientes, fornecedores, plano de contas e projetos. Os projetos do Connect entram sozinhos na empresa ligada em Empresas e se completam aqui; os outros são cadastrados aqui.",
+    text: "Empresas, unidades, centros de custo, clientes, fornecedores, plano de contas e projetos. Os projetos do Connect entram sozinhos e se completam aqui (a unidade escolhida dá a empresa); os outros são cadastrados aqui.",
   },
   {
     target: "avisos",
@@ -139,12 +139,12 @@ export const SCREEN_TOURS: Record<string, TourStep[]> = {
     {
       target: "tela",
       title: "Divergências",
-      text: "Aqui aparecem as baixas que o Connect recusou. O Pix já saiu do banco, mas o Connect não aceitou marcar as entrevistas como pagas. Nada é corrigido sozinho: confira com o time do Connect e, resolvido, marque como resolvida com o que foi feito.",
+      text: "Aqui aparecem as baixas que o Connect recusou (o Pix já saiu do banco, mas o Connect não aceitou marcar as entrevistas como pagas) e as diferenças que a conferência diária achou entre o Financeiro e o Connect. Nada é corrigido sozinho: confira com o time do Connect e, resolvido, marque como resolvida com o que foi feito.",
     },
     {
       target: "lista",
-      title: "O que o Connect disse",
-      text: "Cada baixa recusada vira uma linha com o projeto, de quem veio o Pix, o valor, o dia e a resposta do Connect. A referência ajuda o time do Connect a achar a baixa. Marcar como resolvida só registra: o pagamento não muda. As resolvidas ficam na outra aba.",
+      title: "O que houve",
+      text: "Cada baixa recusada vira uma linha com o projeto, de quem veio o Pix, o valor, o dia e a resposta do Connect; cada diferença da conferência, uma linha com o projeto e o que não bate. A referência ajuda o time do Connect a achar o caso. Marcar como resolvida só registra: nada muda no pagamento. As resolvidas ficam na outra aba.",
     },
   ],
   "/cadastros": [

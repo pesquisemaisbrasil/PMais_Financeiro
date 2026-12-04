@@ -1,8 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { signIn } from "./fixtures";
 
-// O projeto do P+ Connect (ADR 0031, 02/12): chega com o que tem lá (backend/scripts/seed_e2e.py, PRJ-2001 da
-// PPlus), não se altera aqui e tem o cadastro completado no Financeiro (cliente, unidade e centro de custo).
+// O projeto do P+ Connect (ADR 0031, 02/12): chega com o que tem lá (backend/scripts/seed_e2e.py, PRJ-2001, sem
+// empresa desde 04/12), não se altera aqui e tem o cadastro completado no Financeiro (cliente, unidade e centro
+// de custo); a unidade escolhida dá a empresa.
 test("Projetos: o do Connect tem etiqueta e filtro, fica travado e se completa aqui", async ({ page }) => {
   await signIn(page, "projetos-connect@e2e.invalid");
   await page.goto("/cadastros?aba=projects");
@@ -19,7 +20,7 @@ test("Projetos: o do Connect tem etiqueta e filtro, fica travado e se completa a
   const row = page.getByRole("row", { name: /Estudo do Connect E2E/ });
   await expect(row).toContainText("Do Connect");
   await expect(row).toContainText("Completar cadastro");
-  await expect(row).toContainText("PPlus"); // a empresa do projeto, mesmo sem unidade
+  await expect(row).not.toContainText("PPlus"); // chega sem empresa (04/12)
   await expect(page.getByRole("row", { name: /Do Financeiro/ })).toHaveCount(0);
 
   // na edição, o que veio do Connect aparece e não se altera; não há Excluir
@@ -29,6 +30,9 @@ test("Projetos: o do Connect tem etiqueta e filtro, fica travado e se completa a
   await expect(facts).toContainText("PRJ-2001");
   await expect(facts).toContainText("Cliente Exemplo (CLX)");
   await expect(facts).toContainText("R$ 12.000,00");
+  // a empresa não vem do Connect (04/12): não fica no quadro, a dica da unidade diz de onde ela sai
+  await expect(facts).not.toContainText("Empresa");
+  await expect(dialog.getByText("A empresa do projeto sai da unidade escolhida.")).toBeVisible();
   await expect(dialog.getByLabel("Código *")).toBeDisabled();
   await expect(dialog.getByLabel("Nome *")).toBeDisabled();
   await expect(dialog.getByRole("button", { name: "Excluir" })).toHaveCount(0);
@@ -37,10 +41,11 @@ test("Projetos: o do Connect tem etiqueta e filtro, fica travado e se completa a
   await dialog.getByRole("button", { name: "Salvar" }).click();
   await expect(dialog.getByRole("alert")).toContainText("Falta preencher: unidade, cliente, centro de custo.");
 
-  // completa o cadastro: a unidade só oferece as da empresa do projeto
+  // completa o cadastro: qualquer unidade serve, e ela dá a empresa do projeto
   await dialog.getByRole("combobox", { name: "Unidade *" }).click();
-  await expect(page.getByRole("option", { name: /Matriz · MC/ })).toHaveCount(0);
+  await expect(page.getByRole("option", { name: /Matriz · MC/ })).toHaveCount(1);
   await page.getByRole("option", { name: /Consumo SP · PPlus/ }).click();
+  await expect(dialog.getByText("O projeto fica na empresa da unidade: PPlus.")).toBeVisible();
   await dialog.getByRole("combobox", { name: "Cliente *" }).click();
   await page.getByRole("option", { name: /Alfa Pesquisas/ }).click();
   await dialog.getByRole("combobox", { name: "Centro de custo *" }).click();
@@ -51,6 +56,7 @@ test("Projetos: o do Connect tem etiqueta e filtro, fica travado e se completa a
   // completo, perde a etiqueta "Completar cadastro" e continua com a do Connect
   const done = page.getByRole("row", { name: /Estudo do Connect E2E/ });
   await expect(done).toContainText("Do Connect");
+  await expect(done).toContainText("PPlus"); // a empresa da unidade escolhida
   await expect(done).not.toContainText("Completar cadastro");
 });
 

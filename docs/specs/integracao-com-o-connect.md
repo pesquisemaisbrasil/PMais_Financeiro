@@ -74,30 +74,41 @@ Quando o Financeiro recebe eventos:
 
 | Situação | HTTP | `detail` |
 |---|---|---|
-| Assinatura ausente ou errada | 401 | Assinatura inválida |
+| Assinatura ausente ou errada, ou `CONNECT_WEBHOOK_SECRET` vazio | 401 | Assinatura inválida |
 | Timestamp fora da janela de 5 min | 401 | Evento fora da janela de tempo |
-| Evento já recebido (mesmo `X-Event-Id`) | 204 | (nada é processado de novo) |
-| Corpo fora do contrato | 422 | (validação) |
+| Evento já recebido (mesmo `eventId`, pelo webhook ou pelo feed) | 204 | (nada é processado de novo) |
+| Corpo fora do contrato | 422 | O evento não segue o contrato do P+ Connect |
+| Corpo acima de 64 KiB | 413 | Pedido grande demais (o feed traz o mesmo aviso) |
 
 ## Critérios de aceite
 
-- [ ] Um lançamento no Connect chega ao espelho pelo webhook; com o webhook derrubado, chega pelo feed em até 5 min.
-- [ ] Repetir o mesmo evento assinado devolve 204 e não processa de novo.
-- [ ] Um evento com assinatura errada, ou de 10 min atrás, devolve 401.
+- [ ] Um lançamento no Connect chega ao espelho pelo webhook; com o webhook derrubado, chega pelo feed em até 5 min. (Coberto com o Connect simulado em `test_connect_events.py` desde 03/12; falta conferir com o Connect local.)
+- [x] Repetir o mesmo evento assinado devolve 204 e não processa de novo.
+- [x] Um evento com assinatura errada, ou de 10 min atrás, devolve 401.
 - [ ] Um pedido de baixa com timeout é conferido em `GET /payments/{ref}` e, se preciso, reenviado com o mesmo `Idempotency-Key`, sem pagar duas vezes.
-- [ ] Uma diferença forjada entre o espelho e `GET /payables` aparece em Divergências no dia seguinte.
+- [x] Uma diferença forjada entre o espelho e `GET /payables` aparece em Divergências no dia seguinte (`test_connect_reconcile.py`).
 - [ ] Os testes usam o Connect simulado (`httpx.MockTransport`/`respx`); um teste de fumaça com os dois `docker compose` vai do lançamento ao "Pago em".
 
 ## Onde está no código
 
-- Destino: `backend/services/connect_client.py`, `backend/api/connect_events.py`, `backend/services/connect_sync.py`, `backend/services/outbox.py`, `backend/models/inbound_event.py`, `backend/models/outbox_event.py`, `backend/api/divergences.py`
+- Destino: `backend/services/connect_client.py`, `backend/services/connect_sync.py`, `backend/services/outbox.py`, `backend/models/outbox_event.py`
+- Eventos (fase 2, 03/12): o webhook em `backend/api/connect_events.py`; guardar o aviso, a rodada que relê o Connect e o feed em `backend/services/connect_events.py`; a conferência diária em `backend/services/connect_reconcile.py`; as tabelas em `backend/models/connect_event.py` e `connect_reconciliation.py`; as rodadas em `backend/core/dispatcher.py`. Divergências em `backend/services/confirmation.py` (`divergences`, `resolve_divergence`)
 - Contrato: `contract/v1/*.json`
-- Testes: `backend/tests/test_connect_client.py`, `test_connect_events.py`, `test_connect_sync.py`, `test_contract_v1.py`
+- Testes: `backend/tests/test_connect_client.py`, `test_connect_events.py`, `test_connect_reconcile.py`, `test_connect_sync.py`, `test_contract_v1.py`
 - Lado do Connect: lista de tarefas em [handoff/07 §7](../handoff/07-integracao-com-o-connect.md)
 - Cliente HTTP real (já com baixa, consulta de baixa, chave completa, casamento de chave, feed e cancelamento): `backend/services/connect_http.py` e `connect_gateway.py`. Conferência contra o dev: `backend/services/connect_check.py` e `backend/scripts/connect_dev_check.py` ([como rodar](../operations/testar-com-o-connect-dev.md)).
 
 ## Ajustes
 
+- 2026-12-04 (**revisão da entrega da fase 2 e dos projetos sem empresa**):
+  - **Só o projeto pronto é lido:** a folha e a conferência diária leem só o projeto com unidade e centro de custo e não encerrado. Desde 04/12 todo projeto do Connect entra em Cadastros (cerca de 1.400 em produção), e ler todos a cada rodada passaria do limite de chamadas do Connect (600/min), deixando a leitura completa sem nunca fechar. O projeto que fica pronto é lido inteiro na rodada seguinte, com os adiantamentos, mesmo com o feed ligado.
+  - **A folha não rodou, a conferência não roda:** sem `CONNECT_PAYROLL_FROM` ou sem o plano de contas 006.047, o espelho não foi relido e não se confere.
+  - **Aviso de baixa:** o `payment.applied` (ou `payment.reversed`) de um pedido que esperava resposta só consulta `GET /payments/{ref}` e aplica; o envio continua só com o despachante. Dois POST juntos com a mesma chave podiam voltar recusados e abrir uma divergência falsa.
+  - **Duas leituras de adiantamentos ao mesmo tempo:** a lista de `/advances` só dá como apagado o que foi gravado no espelho antes de ela ser pedida; o que uma leitura mais nova gravou depois fica.
+  - **Webhook só pela rede interna:** pelo endereço público da API, `/integrations/*` responde 404 (os dois Caddyfiles, como o plano da fase 2 pedia). O Connect chama o webhook pela rede Docker (`financeiro-*-api:8000`), que não passa pelo Caddy; a rota não tem limite de tentativas e não precisa ficar aberta para fora.
+  - **Avisos:** o expurgo dos 35 dias roda também na rodada dos avisos (só com o webhook, sem o feed, a tabela não era limpa); o `eventId` é comparado do jeito que é guardado (64 caracteres); assinatura com caractere fora do ASCII dá 401, não 500.
+  - **Diferença resolvida que continua:** marcar como resolvida só registra. Se a diferença continua no dia seguinte, a conferência abre uma linha nova (a janela de resolver avisa). A baixa desfeita no Connect aparece na conferência enquanto o projeto tiver item a pagar ou baixa nos últimos 30 dias; fora disso, só com a fase 4 (desfazer baixa pela tela).
+- 2026-12-04 (**sem a empresa do projeto**, [ADR 0031, atualização de 04/12](../architecture/adr/0031-integracao-com-o-connect-contrato-copiado-e-trava-de-escrita.md)): o Connect tirou o `company` de `GET /projects` e de `project.changed` (commit `fa6a2943`, PR #197 de lá). A cópia do contrato foi acertada à mão, o `make conferir-connect` não conta mais projetos por empresa e todo projeto do Connect entra em Cadastros sem empresa. A leitura completa "quando uma empresa é ligada" (Ajuste de 02/12) deixou de existir; continua a de uma vez por dia e na subida.
 - 2026-12-02 (**revisão dos projetos do Connect**):
   - **Busca:** lê tudo uma vez por dia e na subida da API, e lê tudo de novo quando uma empresa é ligada ao Connect. Assim o projeto que ficou de fora entra quando a causa some.
   - **Valores maiores que a coluna** são cortados e não param a busca.
@@ -129,3 +140,11 @@ Quando o Financeiro recebe eventos:
   - Lido junto com `/payables` ao **Confirmar baixa** (só das pessoas do envio) e a cada rodada da folha do Connect, para a linha "Adiantamento" da conta. A lista vem inteira: o adiantamento a pagar que sumiu dela foi apagado no Connect e deixa de ser pago aqui, a não ser que já esteja reservado a um Pix. Shortcut: a folha lê todos os adiantamentos do projeto a cada rodada; quando houver muitos projetos, passar a ler só o que mudou (evento `advances.changed`, fase 2).
   - `GET /projects/{id}/balances` é lido toda vez que a conferência do PDF é carregada (ao abrir, ao descartar ou restaurar um comprovante), para o quadro "Saldo no Connect", só com as pessoas do envio. Sem `totalToPay` (Connect antigo), o total é `netPayable + advanceToPay`. Fora do ar, o quadro diz que o saldo não está disponível e a conferência continua.
   - A baixa passa a mandar `advanceIds` de verdade. O contrato não muda: o time do Connect não precisa fazer nada.
+- 2026-12-03 (**fase 2: eventos, feed e conferência diária**, [ADR 0032](../architecture/adr/0032-eventos-do-connect-aviso-guardado-e-conferencia-em-divergencias.md)):
+  - **Webhook** `POST /integrations/v1/connect-events`: a assinatura é conferida sobre os bytes brutos, antes de ler o JSON; a janela é de 5 minutos para trás ou para a frente. Sem `CONNECT_WEBHOOK_SECRET`, todo aviso dá 401. A deduplicação usa o `eventId` do **corpo assinado**, que é o mesmo do `X-Event-Id` (cabeçalho fora da assinatura) e do feed. Tipo desconhecido ou versão diferente de 1: 204, guardado como ignorado (o `v1` só cresce). Tipo conhecido sem um campo do contrato: 422. Corpo acima de 64 KiB: 413 antes de ler.
+  - **O que se guarda** (`inbound_events`): tipo, `seq`, data, o projeto do Connect ou o `paymentRef` a reler e por onde chegou. O resto do `data` (pessoa, entrevistas, valores) não é guardado. Apagado 35 dias depois de tratado (o Connect guarda 30 dias e reenvia por até cerca de 17 h).
+  - **A rodada** (a cada 5 s, dentro da API) junta os avisos e relê cada projeto uma vez só. `interviews.*` e `advances.changed` releem a folha do projeto (itens, adiantamentos e a conta Do Connect), com a folha ligada; com ela desligada são ignorados, e a baixa relê o Connect ao confirmar. `project.changed` e `project.budget.changed` releem os projetos que mudaram. `payment.applied` e `payment.reversed` confirmam o pedido de baixa que esperava resposta e releem a folha do projeto da baixa. `interviewer.pix_changed` e `interviewer.fiscal_changed` são ignorados até a fase 3. O Connect fora do ar deixa o aviso esperando a próxima rodada.
+  - **Feed** a cada `CONNECT_FEED_SECONDS` (300 no servidor) e na subida, com cursor próprio (`connect_feed_cursor`), até 20 páginas de 500 por rodada. O que chegou pelo webhook não move o cursor. Leitura completa quando `oldestAvailableSeq > cursor + 1`, porque o `seq` pode ter lacuna e só o menor guardado acima do esperado prova que algo sumiu; o cursor pula para `oldestAvailableSeq − 1`. A "conferência completa" do guia é a leitura completa que a API já faz uma vez por dia (projetos e folha, todos os itens), adiantada.
+  - **Com o feed ligado**, a folha periódica deixa de reler o `/advances` de todo projeto a cada rodada: o adiantamento chega pelo `advances.changed` (ou pelo feed em até 5 min) e pela leitura completa do dia. A lista que não foi lida não apaga adiantamento do espelho. Sem o feed, nada muda.
+  - **Conferência diária**, logo depois da leitura completa da folha: para cada projeto **ligado a Cadastros e pronto para a folha** (unidade, centro de custo, não encerrado) com item a pagar ou baixa nos últimos 30 dias, conta e soma por situação o espelho × `GET /payables` (todas as situações, a parte do Financeiro) e × `/advances`. A diferença vira linha em **Divergências** ("Conferência de 03/12/2026: entrevistas a pagar: aqui 1 (R$ 40,00), no Connect 2 (R$ 80,00)…"), uma aberta por projeto, atualizada nos dias seguintes com "Diferença vista desde". Ficam de fora o que mudou no Connect nos últimos 10 minutos (o aviso pode não ter chegado) e o adiantamento apagado no Connect. O projeto não ligado fica fora: o espelho dele só tem quem passou nos comprovantes (Q81). A diferença que some não fecha a linha sozinha (Q80). **Marcar como resolvida** só registra o que foi feito, sem CPF nem chave Pix.
+  - `payment.reversed` antes da fase 4: a baixa desfeita no Connect continua paga no espelho (a regra do "já pago aqui" do espelho) e aparece na conferência do dia seguinte, para uma pessoa olhar, se o projeto estiver nela (pronto para a folha, com item a pagar ou baixa nos últimos 30 dias).
