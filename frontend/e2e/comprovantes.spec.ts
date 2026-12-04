@@ -120,5 +120,5 @@ test("enviar o PDF de comprovantes, conferir e confirmar a baixa", async ({ page
   // Divergências: nenhuma baixa foi recusada (no menu de novo desde 30/11)
   await page.goto("/divergencias");
   await expect(page.getByRole("heading", { name: "Divergências" })).toBeVisible();
-  await expect(page.getByText("Nenhuma divergência. Toda baixa enviada ao Connect foi aceita e a conferência diária não achou diferença.")).toBeVisible();
+  await expect(page.getByText("Nenhuma divergência registrada: nenhuma baixa recusada pelo Connect nem diferença da conferência diária.")).toBeVisible();
 });
