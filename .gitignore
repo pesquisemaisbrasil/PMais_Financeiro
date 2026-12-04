@@ -6,6 +6,8 @@
 *.xlsx
 *.xls
 *.csv
+# Transcrições brutas convertidas de .docx para .md: mesmo conteúdo, ficam só na máquina
+docs/transcricoes/*-bruta.md
 # Relatórios reais do sistema antigo, guardados só na máquina de quem importa. A pasta importar/
 # saiu em 25/11 (o servidor recebe o dump do banco, DEPLOY.md seção 8), mas continua barrada aqui
 docs/Excel/
