@@ -8,6 +8,7 @@ import requests
 
 from services import connect_gateway
 from services.connect_gateway import (
+    ConnectRateLimited,
     ConnectRefused,
     ConnectTimeout,
     ConnectUnavailable,
@@ -514,6 +515,38 @@ def test_payment_data_goes_in_batches_of_200(connect: HttpConnect, session: Fake
     assert [len(chunk) for chunk in sent] == [200, 200, 50]
 
 
+SHEET = "POST /integrations/v1/projects/12/payment-sheet/with-pix"
+
+
+def test_the_payment_sheet_with_keys_goes_in_parts_of_200_and_keeps_only_who_was_asked(
+    connect: HttpConnect, session: FakeSession, sleeps: list[float]
+) -> None:
+    """A folha volta inteira a cada parte, mas só as pessoas pedidas nela recebem a chave: cada
+    uma volta uma vez só. Não repete sozinha (fase 3)."""
+    whole = {
+        "projectId": 12,
+        "items": [
+            {"interviewerId": i, "name": f"Pessoa {i}", "toPay": "10.00", "payable": True}
+            for i in (5, 250)
+        ],
+        "totals": {"toPay": "20.00"},
+    }
+    session.add(SHEET, FakeResponse(200, whole))
+    people = connect.payment_sheet_keys(12, list(range(1, 451)), 7, "E" * 200)
+    sent = [c["json"] for c in session.calls if c["path"].endswith("with-pix")]
+    assert [len(body["interviewerIds"]) for body in sent] == [200, 200, 50]
+    assert {body["onBehalfOf"]["financeUserName"] for body in sent} == {"E" * 120}
+    assert sorted(p.interviewer_id for p in people) == [5, 250]
+
+    session.routes[SHEET] = [FakeResponse(429)]
+    with pytest.raises(ConnectRateLimited):
+        connect.payment_sheet_keys(12, [87], 7, "Equipe")
+    session.routes[SHEET] = [FakeResponse(503)]
+    with pytest.raises(ConnectUnavailable):
+        connect.payment_sheet_keys(12, [87], 7, "Equipe")
+    assert sleeps == []
+
+
 # ---- Escrita: a baixa ----
 
 
@@ -969,6 +1002,7 @@ def test_with_the_writes_off_nothing_leaves_the_financeiro(session: FakeSession)
             confirmed_by_user_id=7,
         ),
         lambda: connect.payment_data([87], 12, "payment_sheet", 7, "Equipe"),
+        lambda: connect.payment_sheet_keys(12, [87], 7, "Equipe"),
     )
     for action in actions:
         with pytest.raises(ConnectWritesOff):

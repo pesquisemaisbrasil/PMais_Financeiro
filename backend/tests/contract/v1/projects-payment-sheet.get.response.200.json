@@ -1,0 +1,73 @@
+{
+  "projectId": 12,
+  "items": [
+    {
+      "interviewerId": 87,
+      "name": "Maria Exemplo",
+      "toPay": "190.00",
+      "payable": true,
+      "dueOn": "2026-12-02",
+      "interviews": 3,
+      "dailies": 1,
+      "bonuses": 0,
+      "minutes": 100,
+      "firstDay": "2026-11-02",
+      "lastDay": "2026-11-04",
+      "days": ["2026-11-02", "2026-11-03", "2026-11-04"],
+      "earned": "210.00",
+      "paidBefore": "20.00",
+      "advanceToPay": "0.00",
+      "negativeValue": "0.00"
+    },
+    {
+      "interviewerId": 93,
+      "name": "Paulo Exemplo",
+      "toPay": "30.00",
+      "payable": true,
+      "dueOn": "2026-12-20",
+      "interviews": 0,
+      "dailies": 0,
+      "bonuses": 0,
+      "minutes": 0,
+      "firstDay": null,
+      "lastDay": null,
+      "days": [],
+      "earned": "0.00",
+      "paidBefore": "0.00",
+      "advanceToPay": "30.00",
+      "negativeValue": "0.00"
+    },
+    {
+      "interviewerId": 91,
+      "name": "João Exemplo",
+      "toPay": "0.00",
+      "payable": false,
+      "dueOn": null,
+      "interviews": 0,
+      "dailies": 0,
+      "bonuses": 0,
+      "minutes": 0,
+      "firstDay": null,
+      "lastDay": null,
+      "days": [],
+      "earned": "50.00",
+      "paidBefore": "150.00",
+      "advanceToPay": "0.00",
+      "negativeValue": "100.00"
+    }
+  ],
+  "totals": {
+    "toPay": "220.00",
+    "interviews": 3,
+    "dailies": 1,
+    "bonuses": 0,
+    "minutes": 100,
+    "earned": "260.00",
+    "paidBefore": "170.00",
+    "advanceToPay": "30.00",
+    "negativeValue": "100.00",
+    "people": 3,
+    "payablePeople": 2,
+    "negativePeople": 1
+  }
+}

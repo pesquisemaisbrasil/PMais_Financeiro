@@ -1,0 +1,29 @@
+{
+  "projectId": 12,
+  "code": "PRJ-12",
+  "roc": "1234",
+  "title": "Pesquisa de mobilidade urbana",
+  "status": "active",
+  "valuePerInterview": "40.00",
+  "paymentTermDays": 30,
+  "budget": "12000.00",
+  "updatedAt": "2026-12-01T18:20:00Z",
+  "client": { "code": "CLX", "name": "Cliente Exemplo" },
+  "startDate": "2026-11-03",
+  "finishDate": "2026-12-15",
+  "paymentLines": [
+    { "lineId": 41, "name": "Entrevista", "kind": "interview", "unitValue": "40.00", "active": true },
+    { "lineId": 42, "name": "Diária 6h", "kind": "daily", "unitValue": "90.00", "active": true },
+    { "lineId": 43, "name": "Hora de campo", "kind": "hourly", "unitValue": "25.00", "active": true },
+    { "lineId": 44, "name": "Bônus de meta", "kind": "bonus", "unitValue": "15.00", "active": false },
+    { "lineId": 45, "name": "Adiantamento", "kind": "advance", "unitValue": null, "active": true }
+  ],
+  "collectionPlatform": "P+ Survey",
+  "team": {
+    "coordinator": { "name": "Coordenadora Exemplo" },
+    "supervisors": [
+      { "name": "Supervisora Exemplo", "responsible": true },
+      { "name": "Supervisor Exemplo", "responsible": false }
+    ]
+  }
+}

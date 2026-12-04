@@ -4,9 +4,9 @@ Cópia dos exemplos JSON que o Connect publica em `contract/v1/` (repositório `
 
 | Campo | Valor |
 |---|---|
-| Commit do Connect | `d34911ab8a0d00c333178f48e46d19f621c62e45` (merge do PR #193, `feat/integracao-devolucao`) |
-| Copiado em | 01/12/2026 |
-| Arquivos | 51: 21 de rotas (com o feed), 20 erros e 10 eventos |
-| Ajuste à mão | 04/12/2026: `company` tirado de `projects.get.response.200.json` e de `project.changed`, como no commit `fa6a2943` do Connect (PR #197, empresa que fatura removida). As rotas novas de lá (detalhe do projeto, planilha de pagamento) ainda não foram copiadas |
+| Commit do Connect | `939a6edfb37cd74162bc8ad3404bf07f75add703` (merge do PR #202, `develop`) |
+| Copiado em | 04/12/2026 |
+| Arquivos | 56: 26 de rotas (com o feed), 20 erros e 10 eventos |
+| Desde a cópia anterior (`d34911ab`) | folha do projeto com e sem chave Pix (`cb13b037`, `86e755bb`), detalhe do projeto com linhas de pagamento e equipe (`b1a0bd77`), `company` tirado do projeto (`fa6a2943`, PR #197) e `team` no `project.changed` |
 
 **Mudou no Connect:** rode `bash scripts/atualizar-contrato-connect.sh`, confira o diff, ajuste os modelos até o teste do contrato passar e atualize esta tabela. É cópia, não submódulo: o repositório do Connect é privado e o CI não teria acesso (ADR 0031).

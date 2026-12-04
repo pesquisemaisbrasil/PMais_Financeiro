@@ -1,0 +1,5 @@
+{
+  "purpose": "payment_check",
+  "onBehalfOf": { "financeUserId": 7, "financeUserName": "Equipe Financeiro 1" },
+  "interviewerIds": [87]
+}
