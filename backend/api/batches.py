@@ -370,8 +370,8 @@ def list_projects(request: Request, db: DbSession, _: FinanceUser) -> list[dict[
     "/finance/connect/sync",
     dependencies=[ALL_COMPANIES],
     response_model=list[ProjectOut],
-    description="Traz os projetos do Connect: o espelho e, com a empresa do Connect ligada a uma "
-    "empresa daqui, os projetos de Cadastros (ADR 0031)",
+    description="Traz os projetos do Connect: o espelho e os projetos de Cadastros, que chegam "
+    "sem empresa (ADR 0031)",
 )
 @limiter.limit("10/minute")
 def sync_projects(
@@ -386,8 +386,8 @@ def sync_projects(
     # grava em Cadastros: quem tem a tela bloqueada não cria projeto por aqui (revisão de 02/12)
     dependencies=[ALL_COMPANIES, require_screen("cadastros")],
     response_model=ProjectSyncOut,
-    description="Traz os projetos do Connect: o espelho e, com a empresa do Connect ligada a uma "
-    "empresa daqui, os projetos de Cadastros (ADR 0031)",
+    description="Traz os projetos do Connect: o espelho e os projetos de Cadastros, que chegam "
+    "sem empresa (ADR 0031)",
 )
 @limiter.limit("10/minute")
 def sync_connect_projects(
@@ -398,8 +398,6 @@ def sync_connect_projects(
         "read": done.read,
         "created": done.created,
         "updated": done.updated,
-        "withoutCompany": done.without_company,
-        "unmapped": done.unmapped,
         "clashes": done.clashes,
         "mirror": done.mirror,
     }

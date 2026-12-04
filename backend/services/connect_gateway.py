@@ -71,8 +71,6 @@ class ConnectProject:
     id: int
     title: str
     payment_term_days: int | None
-    # empresa que fatura: pesquisemais | ihea; nulo em projeto antigo (contrato 4.1.1)
-    company: str | None = None
     # quando o projeto mudou no Connect: a busca periódica continua daí
     updated_at: datetime | None = None
     # o resto do que o Connect manda (contrato 4.1 e 4.1.1): só leitura no Financeiro

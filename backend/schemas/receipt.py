@@ -143,8 +143,6 @@ class ProjectSyncOut(BaseModel):
     read: int
     created: int
     updated: int
-    withoutCompany: int
-    unmapped: int
     clashes: int
     mirror: int
 

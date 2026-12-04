@@ -191,10 +191,8 @@ def seed_receipts(db) -> None:  # type: ignore[no-untyped-def]
 
 
 def seed_connect_project(db) -> None:  # type: ignore[no-untyped-def]
-    """Um projeto que veio do P+ Connect (ADR 0031, 02/12) na PPlus, ligada à Pesquise+ do Connect,
-    ainda sem cliente, unidade e centro de custo: o cadastro se completa no Financeiro."""
-    pplus = db.query(Company).filter_by(name="PPlus").one()
-    pplus.connectCompany = "pesquisemais"
+    """Um projeto que veio do P+ Connect (ADR 0031) sem empresa (04/12), ainda sem cliente, unidade
+    e centro de custo: o cadastro se completa no Financeiro, e a unidade escolhida dá a empresa."""
     db.add(
         ProjectRef(
             connect_project_id=2001,
@@ -202,7 +200,6 @@ def seed_connect_project(db) -> None:  # type: ignore[no-untyped-def]
             code="PRJ-2001",
             roc="9001",
             status="active",
-            company="pesquisemais",
             clientCode="CLX",
             clientName="Cliente Exemplo",
             startDate=date(2026, 11, 3),
@@ -216,7 +213,6 @@ def seed_connect_project(db) -> None:  # type: ignore[no-untyped-def]
         Project(
             code="2001",
             title="Estudo do Connect E2E",
-            company_id=pplus.id,
             connect_project_id=2001,
         )
     )

@@ -77,7 +77,7 @@ async def dispatch_loop(interval: float) -> None:
 
 
 # Uma vez por dia (e na subida da API) a busca lê todos os projetos, não só os que mudaram: o
-# projeto que ficou de fora (empresa não ligada, número que coincidia) entra quando a causa some.
+# projeto que ficou de fora (número que coincidia) entra quando a causa some.
 FULL_READ_EVERY = timedelta(hours=24)
 _last_full_read: datetime | None = None
 

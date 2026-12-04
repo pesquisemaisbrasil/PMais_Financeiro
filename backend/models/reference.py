@@ -33,14 +33,6 @@ class Company(Base):
             sqlite_where=text("active AND document IS NOT NULL"),
         ),
         Index("uq_companies_code", "code", unique=True),
-        # cada empresa do Connect corresponde a uma empresa daqui, no máximo (ADR 0031)
-        Index(
-            "uq_companies_connect_company",
-            "connectCompany",
-            unique=True,
-            postgresql_where=text('"connectCompany" IS NOT NULL'),
-            sqlite_where=text('"connectCompany" IS NOT NULL'),
-        ),
     )
 
     id = Column(Integer, primary_key=True, index=True)
@@ -55,9 +47,6 @@ class Company(Base):
     stateRegistration = Column(String(30), nullable=True)
     # O código no sistema antigo (24/11): o `code` continua o gerado pelo Financeiro.
     legacyCode = Column(String(20), nullable=True)
-    # A empresa do P+ Connect que é esta (pesquisemais ou ihea): o projeto do Connect com esse
-    # `company` entra em Cadastros nesta empresa (fase 6 da integração, ADR 0031)
-    connectCompany = Column(String(20), nullable=True)
     active = Column(Boolean, nullable=False, default=True, server_default="true")
 
     @property

@@ -10,14 +10,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import exists, func, or_
+from sqlalchemy import exists, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from models.connect_payable_item import ConnectPayableItem
 from models.project_ref import ProjectRef
 from models.receipt import ReceiptAllocation
-from models.reference import Company, Project
+from models.reference import Project
 from services.connect_gateway import (
     ConnectAdvance,
     ConnectGateway,
@@ -51,35 +51,25 @@ class ProjectSync:
     read: int = 0  # projetos que o Connect devolveu nesta leitura
     created: int = 0  # entraram em Cadastros agora
     updated: int = 0  # já estavam ligados; o título acompanhou o Connect
-    without_company: int = 0  # o projeto do Connect ainda não tem empresa
-    unmapped: int = 0  # a empresa do Connect não está ligada a nenhuma empresa daqui
     clashes: int = 0  # já existe aqui um projeto com o mesmo número, sem ligação: não é tocado
     mirror: int = 0  # projetos no espelho dos comprovantes
 
 
-def _financial_project(
-    db: Session, project: ConnectProject, companies: dict[str, int], result: ProjectSync
-) -> None:
-    """O projeto do Connect em Cadastros, na empresa daqui ligada ao `company` dele (ADR 0031).
+def _financial_project(db: Session, project: ConnectProject, result: ProjectSync) -> None:
+    """O projeto do Connect em Cadastros, sem empresa (ADR 0031, 04/12): o Connect não manda mais
+    a empresa que fatura, e ela sai da unidade que o financeiro escolhe ao completar o cadastro.
 
     Só mexe no projeto que o próprio Connect criou aqui (`connect_project_id`). Um projeto daqui
-    com o mesmo número na mesma empresa, sem ligação (importado do sistema antigo ou cadastrado à
-    mão), não é tocado: conta como "coincide" para alguém ligar à mão."""
-    if not project.company:
-        result.without_company += 1
-        return
-    company_id = companies.get(project.company)
-    if company_id is None:
-        result.unmapped += 1
-        return
+    com o mesmo número, sem ligação (importado do sistema antigo ou cadastrado à mão), não é
+    tocado: conta como "coincide" para alguém ligar à mão."""
     situation = SITUATION.get(project.status or "")
     # sem espaço nas pontas, como o cadastro guarda (revisão de 02/12)
     title = project.title.strip()[:200].strip()
     linked = db.query(Project).filter_by(connect_project_id=project.id).first()
     if linked is not None:
         # O que vem do Connect acompanha o Connect (nome e situação); o que o financeiro completou
-        # aqui (cliente, unidade, centro de custo, tipo, incentivo) não muda. A empresa fica a da
-        # criação: trocar a de um projeto com lançamento aqui é decisão do financeiro.
+        # aqui (cliente, unidade, centro de custo, tipo, incentivo) não muda. A empresa não vem de
+        # lá (04/12): é a da unidade escolhida aqui, e muda com ela.
         changed = linked.title != title
         linked.title = title
         if situation and linked.status != situation:
@@ -88,23 +78,14 @@ def _financial_project(
         result.updated += changed
         return
     code = str(project.id)
-    # o número já existe aqui nessa empresa, ou num projeto sem empresa (que o segura em todas)
-    clash = (
-        db.query(Project.id)
-        .filter(
-            Project.code == code,
-            or_(Project.company_id == company_id, Project.company_id.is_(None)),
-        )
-        .first()
-    )
-    if clash is not None:
+    # sem empresa, o projeto segura o número em todas: qualquer projeto daqui com ele coincide
+    if db.query(Project.id).filter(Project.code == code).first() is not None:
         result.clashes += 1
         return
     db.add(
         Project(
             code=code,
             title=title,
-            company_id=company_id,
             connect_project_id=project.id,
             status=situation or "em_andamento",
         )
@@ -121,8 +102,8 @@ def _since(db: Session) -> datetime | None:
 def sync_projects(
     db: Session, connect: ConnectGateway, *, incremental: bool = False
 ) -> ProjectSync:
-    """Traz os projetos do Connect: o espelho dos comprovantes (`project_refs`) e, para o projeto
-    com empresa ligada aqui, o projeto de Cadastros (fase 6 da integração, parte 1, ADR 0031).
+    """Traz os projetos do Connect: o espelho dos comprovantes (`project_refs`) e o projeto de
+    Cadastros (fase 6 da integração, parte 1, ADR 0031).
 
     `incremental=True` (a busca periódica) pede só o que mudou desde a última leitura: a criação
     de projeto no Connect não gera evento para o Financeiro, então é assim que ele aparece aqui. A
@@ -131,12 +112,6 @@ def sync_projects(
     projects = connect.list_projects(updated_since=since)
     result = ProjectSync(read=len(projects))
     now = datetime.now(UTC)
-    companies = {
-        code: company_id
-        for code, company_id in db.query(Company.connectCompany, Company.id).filter(
-            Company.connectCompany.isnot(None)
-        )
-    }
     for project in projects:
         ref = db.query(ProjectRef).filter_by(connect_project_id=project.id).first()
         if ref is None:
@@ -149,7 +124,6 @@ def sync_projects(
         ref.roc = (project.roc or "")[:30] or None
         ref.status = (project.status or "")[:20] or None
         # cortados no tamanho da coluna: um valor maior que o do contrato não pode parar a busca
-        ref.company = (project.company or "")[:20] or None
         ref.clientCode = (project.client_code or "")[:10] or None
         ref.clientName = (project.client_name or "")[:120] or None
         ref.startDate = project.start_date
@@ -159,7 +133,7 @@ def sync_projects(
         if project.updated_at is not None:
             ref.connectUpdatedAt = project.updated_at
         ref.syncedAt = now
-        _financial_project(db, project, companies, result)
+        _financial_project(db, project, result)
     try:
         db.commit()
     except IntegrityError as exc:

@@ -33,8 +33,6 @@ class RecordIn(BaseModel):
     document: str | None = Field(default=None, max_length=30)
     # pessoa física (PF) ou jurídica (PJ); PF não tem documento, porque CPF não é guardado
     personType: Literal["PF", "PJ"] | None = None
-    # só na empresa: qual empresa do P+ Connect ela é (o `company` do projeto, ADR 0031)
-    connectCompany: Literal["pesquisemais", "ihea"] | None = None
     # só no centro de custo: o principal em que ele fica embaixo (vazio = é um principal)
     parentId: int | None = None
     contactName: str | None = Field(default=None, max_length=120)
@@ -94,7 +92,6 @@ class RecordOut(BaseModel):
     parentId: int | None
     document: str | None
     personType: str | None
-    connectCompany: str | None
     contactName: str | None
     phone: str | None
     email: str | None
