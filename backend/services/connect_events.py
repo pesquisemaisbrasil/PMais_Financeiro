@@ -10,9 +10,9 @@ mais novo do espelho (`connectUpdatedAt`) ignora a leitura fora de ordem.
 - `interviews.launched`, `interviews.changed` e `advances.changed`: relê a folha do projeto (itens,
   adiantamentos e a conta Do Connect), com a folha ligada.
 - `project.changed` e `project.budget.changed`: relê os projetos que mudaram.
-- `payment.applied` e `payment.reversed`: confirma o pedido de baixa que esperava resposta e relê a
-  folha do projeto da baixa. A baixa desfeita fica "paga" no espelho e aparece na conferência
-  diária; registrar o desfazer é da fase 4.
+- `payment.applied` e `payment.reversed`: confirma o pedido de baixa que esperava resposta (só
+  `GET /payments/{ref}`, sem outro POST) e relê a folha do projeto da baixa. A baixa desfeita
+  fica "paga" no espelho e aparece na conferência diária; registrar o desfazer é da fase 4.
 - `interviewer.pix_changed`, `interviewer.fiscal_changed` (fase 3), tipo desconhecido ou versão
   diferente de 1: guardado como ignorado.
 
@@ -103,23 +103,25 @@ def store(db: Session, envelopes: list[EventEnvelope], source: str) -> int:
     junto com o que mais precisar. Devolve quantos eram novos."""
     if not envelopes:
         return 0
+    # comparado do jeito que se guarda (64 caracteres), para o repetido não entrar de novo
     seen = {
         event_id
         for (event_id,) in db.query(InboundEvent.eventId).filter(
-            InboundEvent.eventId.in_({e.eventId for e in envelopes})
+            InboundEvent.eventId.in_({e.eventId[:64] for e in envelopes})
         )
     }
     now = datetime.now(UTC)
     new = 0
     for envelope in envelopes:
-        if envelope.eventId in seen:
+        event_id = envelope.eventId[:64]
+        if event_id in seen:
             continue
-        seen.add(envelope.eventId)
+        seen.add(event_id)
         project, ref = _target(envelope)
         pending = project is not None or ref is not None
         db.add(
             InboundEvent(
-                eventId=envelope.eventId[:64],
+                eventId=event_id,
                 seq=envelope.seq,
                 type=envelope.type[:60],
                 version=envelope.version,
@@ -193,7 +195,7 @@ def process_pending(
     if reread_projects:
         connect_sync.sync_projects(db, connect, incremental=True)
     if waiting:
-        payments.dispatch(db, connect, waiting)
+        payments.resolve(db, connect, waiting)
     if payroll and projects:
         connect_payroll.sync_payroll(
             db, connect, incremental=True, launched_from=launched_from, only=projects
@@ -206,6 +208,7 @@ def process_pending(
                 {InboundEvent.processedAt: now, InboundEvent.outcome: outcome},
                 synchronize_session=False,
             )
+    _purge(db)  # também aqui: com o feed desligado, só esta rodada roda
     db.commit()
     return len(pending)
 
@@ -233,16 +236,17 @@ def read_feed(db: Session, connect: ConnectGateway) -> FeedRound:
         if page.oldestAvailableSeq is not None and page.oldestAvailableSeq > cursor + 1:
             result.full_check = True
             cursor = page.oldestAvailableSeq - 1
-        result.stored += store(db, page.items, "feed")
-        cursor = max([cursor, *(item.seq for item in page.items)])
-        row = db.get(ConnectFeedCursor, CURSOR_ID)
-        if row is None:
-            row = ConnectFeedCursor(id=CURSOR_ID, seq=0)
-            db.add(row)
-        row.seq = cursor
-        row.readAt = datetime.now(UTC)
-        _purge(db)
         try:
+            # o `store` grava (flush) já aqui: a corrida com o webhook pode aparecer nele
+            result.stored += store(db, page.items, "feed")
+            cursor = max([cursor, *(item.seq for item in page.items)])
+            row = db.get(ConnectFeedCursor, CURSOR_ID)
+            if row is None:
+                row = ConnectFeedCursor(id=CURSOR_ID, seq=0)
+                db.add(row)
+            row.seq = cursor
+            row.readAt = datetime.now(UTC)
+            _purge(db)
             db.commit()
         except IntegrityError as exc:
             # o webhook (ou outra instância) gravou o mesmo aviso agora: a próxima leitura segue

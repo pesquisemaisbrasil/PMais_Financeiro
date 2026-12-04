@@ -7,8 +7,9 @@ espelho (`connect_payable_items`) e o que o Connect devolve agora: `GET /payable
 situações e `/advances`. A diferença vira uma linha em Divergências (`connect_reconciliation_diffs`)
 e nada é corrigido sozinho.
 
-- Só projetos ligados: neles a folha mantém o espelho do projeto inteiro. Nos outros, o espelho só
-  tem as pessoas lidas nos comprovantes, e a confirmação da baixa relê o Connect antes de pagar.
+- Só projetos ligados e prontos para a folha (unidade, centro de custo, não encerrado): neles a
+  folha mantém o espelho do projeto inteiro. Nos outros, o espelho só tem as pessoas lidas nos
+  comprovantes, e a confirmação da baixa relê o Connect antes de pagar.
 - O que mudou no Connect nos últimos 10 minutos fica para a conferência seguinte: o aviso pode
   ainda não ter chegado ao espelho.
 - O adiantamento apagado no Connect some de `/advances` e fica "cancelado" aqui: não conta.
@@ -31,6 +32,7 @@ from models.project_ref import ProjectRef
 from models.reference import Project
 from models.user import User
 from services.connect_gateway import ConnectAdvance, ConnectGateway, ConnectPayable
+from services.connect_payroll import ready_for_payroll
 from services.connect_sync import ADVANCE_STATUS, STATUS, SyncConflict
 from services.payable import today
 
@@ -72,19 +74,22 @@ def _as_utc(value: datetime) -> datetime:
 
 
 def _active(db: Session, day: date) -> list[tuple[int, int]]:
-    """(projeto do espelho, projeto do Connect) ligados a Cadastros e com movimento recente."""
+    """(projeto do espelho, projeto do Connect) ligados a Cadastros, prontos para a folha e com
+    movimento recente."""
     moving = exists().where(
         ConnectPayableItem.project_ref_id == ProjectRef.id,
         or_(ConnectPayableItem.status == "a_pagar", ConnectPayableItem.paidOn >= day - WINDOW),
     )
     rows = (
-        db.query(ProjectRef.id, ProjectRef.connect_project_id)
+        db.query(ProjectRef.id, ProjectRef.connect_project_id, Project)
         .join(Project, Project.connect_project_id == ProjectRef.connect_project_id)
         .filter(moving)
         .order_by(ProjectRef.id)
         .all()
     )
-    return [(int(ref), int(connect)) for ref, connect in rows]
+    return [
+        (int(ref), int(connect)) for ref, connect, project in rows if ready_for_payroll(project)
+    ]
 
 
 def _here(db: Session, ref_id: int) -> Seen:
@@ -225,7 +230,7 @@ def divergences(db: Session, project_id: int | None = None) -> list[dict[str, ob
 def open_for_update(db: Session, ref: str) -> ConnectReconciliationDiff | None:
     """A diferença pela referência da lista (`conferencia-<id>`), travada para marcar."""
     number = ref.removeprefix(REF_PREFIX)
-    if not number.isdigit():
+    if not number.isdecimal():  # "²" é dígito, mas o int() não o aceita
         return None
     return (
         db.query(ConnectReconciliationDiff)

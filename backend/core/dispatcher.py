@@ -82,14 +82,15 @@ FULL_READ_EVERY = timedelta(hours=24)
 _last_full_read: datetime | None = None
 
 
-def _payroll_round(db: Session, gateway: ConnectGateway, full: bool) -> None:
+def _payroll_round(db: Session, gateway: ConnectGateway, full: bool) -> bool:
+    """Uma rodada da folha; diz se ela rodou (leu o Connect e gravou o espelho)."""
     payroll = connect_payroll.sync_payroll(
         db,
         gateway,
         incremental=not full,
         launched_from=CONNECT_PAYROLL_FROM,
         # com o feed ligado, o adiantamento chega pelo evento `advances.changed`; sem ele, ou na
-        # leitura completa do dia, relê o `/advances` de todo projeto
+        # leitura completa do dia, relê o `/advances` de todo projeto pronto
         advances=full or CONNECT_FEED_SECONDS <= 0,
     )
     # só números; o que espera cadastro aparece uma vez por dia, não a cada rodada
@@ -105,6 +106,7 @@ def _payroll_round(db: Session, gateway: ConnectGateway, full: bool) -> None:
             payroll.frozen,
             payroll.held,
         )
+    return payroll.ran
 
 
 def sync_projects_once(
@@ -124,8 +126,8 @@ def sync_projects_once(
         gateway = connect or get_connect()
         done = connect_sync.sync_projects(db, gateway, incremental=not full)
         if payroll:
-            _payroll_round(db, gateway, full)
-            if full:
+            ran = _payroll_round(db, gateway, full)
+            if full and ran:
                 # a conferência diária: o espelho que a folha acabou de reler contra o Connect
                 connect_reconcile.reconcile(db, gateway)
         if full:

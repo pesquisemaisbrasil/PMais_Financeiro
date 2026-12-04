@@ -213,16 +213,23 @@ def apply_advance(db: Session, project: ProjectRef, advance: ConnectAdvance) -> 
 
 
 def retire_missing_advances(
-    db: Session, project: ProjectRef, seen: set[int], people: set[int] | None = None
+    db: Session,
+    project: ProjectRef,
+    seen: set[int],
+    people: set[int] | None = None,
+    *,
+    read_at: datetime,
 ) -> None:
     """O adiantamento apagado no Connect some de `/advances`, que vem inteiro, sem paginação. O
     que estava a pagar aqui, sem Pix reservado, deixa de ser pago. `people` limita às pessoas que
-    a leitura cobriu."""
+    a leitura cobriu. `read_at` é o instante de antes da leitura: o que outra leitura, mais nova,
+    gravou depois dele não se dá como apagado por esta lista (C2 da revisão de 04/12)."""
     query = db.query(ConnectPayableItem).filter(
         ConnectPayableItem.project_ref_id == project.id,
         ConnectPayableItem.kind == "adiantamento",
         ConnectPayableItem.status == "a_pagar",
         ConnectPayableItem.connect_advance_id.notin_(seen),
+        ConnectPayableItem.syncedAt < read_at,
         ~exists().where(ReceiptAllocation.payable_item_id == ConnectPayableItem.id),
     )
     if people is not None:
@@ -240,6 +247,7 @@ def sync_items(
     separadas: primeiro lê tudo, depois grava de uma vez."""
     if not interviewer_ids:
         return 0
+    read_at = datetime.now(UTC)
     payables = connect.list_payables(project.connect_project_id, sorted(interviewer_ids))
     advances = [
         a
@@ -251,6 +259,8 @@ def sync_items(
     for advance in advances:
         apply_advance(db, project, advance)
     db.flush()
-    retire_missing_advances(db, project, {a.advance_id for a in advances}, interviewer_ids)
+    retire_missing_advances(
+        db, project, {a.advance_id for a in advances}, interviewer_ids, read_at=read_at
+    )
     db.commit()
     return len(payables) + len(advances)

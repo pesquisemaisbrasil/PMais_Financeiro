@@ -44,7 +44,8 @@ def _signed(secret: str, timestamp: str, body: bytes, signature: str) -> bool:
     if not secret:
         return False  # sem segredo configurado, nenhum aviso é aceito
     digest = hmac.new(secret.encode(), timestamp.encode() + b"." + body, hashlib.sha256)
-    return hmac.compare_digest(f"sha256={digest.hexdigest()}", signature)
+    # em bytes: com texto, um caractere fora do ASCII no cabeçalho dava 500 em vez de 401
+    return hmac.compare_digest(f"sha256={digest.hexdigest()}".encode(), signature.encode())
 
 
 def _in_window(timestamp: str) -> bool:

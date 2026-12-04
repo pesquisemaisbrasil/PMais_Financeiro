@@ -81,6 +81,7 @@ def upgrade() -> None:
         ["project_ref_id"],
         unique=True,
         postgresql_where=sa.text('"resolvedAt" IS NULL'),
+        sqlite_where=sa.text('"resolvedAt" IS NULL'),
     )
 
 
