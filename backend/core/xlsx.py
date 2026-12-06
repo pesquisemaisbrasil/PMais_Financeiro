@@ -11,6 +11,7 @@ from decimal import Decimal
 from typing import Any
 
 from openpyxl import Workbook
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
@@ -41,7 +42,9 @@ def _write(cell: Any, value: Any) -> None:
     elif isinstance(value, int):
         cell.value = value
     else:
-        cell.value = str(value)
+        # caractere de controle (a quebra manual do Word num nome) faz o openpyxl recusar a
+        # célula com o valor na mensagem, que iria para o log: sai antes
+        cell.value = ILLEGAL_CHARACTERS_RE.sub("", str(value))
         # Texto que começa com = + - @ seria lido como fórmula: força o tipo texto.
         cell.data_type = "s"
 

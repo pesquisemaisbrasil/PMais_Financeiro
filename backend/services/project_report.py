@@ -6,8 +6,10 @@ Conta cancelada, substituída ou excluída não é gasto, então não entra nem 
 linhas (os totais são a soma exata das linhas, regra 1 do spec). Provisão não é gasto: aparece à
 parte, como "provisionado a pagar".
 
-O orçamento é do Connect (`GET /projects/{id}/budget`) e o cliente HTTP do Financeiro ainda não o
-busca: por enquanto ele vem vazio e o saldo também (a tela mostra "—", como o protótipo).
+O orçamento é do Connect: o total e o saldo vêm de `GET /projects/{id}/budget`, que o Financeiro
+ainda não lê (Q40). O `budget` de `GET /projects`, que o espelho guarda, é só o teto das
+entrevistas, e com ele o saldo sairia errado (revisão de 04/12). Por enquanto, orçamento e saldo
+vêm vazios (a tela mostra "—").
 """
 
 from decimal import Decimal

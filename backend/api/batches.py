@@ -78,6 +78,10 @@ SHEET_OFF = (
     "junto com a baixa pelo P+ Connect."
 )
 KEYS_LIMIT = "Limite diário de consultas de chave Pix atingido — fale com o administrador"
+NEEDS_AUTHENTICATOR = (
+    "Para baixar a planilha com a chave Pix completa, cadastre o autenticador: ele pede o código "
+    "de novo a cada planilha."
+)
 SHEET_REFUSED = "O P+ Connect recusou o pedido da planilha. Fale com o administrador."
 
 
@@ -294,7 +298,9 @@ def confirm_batch(
 
 def _check_code(db: Session, user: User, code: str | None) -> None:
     """Quem tem MFA digita o código de novo para pagar ou ver a chave completa. Quem entrou por
-    Google ou Microsoft e não tem TOTP segue sem etapa extra até a decisão da Q20."""
+    Google ou Microsoft e não tem TOTP segue sem etapa extra na baixa até a decisão da Q20. O
+    código errado responde 422, não 401: com 401 a tela renovava a sessão e mandava o mesmo
+    código de novo, e cada erro contava duas tentativas (revisão de 04/12)."""
     if user.mfaEnabledAt is None:
         return
     try:
@@ -304,7 +310,9 @@ def _check_code(db: Session, user: User, code: str | None) -> None:
             status.HTTP_429_TOO_MANY_REQUESTS, "Muitas tentativas — aguarde alguns minutos"
         ) from exc
     except mfa.InvalidMfaCode as exc:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Código de verificação inválido") from exc
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY, "Código de verificação inválido"
+        ) from exc
 
 
 @shared.post(
@@ -328,6 +336,10 @@ def download_payment_sheet(
     # Antes da virada a chave completa não sai (cada uma entra na trilha do titular no Connect)
     if not connect.writes_enabled:
         raise HTTPException(status.HTTP_409_CONFLICT, SHEET_OFF)
+    # a chave completa pede o autenticador de novo (spec acesso-e-auditoria): a exceção da Q20,
+    # de quem entrou por Google ou Microsoft sem ele, vale só para a baixa
+    if user.mfaEnabledAt is None:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, NEEDS_AUTHENTICATOR)
     _check_code(db, user, data.code)
 
     def action() -> tuple[str, bytes]:
