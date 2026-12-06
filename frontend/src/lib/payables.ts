@@ -173,6 +173,10 @@ export interface PayableRow {
   /** Lançamento de incentivos da planilha nova: a baixa só sai pelos comprovantes Pix (27/11/2026). */
   paidByReceipts?: boolean;
   canReplace: boolean;
+  /** Conta Do Connect (fase 3): quando a planilha de pagamento foi baixada pela última vez. */
+  sheetGeneratedAt?: string | null;
+  /** Conta Do Connect: mudou depois da planilha baixada (chave trocada, valor, pessoas) e ainda tem alguém a pagar. */
+  sheetOutdated?: boolean;
   replaces: string | null;
   series: SeriesInfo | null;
   /** O que a edição em lote, conta por conta, mostra para mudar (18/11). */

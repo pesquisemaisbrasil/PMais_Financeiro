@@ -314,6 +314,10 @@ function PayeeCell({
         {row.itemCount > 0 && ` · ${plural(row.itemCount, "pessoa", "pessoas")}`}
         {row.replaces && ` · ${replacesNote(row.amount, row.replaces)}`}
         {row.docsLate && <span className="font-semibold text-[#b45309]"> · documentação atrasada</span>}
+        {/* a conta mudou depois da planilha baixada (chave trocada, valor, pessoas): baixar de novo tira (fase 3) */}
+        {row.sheetOutdated && (
+          <span className="font-semibold text-[#b45309]"> · planilha desatualizada: baixe de novo</span>
+        )}
       </span>
     </>
   );
@@ -1260,9 +1264,10 @@ function PayablesContent({ linkedSearch }: { linkedSearch: string }) {
       {sheetFor && (
         <PaymentSheetDialog
           row={sheetFor}
-          onClose={() => {
+          onClose={() => setSheetFor(null)}
+          onDone={() => {
             setSheetFor(null);
-            changed(); // o histórico da conta ganhou a linha de quem gerou
+            changed(); // a conta guardou quando a planilha saiu (e o histórico, quem gerou)
           }}
         />
       )}
