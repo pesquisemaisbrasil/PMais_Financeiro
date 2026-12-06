@@ -17,7 +17,7 @@ Contrato do espelho de itens a pagar, do resumo financeiro do projeto, da planil
   - linha Total no fim;
   - a chave vem do Connect na hora (`POST /projects/{id}/payment-sheet/with-pix`, só as pessoas da conta), só em memória: a planilha **não fica guardada nem anexada**, e o histórico da conta diz quem gerou, quando e quantas chaves vieram;
   - travada até a virada (`CONNECT_WRITES_ENABLED`), como a baixa.
-- **Marca "chave alterada":** se chegar `interviewer.pix_changed` depois de a planilha ser gerada, a planilha é marcada e a pessoa aparece com o aviso "Chave Pix alterada depois da planilha — gere de novo antes de pagar".
+- **Planilha desatualizada** (fase 3, 04/12, regra 8): a conta Do Connect cuja planilha foi baixada e que muda **depois** (uma pessoa sem baixa troca a chave Pix no Connect, o valor ou as pessoas mudam, o Connect cancela a conta) mostra "planilha desatualizada: baixe de novo" na lista, ganha uma linha no histórico (sem nome) e manda um aviso por conta, com o projeto e a data, que abre a conta. Baixar a planilha de novo tira a marca; paga ou cancelada, a conta perde a marca (não há outra planilha a baixar). Como a planilha não fica guardada, a marca é da conta; a planilha nova aponta, na coluna Atenção, quem trocou a chave desde a anterior.
 - **Avisos** (no Financeiro; os outros avisos ficam no Connect):
 
 | Tipo | Quando | Para quem | Título |
@@ -48,15 +48,16 @@ Contrato do espelho de itens a pagar, do resumo financeiro do projeto, da planil
 | Situação | HTTP | `detail` |
 |---|---|---|
 | Sem token | 401 | (padrão do login) |
-| Usuário sem `download_payment_sheet` baixa a planilha | 403 | Só o Financeiro pode baixar a planilha de pagamentos |
-| Projeto que o Connect não conhece | 404 | Projeto não encontrado |
+| Quem não tem a tela Contas a pagar liberada baixa a planilha | 403 | Esta tela não está liberada para você. Fale com o administrador. |
+| Conta que não existe | 404 | Lançamento não encontrado |
+| Quem não tem autenticador (entrou por Google ou Microsoft) baixa a planilha | 403 | Para baixar a planilha com a chave Pix completa, cadastre o autenticador: ele pede o código de novo a cada planilha. |
 | Connect fora do ar ao gerar a planilha | 503 | O P+ Connect não respondeu — tente de novo em alguns minutos |
 | Limite diário de chaves completas atingido no Connect | 429 | Limite diário de consultas de chave Pix atingido — fale com o administrador |
 | Planilha antes da virada (`CONNECT_WRITES_ENABLED=false`) | 409 | A planilha de pagamento com a chave Pix ainda não está ligada: ela liga no dia da virada, junto com a baixa pelo P+ Connect. |
 | Planilha de conta que não é Do Connect | 409 | Só a conta Do Connect tem planilha de pagamento |
 | Planilha de conta cancelada ou excluída | 409 | Conta cancelada ou excluída não tem planilha de pagamento |
 | Planilha de conta em que todas as pessoas já têm baixa | 409 | Ninguém a pagar nesta conta: as pessoas dela já têm baixa |
-| Código do autenticador errado ou em branco | 401 | Código de verificação inválido |
+| Código do autenticador errado ou em branco | 422 | Código de verificação inválido |
 | Conta que vê só algumas empresas | 403 | Os comprovantes do Connect precisam de acesso a todas as empresas. Fale com o administrador. |
 | O Connect recusou o pedido da planilha (escopo, projeto) | 409 | O P+ Connect recusou o pedido da planilha. Fale com o administrador. |
 
@@ -68,8 +69,8 @@ Contrato do espelho de itens a pagar, do resumo financeiro do projeto, da planil
 - [x] Cada download gera uma linha no histórico da conta (quem e quantas chaves) e pede as chaves ao Connect em nome de quem baixou (`test_one_row_per_person_with_the_key_asked_now_and_nothing_kept`).
 - [x] Conta sem ninguém a pagar não gera planilha (`test_only_an_open_connect_account_with_someone_to_pay_has_a_sheet`).
 - [ ] Uma entrevista validada no Connect aparece como item de um lançamento agrupado em Contas a pagar, sem o financeiro abrir tela de projeto.
-- [ ] Pessoa com NF pendente aparece na planilha com o aviso "NF pendente" (decisão do PO em 28/10/2026).
-- [ ] Trocar a chave Pix no Connect depois de gerar a planilha marca a pessoa com "Chave Pix alterada".
+- [x] Pessoa com NF pendente aparece na planilha com o aviso "NF pendente" (decisão do PO em 28/10/2026; `test_one_row_per_person_with_the_key_asked_now_and_nothing_kept`).
+- [x] A conta que muda depois da planilha baixada (chave trocada, valor, cancelada) fica com a planilha desatualizada; a troca antes da planilha, ou de quem já tem baixa, não marca; baixar de novo tira a marca; a troca durante a geração marca (`test_a_key_changed_after_the_sheet_marks_it_outdated_until_a_new_one`, `test_a_key_changed_while_the_sheet_is_generated_keeps_the_mark`, `test_the_account_changing_after_the_sheet_marks_it_outdated`).
 - [ ] Mudar o prazo do projeto no Connect de 30 para 15 dias muda a previsão no resumo e na planilha.
 - [ ] Entrevista apagada no Connect some da lista a pagar.
 - [ ] A janela de 3 dias do `payment_due`, o "atrasado" e o aviso único por projeto por dia têm teste.
@@ -91,6 +92,14 @@ Contrato do espelho de itens a pagar, do resumo financeiro do projeto, da planil
   - **quem baixa:** quem vê Contas a pagar e todas as empresas, com o código do autenticador de novo, como no Confirmar baixa (quem entrou por Google ou Microsoft sem autenticador segue sem o código, Q20);
   - **travada até a virada** (`CONNECT_WRITES_ENABLED`), como a baixa: cada chave entra na trilha do titular no Connect e gasta o teto diário;
   - a marca "chave alterada depois da planilha" fica para o item "chave trocada" da fase 3.
+  - **Revisão de 04/12:**
+    - a chave completa **pede o autenticador**: quem entrou por Google ou Microsoft sem ele recebe 403 (a exceção da Q20 vale só para a baixa; spec acesso-e-auditoria);
+    - o código errado responde **422**, não 401, para a tela não confundir com sessão vencida e contar o erro duas vezes (vale também para o Confirmar baixa);
+    - a linha que não se paga (saldo negativo, ou nada a pagar no Connect) sai **sem valor**, com o valor da conta na coluna Atenção, e o **Total é só o que se paga**;
+    - a janela avisa se a planilha da conta **já foi baixada** (data e hora), e a coluna Atenção aponta quem **trocou a chave** desde a planilha anterior. Bloquear a segunda planilha ou pedir confirmação ficou para a Vivi (Q83);
+    - a marca virou **planilha desatualizada** (regra 8): vale para chave trocada, valor ou pessoas mudados e conta cancelada; a data da planilha é gravada antes de pedir as chaves, e a troca durante a geração marca a conta;
+    - caractere de controle num nome é tirado antes de ir para o arquivo (antes dava erro 500 com o nome no log);
+    - **limite:** a nota enviada no Connect (`interviewer.fiscal_changed`) não muda a conta que já tem alguma baixa, que fica congelada como a folha; a nota nova aparece só na conta seguinte.
 
 - 2026-11-03: o pagamento de entrevistadores passa a chegar **como lançamento agrupado em Contas a pagar**, e a tela de projeto vira relatório ([kickoff com o financeiro](../transcricoes/2026-11-03-kickoff-com-o-financeiro.md), K1, K2, K4). As rotas `/projects/{projectId}/finance` continuam; a tela é que muda de lugar.
 - 2026-10-28: a NF pendente é só aviso e não tira a pessoa da planilha (decisão do PO em 28/10/2026, ver [documentos-fiscais](documentos-fiscais.md)).

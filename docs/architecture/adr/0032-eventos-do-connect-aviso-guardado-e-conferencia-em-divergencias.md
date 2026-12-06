@@ -31,3 +31,8 @@ O Connect avisa por webhook e guarda os mesmos avisos num feed (`GET /events?aft
 - `interviewer.pix_changed` e `interviewer.fiscal_changed` ficam guardados como ignorados até a fase 3. A baixa desfeita (`payment.reversed`) continua paga no espelho e aparece na conferência até a fase 4.
 - O projeto do Connect sem ligação com Cadastros não é conferido: o espelho dele só tem quem passou nos comprovantes (Q81).
 - Código: `backend/api/connect_events.py`, `backend/services/connect_events.py`, `backend/services/connect_reconcile.py`, `backend/core/dispatcher.py`, `backend/services/connect_payroll.py` (`only`, `advances`). Migration `e8b0c2d4f6a8`.
+
+## Atualização de 04/12/2026 (fase 3)
+
+- `interviewer.fiscal_changed` com projeto relê a situação da nota da folha do projeto; sem projeto, chega como ignorado (a leitura completa do dia relê a nota de todos).
+- `interviewer.pix_changed` passa a guardar o **id da pessoa** no Connect (`inbound_events.connect_interviewer_id`), a única exceção ao "só o projeto ou a baixa": é o que acha as contas Do Connect da pessoa com planilha já baixada, que ficam marcadas até a planilha sair de novo. Sem nome nem chave, e apagado com o aviso.
