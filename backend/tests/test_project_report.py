@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from core.file_vault import MemoryFileStore
+from models.project_ref import ProjectRef
 from models.user import User
 from services.auth import create_access_token
 from tests.test_payables import PDF, _attach, auth, create, payment, vault, world  # noqa: F401
@@ -42,6 +43,20 @@ def money(value: Decimal | str) -> Decimal:
     return Decimal(str(value))
 
 
+def test_the_budget_waits_for_the_connect_budget_route(
+    client: TestClient, auth: dict[str, str], world: dict[str, Any], db_session: Session
+) -> None:
+    """Revisão de 04/12: o `budget` de `GET /projects`, que o espelho guarda, é só o teto das
+    entrevistas; com ele o saldo sairia errado. O orçamento total e o saldo vêm de
+    `GET /projects/{id}/budget`, que entra com a Q40: até lá, "—"."""
+    world["project"].connect_project_id = 1804
+    db_session.add(ProjectRef(connect_project_id=1804, title="Pesquisa", budget=Decimal("12000")))
+    db_session.commit()
+    launch(client, auth, world, {"1804": "1500.00"})
+    result = report(client, auth)
+    assert (result["budget"], result["balance"]) == (None, None)
+
+
 def test_the_report_sums_what_was_launched_paid_and_pending(
     client: TestClient, auth: dict[str, str], world: dict[str, Any]
 ) -> None:
@@ -60,7 +75,7 @@ def test_the_report_sums_what_was_launched_paid_and_pending(
         Decimal("1100.00"),
     )
     assert money(result["totalSpent"]) == money(result["launched"])
-    # o orçamento é do Connect e ainda não chega: sem ele, também não há saldo
+    # projeto só do Financeiro: o orçamento é do Connect, então não há orçamento nem saldo
     assert (result["budget"], result["balance"]) == (None, None)
     # os totais são a soma exata das linhas, e só entram contas do projeto
     assert [line["description"] for line in result["lines"]] == [
