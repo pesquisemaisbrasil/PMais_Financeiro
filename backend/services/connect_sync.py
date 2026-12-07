@@ -230,7 +230,10 @@ def retire_missing_advances(
         ConnectPayableItem.status == "a_pagar",
         ConnectPayableItem.connect_advance_id.notin_(seen),
         ConnectPayableItem.syncedAt < read_at,
-        ~exists().where(ReceiptAllocation.payable_item_id == ConnectPayableItem.id),
+        ~exists().where(
+            ReceiptAllocation.payable_item_id == ConnectPayableItem.id,
+            ReceiptAllocation.reversedAt.is_(None),
+        ),
     )
     if people is not None:
         query = query.filter(ConnectPayableItem.connect_interviewer_id.in_(people))

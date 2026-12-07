@@ -101,12 +101,16 @@ def _read(files: list[tuple[str, bytes]]) -> list[_Receipt]:
 
 
 def _used_before(db: Session, e2e_id: str) -> bool:
-    """O Pix já deu baixa: numa conta (o ID da transação da baixa) ou num lote do Connect."""
+    """O Pix já deu baixa: numa conta (o ID da transação da baixa) ou num lote do Connect, mesmo
+    que o banco o tenha devolvido depois (fase 4)."""
     if payable_service._transaction_used(db, e2e_id):
         return True
     return (
         db.query(PaymentReceipt.id)
-        .filter(func.upper(PaymentReceipt.e2eId) == e2e_id, PaymentReceipt.status == "pago")
+        .filter(
+            func.upper(PaymentReceipt.e2eId) == e2e_id,
+            PaymentReceipt.status.in_(("pago", "devolvido")),
+        )
         .first()
         is not None
     )

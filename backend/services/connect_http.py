@@ -200,7 +200,12 @@ def _payables(rows: list[PayableRow]) -> list[ConnectPayable]:
 
 def _applied(answer: PaymentAnswer) -> PaymentApplied:
     return PaymentApplied(
-        answer.paymentRef, list(answer.interviewIds), answer.appliedAt, list(answer.advanceIds)
+        answer.paymentRef,
+        list(answer.interviewIds),
+        answer.appliedAt,
+        list(answer.advanceIds),
+        status=answer.status,
+        reversed_at=answer.reversedAt,
     )
 
 
@@ -658,8 +663,8 @@ class HttpConnect:
         confirmed_by_user_id: int,
         approved_by_user_id: int | None = None,
     ) -> PaymentReversed:
-        """`POST /payments/{ref}/reversal`: os itens voltam a "a pagar" (Q4, decidida em 05/11). Até
-        a tela de desfazer baixa existir, usado só no teste do dev."""
+        """`POST /payments/{ref}/reversal`: os itens voltam a "a pagar" (Q4, decidida em 05/11). A
+        tela é o Desfazer baixa da conta Do Connect (fase 4, services/reversals.py)."""
         self._writes()
         body = _body(
             ReversalBody,

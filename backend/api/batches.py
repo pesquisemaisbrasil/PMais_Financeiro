@@ -6,10 +6,10 @@ from typing import Annotated, Any, TypeVar
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
-from api.reauth import check_code
+from api.reauth import check_code, require_authenticator, require_code
 from core import xlsx
 from core.limiter import limiter
-from core.permissions import require_all_companies, require_finance, require_screen
+from core.permissions import ADMIN_ROLES, require_all_companies, require_finance, require_screen
 from db.connection import get_db
 from models.notification import Notification
 from models.project_ref import ProjectRef
@@ -30,8 +30,10 @@ from schemas.receipt import (
     ProjectSyncOut,
     ReceiptItem,
     ResolveDivergenceIn,
+    ReversalIn,
+    ReversalOut,
 )
-from services import batches, confirmation, connect_sync, payment_sheet
+from services import batches, confirmation, connect_sync, payment_sheet, reversals
 from services import payable as payable_service
 from services.auth import get_current_user
 from services.connect_gateway import (
@@ -84,6 +86,12 @@ NEEDS_AUTHENTICATOR = (
     "de novo a cada planilha."
 )
 SHEET_REFUSED = "O P+ Connect recusou o pedido da planilha. Fale com o administrador."
+REVERSAL_OFF = (
+    "Desfazer baixa pelo P+ Connect ainda não está ligado: liga no dia da virada, junto com a "
+    "baixa. Nada foi desfeito."
+)
+# regra provisória até a Q71 (Vivi): só admin desfaz baixa
+ONLY_ADMIN_UNDO = "Só um administrador desfaz uma baixa"
 
 
 def finance_user(user: Annotated[User, Depends(get_current_user)]) -> User:
@@ -91,8 +99,15 @@ def finance_user(user: Annotated[User, Depends(get_current_user)]) -> User:
     return user
 
 
+def undo_admin(user: Annotated[User, Depends(get_current_user)]) -> User:
+    if user.role not in ADMIN_ROLES:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, ONLY_ADMIN_UNDO)
+    return user
+
+
 DbSession = Annotated[Session, Depends(get_db)]
 FinanceUser = Annotated[User, Depends(finance_user)]
+UndoAdmin = Annotated[User, Depends(undo_admin)]
 Connect = Annotated[ConnectGateway, Depends(get_connect)]
 
 
@@ -348,6 +363,70 @@ def download_payment_sheet(
             "Cache-Control": "no-store",
         },
     )
+
+
+REVERSAL_RESULT = {
+    reversals.APPLIED: "Baixa desfeita no P+ Connect: as entrevistas voltaram a ficar a pagar",
+    reversals.PENDING: "Pedido gravado: o P+ Connect não respondeu, e o envio se repete sozinho",
+    reversals.SENT: "Pedido enviado: esperando o P+ Connect confirmar",
+}
+
+
+@shared.post(
+    "/finance/payments/{payment_ref}/reversal",
+    dependencies=[require_screen("contas-a-pagar"), ALL_COMPANIES],
+    response_model=ReversalOut,
+    description="Desfaz no P+ Connect uma baixa que ele aplicou (fase 4). Só admin, com o código "
+    "do autenticador (sem ele, 403), conferido depois das recusas. Quando o Connect desfaz, a "
+    "baixa da conta vira estorno ou Pix devolvido",
+)
+@limiter.limit("10/minute")
+def undo_payment(
+    request: Request,
+    payment_ref: str,
+    data: ReversalIn,
+    db: DbSession,
+    connect: Connect,
+    user: UndoAdmin,
+) -> dict[str, str]:
+    # antes da virada, recusa antes de gastar o código do autenticador
+    if not connect.writes_enabled:
+        raise HTTPException(status.HTTP_409_CONFLICT, REVERSAL_OFF)
+    # o autenticador é obrigatório: a exceção da Q20 vale só para a própria baixa
+    require_authenticator(user)
+    order = reversals.ReversalData(data.reason, data.note, data.reversedOn)
+
+    def checked() -> None:
+        try:
+            reversals.check_request(db, payment_ref, order)
+        except reversals.ReversalNotFound as exc:
+            raise _fail(db, status.HTTP_404_NOT_FOUND, "Baixa não encontrada", exc) from exc
+        db.rollback()
+
+    _handle(db, checked)  # o dado errado é recusado antes de gastar o código
+    require_code(db, user, data.code)
+
+    def action() -> int:
+        try:
+            reversal = reversals.request_reversal(db, payment_ref, order, user)
+        except reversals.ReversalNotFound as exc:
+            raise _fail(db, status.HTTP_404_NOT_FOUND, "Baixa não encontrada", exc) from exc
+        db.commit()
+        return int(reversal.id)
+
+    reversal_id = _handle(db, action)
+    try:
+        reversals.dispatch(db, connect, [reversal_id])
+    except Exception:  # o pedido já está gravado: a próxima rodada reenvia
+        logger.exception("Falha ao enviar o pedido para desfazer a baixa %s", reversal_id)
+        db.rollback()
+    saved = db.get(reversals.PaymentReversal, reversal_id)
+    assert saved is not None
+    if saved.lastError == reversals.CLOSED_LATER:
+        return {"status": reversals.CLOSED_LATER, "message": reversals.CLOSED_LATER_TEXT}
+    if saved.status == reversals.REFUSED:
+        return {"status": saved.status, "message": reversals.refusal_message(saved.lastError)}
+    return {"status": saved.status, "message": REVERSAL_RESULT[saved.status]}
 
 
 @router.get(

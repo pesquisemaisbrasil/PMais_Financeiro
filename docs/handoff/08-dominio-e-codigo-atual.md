@@ -261,14 +261,18 @@ enviando ──(última parte lida)──► pronto ──(POST confirm)──�
 
 ```
 pendente ◄──PATCH {discarded}──► descartado        (só antes de confirmar o lote)
-pendente ──(confirm, se "bate")──► pago            (final; PATCH em pago não muda nada)
+pendente ──(confirm, se "bate")──► pago            (PATCH em pago não muda nada)
+pago ──(o Connect desfez a baixa, fase 4)──► desfeito   (casado errado: o ID do Pix fica livre)
+                                        └──► devolvido  (o banco devolveu: o ID continua usado)
 ```
+
+Desde a fase 4 (07/12), só o Connect tira um comprovante de `pago`, quando desfaz a baixa a pedido de um admin do Financeiro ([spec da integração](../specs/integracao-com-o-connect.md), Ajuste de 07/12).
 
 **Grupo (`PaymentReceipt.group`):** fixado na leitura. A única mudança posterior é para `duplicado`, quando o mesmo e2eId é pago em outro lote antes desta confirmação (na tela, calculado; na confirmação, gravado).
 
 **Conciliação (`reconcileStatus`, calculado, não gravado):** `bate`, `pago_a_mais`, `nao_fecha`, `pago`, `descartado` ou vazio (fora da conciliação). Abas na tela: Batem (`bate`/`pago`), Divergentes (`pago_a_mais`/`nao_fecha`), Fora do projeto, Chave não cadastrada, Erros (`erro_leitura`, `duplicado` e erros de parte), Descartados.
 
-**Entrevista:** `a pagar` (`payment_receipt_id` nulo) → `paga` (`payment_receipt_id` + `paidAt`). Não existe estorno pela aplicação. Paga não pode ser apagada nem entrar em redução de total.
+**Entrevista:** `a pagar` (`payment_receipt_id` nulo) → `paga` (`payment_receipt_id` + `paidAt`). Não existe estorno pela aplicação do Connect; desde a fase 4, o Financeiro pede ao Connect para desfazer a baixa (`POST /payments/{ref}/reversal`), e a entrevista volta a `a pagar`. Paga não pode ser apagada nem entrar em redução de total.
 
 ## 7. Planilha de pagamentos (`backend/services/payment_sheet.py`)
 
@@ -336,7 +340,7 @@ Proposta coerente com as decisões do [01](01-visao-escopo-e-decisoes.md) (front
 
 Cada uma tem teste no Connect. No sistema novo, cada uma precisa de teste próprio **dos dois lados** quando cruza a API.
 
-1. **Pagamento único por Pix:** índice único parcial em `e2eId` onde `status = 'pago'`. Um lote só conferido não trava o mesmo PDF em outro lote. No sistema novo, o e2eId também é a `Idempotency-Key` natural da baixa.
+1. **Pagamento único por Pix:** índice único parcial em `e2eId` onde `status = 'pago'`. Um lote só conferido não trava o mesmo PDF em outro lote. Desde a fase 4, a baixa desfeita por casar errado libera o ID (aqui e no Connect); a do Pix devolvido pelo banco, não. No sistema novo, o e2eId também é a `Idempotency-Key` natural da baixa.
 2. **Baixa nunca cria entrevista** e nunca paga entrevista já paga. Separados: o Connect recusa (409) baixa de entrevista já paga ou inexistente, sem efeito parcial.
 3. **Confirmação atômica**, com trava. Hoje: `with_for_update` no projeto. Separados: transação no Financeiro + baixa idempotente e "tudo ou nada" no Connect.
 4. **O arquivo nunca é persistido** enquanto o DPO não definir retenção.

@@ -65,6 +65,10 @@ BADGE_SITUATIONS = ("vencido", "hoje", "devolvido")
 CONNECT_PAYMENT_DETAIL = (
     "Lançamento do Connect se paga pelo PDF de comprovantes: abra os itens e envie o PDF"
 )
+# fase 4: o estorno daqui não desfaria a baixa no Connect, e a entrevista ficaria paga lá
+CONNECT_REVERSE_DETAIL = (
+    "Essa baixa foi dada no P+ Connect: use Desfazer baixa, que desfaz lá e aqui"
+)
 
 
 class PayableNotFound(Exception):
@@ -822,8 +826,13 @@ def _get(db: Session, payable_id: int, lock: bool = False) -> Payable:
 
 
 def detail(db: Session, payable_id: int) -> dict[str, Any]:
+    # import preguiçoso: services/reversals importa este módulo
+    from services import reversals
+
     payable = _get(db, payable_id)
     undone = reversed_ids(payable)
+    # a baixa feita por comprovante na conta Do Connect: o estado dela no Connect (fase 4)
+    connect = reversals.payment_states(db, payable)
     creator = payable.created_by.name if payable.created_by else None
     if creator is None and payable.origin == "connect":
         creator = SYSTEM_NAME
@@ -889,6 +898,7 @@ def detail(db: Session, payable_id: int) -> dict[str, Any]:
                 "itemName": names.get(p.item_id),
                 "createdByName": p.created_by.name,
                 "createdAt": p.createdAt,
+                **connect.get(p.id, {}),
             }
             for p in payable.payments
         ],
@@ -1331,11 +1341,14 @@ def lock_transaction_id(db: Session, key: str) -> None:
 
 
 def _transaction_used(db: Session, transaction_id: str) -> bool:
-    """O mesmo Pix não dá baixa duas vezes. Depois de um estorno, o ID vale de novo.
+    """O mesmo Pix não dá baixa duas vezes. Depois de um estorno, o ID vale de novo; depois do Pix
+    devolvido (o dinheiro voltou), não: aquele Pix não paga mais nada (07/12).
     "E0001", "e0001" e "E0001 " são o mesmo ID."""
     key = transaction_id.strip().upper()
     lock_transaction_id(db, key)
-    undone = db.query(PayablePayment.reverses_id).filter(PayablePayment.reverses_id.isnot(None))
+    undone = db.query(PayablePayment.reverses_id).filter(
+        PayablePayment.reverses_id.isnot(None), PayablePayment.kind == "estorno"
+    )
     # todas as empresas: um Pix só paga uma vez (ADR 0029)
     used = db.query(PayablePayment.id).filter(
         func.upper(func.trim(PayablePayment.transactionId)) == key,
@@ -1437,15 +1450,29 @@ def reverse_payments(db: Session, payable_id: int, data: PaymentBatchReverse, us
 
 
 def _reverse(
-    db: Session, payable: Payable, payment_id: int, data: PaymentReverse, user: User
+    db: Session,
+    payable: Payable,
+    payment_id: int,
+    data: PaymentReverse,
+    user: User,
+    *,
+    from_connect: bool = False,
 ) -> None:
-    """Anula uma baixa na transação aberta, sem commit."""
+    """Anula uma baixa na transação aberta, sem commit. Na conta Do Connect, a baixa que o Connect
+    aplicou só se anula quando ele desfez lá (`from_connect`, services/reversals.py), e no dia
+    mandado a ele; a que ele recusou se estorna aqui, como antes."""
     original = next((p for p in payable.payments if p.id == payment_id), None)
     if original is None or original.kind != "pagamento":
         raise PayableNotFound
+    if payable.origin == "connect" and not from_connect:
+        from services import reversals  # reversals usa este módulo
+
+        blocked = reversals.local_reverse_block(db, payable, original.id)
+        if blocked:
+            raise PayableConflict(blocked)
     if original.id in reversed_ids(payable):
         raise PayableConflict("Essa baixa já foi anulada")
-    on = data.on if data.kind == "devolucao" and data.on else today()
+    on = data.on if (data.kind == "devolucao" or from_connect) and data.on else today()
     if on < original.paidOn or on > today():
         raise PayableInvalid("A data precisa estar entre a baixa e hoje")
     # estornar ou devolver mexe no mês da baixa e no mês em que a volta é registrada

@@ -32,6 +32,7 @@ import {
   SituationTag,
   TAB_BUTTON,
   TAB_BUTTON_DANGER,
+  Tag,
   situationLabel,
 } from "@/components/finance";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -88,6 +89,7 @@ import {
   replaceProvision,
   reversePayment,
   reversePayments,
+  undoPayment,
   updatePayable,
 } from "@/lib/api";
 import {
@@ -115,6 +117,11 @@ import {
   type Reference,
   type ReplacementCandidate,
   type Situation,
+  type UndoReason,
+  type UndoResult,
+  UNDO_REASONS,
+  connectPaymentLabel,
+  reversibleHere,
 } from "@/lib/payables";
 import {
   NET_ZERO_MESSAGE,
@@ -138,6 +145,8 @@ import { missingFieldsMessage } from "@/lib/forms";
 import { useFormAction } from "@/lib/use-form-action";
 import { cn } from "@/lib/utils";
 import { bankAccountLabel } from "@/lib/bank";
+import { isAdmin, seesEveryCompany } from "@/lib/access";
+import { useAuth } from "@/lib/auth-context";
 import { BatchEditForm } from "./batch-edit";
 import { DetailFields } from "./detail-fields";
 
@@ -1475,9 +1484,11 @@ export function DetailDialog({
     | { kind: "series"; mode: "edit" | "cancel" }
     | { kind: "reverse"; payment: Payment; type: "estorno" | "devolucao" }
     | { kind: "reverse-many" }
+    | { kind: "undo"; payment: Payment }
     | { kind: "remove-document"; attachment: Attachment }
     | null
   >(null);
+  const { user } = useAuth();
 
   useEffect(() => {
     let live = true;
@@ -1497,8 +1508,10 @@ export function DetailDialog({
 
   // Enquanto a outra ocorrência carrega, a anterior não aparece no lugar dela.
   const payable = loaded?.id === currentId ? loaded : null;
+  // A baixa que o Connect aplicou só se desfaz por lá (Desfazer baixa, fase 4): o estorno daqui não desfaria lá.
+  const fromConnect = payable?.origin === "connect";
   // As baixas que ainda podem ser estornadas, e as que a pessoa marcou (algumas ou todas, 27/11/2026).
-  const reversible = payable?.payments.filter((p) => p.kind === "pagamento" && !p.reversed) ?? [];
+  const reversible = payable?.payments.filter((p) => reversibleHere(p, fromConnect)) ?? [];
   const chosen = reversible.filter((p) => picked.has(p.id));
   const chosenTotal = (chosen.reduce((sum, p) => sum + toCents(p.amount), 0) / 100).toFixed(2);
   const choosing = reversible.length > 1;
@@ -1623,6 +1636,12 @@ export function DetailDialog({
                     comprovantes. Cada comprovante é casado com a pessoa pela chave e fica anexado nela.
                   </p>
                 )}
+                {fromConnect && payable.payments.some((p) => p.connectStatus) && (
+                  <p className="text-xs text-muted-foreground">
+                    Estas baixas foram dadas no P+ Connect. Para desfazer uma delas, um administrador usa Desfazer baixa:
+                    ela desfaz lá e aqui, e as entrevistas voltam a ficar a pagar. A que o Connect recusou se estorna aqui.
+                  </p>
+                )}
                 {payable.canPayDirectly && (
                   <div className="flex">
                     <Button size="sm" onClick={() => setAction({ kind: "pay" })}>
@@ -1660,7 +1679,7 @@ export function DetailDialog({
                   <ul className="flex flex-col gap-2">
                     {payable.payments.map((payment) => (
                       <li key={payment.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3 text-[13px]">
-                        {choosing && payment.kind === "pagamento" && !payment.reversed && (
+                        {choosing && reversibleHere(payment, fromConnect) && (
                           <Checkbox
                             aria-label={`Selecionar a baixa de ${brl(payment.amount)}${payment.itemName ? ` de ${payment.itemName}` : ""}`}
                             checked={picked.has(payment.id)}
@@ -1674,27 +1693,37 @@ export function DetailDialog({
                             }
                           />
                         )}
-                        <div className={cn("min-w-0 flex-1", payment.reversed && "text-muted-foreground line-through")}>
-                          <strong>
-                            {PAYMENT_KINDS[payment.kind]} de {brl(payment.amount)}
-                          </strong>{" "}
-                          em {formatDate(payment.paidOn)}
-                          {payment.itemName && ` · ${payment.itemName}`}
-                          <span className="block text-xs">
-                            {payment.bankAccountName} · {payment.paymentMethodName}
-                            {Number(payment.surcharge) > 0 && ` · ${brl(payment.surcharge)} de juros/multa`}
-                            {Number(payment.discount) > 0 && ` · ${brl(payment.discount)} de desconto`}
-                          </span>
-                          {payment.transactionId && (
-                            <span className="block font-mono text-xs">ID da transação: {payment.transactionId}</span>
-                          )}
-                          {payment.note && <span className="block text-xs">{payment.note}</span>}
-                          <span className="block text-xs text-muted-foreground">
-                            {payment.kind === "pagamento" ? "Lançada" : "Lançado"} por {payment.createdByName} em{" "}
-                            {formatDateTime(payment.createdAt)}
-                          </span>
+                        <div className="min-w-0 flex-1">
+                          <div className={cn(payment.reversed && "text-muted-foreground line-through")}>
+                            <strong>
+                              {PAYMENT_KINDS[payment.kind]} de {brl(payment.amount)}
+                            </strong>{" "}
+                            em {formatDate(payment.paidOn)}
+                            {payment.itemName && ` · ${payment.itemName}`}
+                            <span className="block text-xs">
+                              {payment.bankAccountName} · {payment.paymentMethodName}
+                              {Number(payment.surcharge) > 0 && ` · ${brl(payment.surcharge)} de juros/multa`}
+                              {Number(payment.discount) > 0 && ` · ${brl(payment.discount)} de desconto`}
+                            </span>
+                            {payment.transactionId && (
+                              <span className="block font-mono text-xs">ID da transação: {payment.transactionId}</span>
+                            )}
+                            {payment.note && <span className="block text-xs">{payment.note}</span>}
+                            <span className="block text-xs text-muted-foreground">
+                              {payment.kind === "pagamento" ? "Lançada" : "Lançado"} por {payment.createdByName} em{" "}
+                              {formatDateTime(payment.createdAt)}
+                            </span>
+                          </div>
+                          <ConnectState payment={payment} />
                         </div>
-                        {payment.kind === "pagamento" && !payment.reversed && (
+                        {/* a rota junta empresas (comprovantes do Connect): o admin limitado a algumas não desfaz */}
+                        {fromConnect && payment.canUndo && payment.connectRef && isAdmin(user?.role) && seesEveryCompany(user) && (
+                          <Button variant="outline" size="sm" onClick={() => setAction({ kind: "undo", payment })}>
+                            <Undo2 size={14} />
+                            Desfazer baixa
+                          </Button>
+                        )}
+                        {reversibleHere(payment, fromConnect) && (
                           <div className="flex gap-1">
                             <Button
                               variant="outline"
@@ -1881,6 +1910,21 @@ export function DetailDialog({
                     next,
                     `${plural(chosen.length, "baixa estornada", "baixas estornadas")}. Pendente agora: ${brl(next.pending)}.`
                   );
+                }}
+              />
+            )}
+            {action?.kind === "undo" && (
+              <UndoForm
+                key={action.payment.id}
+                payment={action.payment}
+                today={today}
+                onClose={() => setAction(null)}
+                onDone={(result) => {
+                  // relê a conta: o Connect pode ter desfeito agora (estorno aqui), recusado ou ainda estar respondendo
+                  setAction(null);
+                  undoToast(result);
+                  onChanged();
+                  setVersion((value) => value + 1);
                 }}
               />
             )}
@@ -2146,6 +2190,174 @@ function EditForm({
         </Button>
         <Button type="submit" size="sm" disabled={submitting}>
           Salvar
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** O estado da baixa no P+ Connect, na aba Baixas da conta Do Connect, e o motivo quando ele recusou desfazer. */
+function ConnectState({ payment }: { payment: Payment }) {
+  const label = connectPaymentLabel(payment);
+  if (!label) return null;
+  const waiting = payment.reversalStatus === "pendente_envio" || payment.reversalStatus === "enviada";
+  return (
+    <span className="mt-1 flex flex-wrap items-center gap-2">
+      <Tag color={label.tone}>{label.text}</Tag>
+      {waiting && (
+        <span className="text-xs text-muted-foreground">
+          A baixa continua valendo até o Connect confirmar. O envio se repete sozinho.
+        </span>
+      )}
+      {payment.reversalMessage && <span className="text-xs text-red-700">{payment.reversalMessage}</span>}
+    </span>
+  );
+}
+
+/** O aviso depois de pedir para desfazer: verde só quando o Connect desfez; recusa em vermelho; espera e mês fechado. */
+function undoToast(result: UndoResult) {
+  if (result.status === "aplicada") toast.success(result.message);
+  else if (result.status === "recusada") toast.error(result.message, { duration: 15000, closeButton: true });
+  else if (result.status === "periodo_fechado") toast.warning(result.message, { duration: 15000, closeButton: true });
+  else toast.info(result.message);
+}
+
+/**
+ * Desfazer baixa pelo P+ Connect (fase 4, Q4). Regra provisória até a Q71 (Vivi): só admin, com o código do
+ * autenticador, sem segunda aprovação. O Connect desfaz lá e as entrevistas voltam a ficar a pagar; aqui a baixa vira
+ * estorno (pessoa ou entrevistas erradas) ou Pix devolvido (o banco devolveu), e a original continua visível.
+ */
+function UndoForm({
+  payment,
+  today,
+  onClose,
+  onDone,
+}: {
+  payment: Payment;
+  today: string;
+  onClose: () => void;
+  onDone: (result: UndoResult) => void;
+}) {
+  const { user } = useAuth();
+  const { error, submitting, run } = useFormAction();
+  // sem motivo marcado: escolher errado muda o que vai ao Connect e o lançamento daqui (estorno ou Pix devolvido)
+  const [reason, setReason] = useState<UndoReason | null>(null);
+  const [on, setOn] = useState(today);
+  const [note, setNote] = useState("");
+  const [code, setCode] = useState("");
+  const canConfirm = Boolean(user?.mfaEnabled);
+  const returned = reason === "bank_reversal";
+  return (
+    <form
+      noValidate
+      aria-label="Desfazer a baixa"
+      className="flex flex-col gap-3 rounded-xl border border-border p-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!reason) return;
+        void run(async () => {
+          try {
+            const result = await undoPayment(payment.connectRef ?? "", {
+              reason,
+              reversedOn: returned ? on : null,
+              note: note.trim(),
+              code: code.trim(),
+            });
+            onDone(result);
+          } catch (err) {
+            // cada código vale uma vez: depois de um erro, a pessoa digita o próximo
+            setCode("");
+            throw err;
+          }
+        });
+      }}
+    >
+      <strong className="text-[13px]">
+        Desfazer a baixa de {brl(payment.amount)} de {formatDate(payment.paidOn)}
+        {payment.itemName ? ` (${payment.itemName})` : ""}
+      </strong>
+      {payment.transactionId && (
+        <span className="font-mono text-xs text-muted-foreground">ID da transação: {payment.transactionId}</span>
+      )}
+      <p className="text-xs text-muted-foreground">
+        Desfaz no P+ Connect e aqui: as entrevistas voltam a ficar a pagar. A baixa original continua visível.
+      </p>
+      <span id="desfazer-motivo" className="text-[13px] font-semibold">
+        <RedStars text="Por que desfazer? *" />
+      </span>
+      <RadioGroup
+        aria-labelledby="desfazer-motivo"
+        value={reason ?? ""}
+        onValueChange={(value) => setReason(value as UndoReason)}
+        className="flex flex-col gap-2"
+      >
+        {UNDO_REASONS.map((option, index) => (
+          <div key={option.value} className="flex items-start gap-2">
+            <RadioGroupItem
+              value={option.value}
+              id={`desfazer-${option.value}`}
+              className="mt-0.5"
+              // o formulário abre embaixo da lista: o foco leva a pessoa até ele, sem escolher por ela
+              autoFocus={index === 0}
+            />
+            <Label htmlFor={`desfazer-${option.value}`} className="flex flex-col items-start gap-0.5 text-[13px] font-normal">
+              {option.label}
+              <span className="text-xs text-muted-foreground">{option.hint}</span>
+            </Label>
+          </div>
+        ))}
+      </RadioGroup>
+      {returned && (
+        <Field label="Data em que o dinheiro voltou *" id="desfazer-data">
+          <DateInput
+            id="desfazer-data"
+            min={payment.paidOn}
+            max={today}
+            value={on}
+            onChange={(event) => setOn(event.target.value)}
+          />
+        </Field>
+      )}
+      <Field
+        label="O que aconteceu *"
+        id="desfazer-nota"
+        hint="Vai para o P+ Connect: sem CPF, CNPJ, e-mail, telefone ou chave Pix."
+      >
+        <Textarea
+          id="desfazer-nota"
+          maxLength={255}
+          placeholder="Conte em poucas palavras"
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+        />
+      </Field>
+      {canConfirm ? (
+        <Field label="Seu código do autenticador *" id="desfazer-codigo" hint="Para confirmar que é você. Cada código vale uma vez.">
+          <Input
+            id="desfazer-codigo"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            value={code}
+            onChange={(event) => setCode(event.target.value)}
+          />
+        </Field>
+      ) : (
+        <Alert>
+          <AlertDescription>Para isso, cadastre o autenticador: ele pede o código de novo a cada vez.</AlertDescription>
+        </Alert>
+      )}
+      <FormError message={error} />
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="outline" size="sm" disabled={submitting} onClick={onClose}>
+          Voltar
+        </Button>
+        <Button
+          type="submit"
+          variant="destructive"
+          size="sm"
+          disabled={submitting || !reason || !canConfirm || !note.trim() || !code.trim() || (returned && !on)}
+        >
+          {submitting ? "Desfazendo…" : "Desfazer baixa"}
         </Button>
       </div>
     </form>

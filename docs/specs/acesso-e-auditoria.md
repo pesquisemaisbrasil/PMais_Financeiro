@@ -56,7 +56,7 @@ Contrato de login, sessão, MFA, papéis, permissões finas e trilha de auditori
 - **Reautenticação com MFA** para ações críticas:
   - gerar a planilha com chave Pix completa;
   - confirmar baixa;
-  - cancelar baixa (quando existir);
+  - desfazer baixa pelo P+ Connect (fase 4, 07/12: só admin e super admin, com o código do autenticador a cada vez; quem não é admin recebe 403 "Só um administrador desfaz uma baixa"; regra provisória até a Q71);
   - criar ou girar conta de serviço.
 - **Troca de senha** exige a senha atual, revoga as outras sessões e avisa o dono.
 - **Papéis** (três níveis desde 19/11/2026, [ADR 0023](../architecture/adr/0023-tres-niveis-de-acesso-e-telas-por-pessoa.md)):

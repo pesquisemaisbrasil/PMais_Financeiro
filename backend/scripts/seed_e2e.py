@@ -47,7 +47,13 @@ from models.notification import Notification  # noqa: E402,F401
 from models.payable import Payable, PayableItem, PayablePayment  # noqa: E402
 from models.period_closing import PeriodClosing, PeriodClosingEvent  # noqa: E402,F401
 from models.project_ref import ProjectRef  # noqa: E402
-from models.receipt import PaymentRequest, ReceiptBatch  # noqa: E402,F401
+from models.receipt import (  # noqa: E402,F401
+    PaymentReceipt,
+    PaymentRequest,
+    PaymentReversal,
+    ReceiptAllocation,
+    ReceiptBatch,
+)
 from models.receivable import Receivable, ReceivableAdjustment  # noqa: E402
 from models.reference import (  # noqa: E402
     BankAccount,
@@ -78,6 +84,9 @@ FIRST_ACCESS = ["primeiro-acesso@e2e.invalid"]
 PASSWORD_RESET = ["senha-redefinida@e2e.invalid"]
 WITH_MFA = [
     "ana@e2e.invalid",
+    # desfazer baixa pelo Connect (frontend/e2e/desfazer-baixa.spec.ts): o admin e quem não é
+    "desfazer-admin@e2e.invalid",
+    "desfazer-usuario@e2e.invalid",
     *PASSWORD_RESET,
     "repete@e2e.invalid",
     "recupera@e2e.invalid",
@@ -169,6 +178,7 @@ WITH_MFA = [
 # Só quem é administrador reabre um mês fechado e libera os navegadores.
 ADMINS = [
     "fechamento@e2e.invalid",
+    "desfazer-admin@e2e.invalid",
     "senha-admin@e2e.invalid",
     "cadastro-admin@e2e.invalid",
     "acessos-admin@e2e.invalid",
@@ -274,6 +284,105 @@ def seed_payment_sheet(db) -> None:  # type: ignore[no-untyped-def]
                     connect_interviewer_id=95,
                 ),
             ],
+        )
+    )
+
+
+def seed_undo_payment(db) -> None:  # type: ignore[no-untyped-def]
+    """Uma conta Do Connect já paga por um Pix que o Connect aplicou (R$ 37,90, a pessoa 88 do
+    projeto 1806), para desfazer a baixa. O Pix é de 2025, longe do mês que o teste de fechamento
+    fecha; a conta vence em 2030, longe dos totais de hoje. Achada pelo valor."""
+    user = db.query(User).filter(User.email == "desfazer-admin@e2e.invalid").one()
+    company = db.query(Company).filter_by(name="PPlus").one()
+    unit = db.query(BusinessUnit).filter_by(company_id=company.id, name="Consumo SP").one()
+    method = db.query(PaymentMethod).filter_by(name="Pix").one()
+    account = db.query(BankAccount).filter_by(name="Itaú · PPlus").one()
+    project = ProjectRef(connect_project_id=1806, title="Pesquisa para desfazer baixa")
+    db.add(project)
+    db.flush()
+    paid_on = date(2025, 6, 10)
+    amount = Decimal("37.90")
+    item = PayableItem(
+        name="Paula Exemplo",
+        documentType="RPA",
+        amount=amount,
+        connect_interviewer_id=88,
+        paidOn=paid_on,
+    )
+    payable = Payable(
+        company_id=company.id,
+        unit_id=unit.id,
+        cost_center_id=db.query(CostCenter).filter_by(name="Campo").one().id,
+        category_id=db.query(ExpenseCategory).filter_by(code="2.01").one().id,
+        payment_method_id=method.id,
+        origin="connect",
+        importKey="connect:1806:2030-06-14",
+        payeeName="1 entrevistador",
+        description="Entrevistadores do Connect · desfazer E2E",
+        issueDate=date(2030, 6, 1),
+        dueDate=date(2030, 6, 14),
+        competence="2030-06",
+        amount=amount,
+        items=[item],
+    )
+    db.add(payable)
+    db.flush()
+    db.add(
+        PayablePayment(
+            payable_id=payable.id,
+            paidOn=paid_on,
+            amount=amount,
+            bank_account_id=account.id,
+            payment_method_id=method.id,
+            transactionId="E2EDESFAZER0001",
+            note="Pix lido do comprovante",
+            created_by_user_id=user.id,
+        )
+    )
+    interview = ConnectPayableItem(
+        connect_interview_id=6601,
+        project_ref_id=project.id,
+        connect_interviewer_id=88,
+        amount=amount,
+        launchedAt=datetime(2025, 6, 2, tzinfo=UTC),
+        dueOn=paid_on,
+        connectUpdatedAt=datetime(2025, 6, 10, tzinfo=UTC),
+        status="pago",
+        paidOn=paid_on,
+    )
+    batch = ReceiptBatch(
+        project_ref_id=project.id,
+        payable_id=payable.id,
+        uploaded_by_user_id=user.id,
+        confirmed_by_user_id=user.id,
+        status="confirmado",
+        partsExpected=1,
+        confirmedAt=datetime(2025, 6, 10, 15, tzinfo=UTC),
+    )
+    db.add_all([interview, batch])
+    db.flush()
+    receipt = PaymentReceipt(
+        batch_id=batch.id,
+        page=1,
+        payeeKeyMasked="***88",
+        amount=amount,
+        paidOn=paid_on,
+        e2eId="E2EDESFAZER0001",
+        group="no_projeto",
+        connect_interviewer_id=88,
+        status="pago",
+    )
+    db.add(receipt)
+    db.flush()
+    db.add(ReceiptAllocation(receipt_id=receipt.id, payable_item_id=interview.id, amount=amount))
+    db.add(
+        PaymentRequest(
+            receipt_id=receipt.id,
+            paymentRef="fin-pay-e2e-desfazer",
+            status="aplicada",
+            attempts=1,
+            sentAt=datetime(2025, 6, 10, 15, tzinfo=UTC),
+            appliedAt=datetime(2025, 6, 10, 15, tzinfo=UTC),
         )
     )
 
@@ -396,6 +505,7 @@ def main() -> None:
         seed_receivables(db)
         seed_reconciliation(db)
         seed_payment_sheet(db)
+        seed_undo_payment(db)
         # Impostos retidos zerados: os testes que lançam conta conferem valores exatos. O teste
         # e2e/impostos-retidos.spec.ts liga os percentuais e volta a zerar no fim.
         for code in ("pis", "cofins", "csll", "ir"):

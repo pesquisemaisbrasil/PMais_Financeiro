@@ -101,25 +101,36 @@ class PaymentReceipt(Base):
 
 
 class ReceiptAllocation(Base):
-    """A baixa: qual comprovante pagou qual item. Prova de pagamento, nunca apagada."""
+    """A baixa: qual comprovante pagou qual item. Prova de pagamento, nunca apagada: a baixa
+    desfeita no Connect (fase 4) fica com `reversedAt`, e o item pode ser pago de novo."""
 
     __tablename__ = "receipt_allocations"
+    __table_args__ = (
+        # um item é pago uma vez só, entre as baixas que valem
+        Index(
+            "uq_receipt_allocations_item_active",
+            "payable_item_id",
+            unique=True,
+            postgresql_where=text('"reversedAt" IS NULL'),
+            sqlite_where=text('"reversedAt" IS NULL'),
+        ),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     receipt_id = Column(
         Integer, ForeignKey("payment_receipts.id", ondelete="RESTRICT"), nullable=False, index=True
     )
-    # único: um item é pago uma vez só
     payable_item_id = Column(
         Integer,
         ForeignKey("connect_payable_items.id", ondelete="RESTRICT"),
         nullable=False,
-        unique=True,
     )
     # valor do item na hora; a soma por comprovante é igual ao valor do Pix
     amount = Column(Numeric(10, 2), nullable=False)
     # quando o Connect confirmou a baixa
     connectAckAt = Column(DateTime(timezone=True), nullable=True)
+    # quando o Connect confirmou que a baixa foi desfeita (fase 4)
+    reversedAt = Column(DateTime(timezone=True), nullable=True)
     createdAt = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
@@ -127,7 +138,7 @@ class PaymentRequest(Base):
     """Pedido de baixa ao Connect, um por Pix. O Financeiro grava o pedido na confirmação e
     só depois fala com o Connect, fora da transação, com `paymentRef` como Idempotency-Key.
 
-    pendente_envio → enviada → aplicada (o Connect confirmou)
+    pendente_envio → enviada → aplicada (o Connect confirmou) → desfeita (fase 4)
                             → recusada (vai para Divergências, nunca é corrigida sozinha)
     """
 
@@ -153,3 +164,44 @@ class PaymentRequest(Base):
     resolvedAt = Column(DateTime(timezone=True), nullable=True)
     resolved_by_id = Column(Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=True)
     resolutionNote = Column(String(500), nullable=True)
+
+
+class PaymentReversal(Base):
+    """Pedido para desfazer no Connect uma baixa aplicada (fase 4, Q4; `POST
+    /payments/{ref}/reversal`). Como a baixa: gravado antes, enviado fora da transação, com
+    `reversalRef` como Idempotency-Key. Só a resposta do Connect desfaz a baixa aqui.
+
+    pendente_envio → enviada → aplicada (o Connect desfez; a baixa da conta vira estorno)
+                            → recusada (a baixa continua; dá para pedir de novo)
+    """
+
+    __tablename__ = "payment_reversals"
+    __table_args__ = (
+        # um pedido de cada vez por baixa: o recusado não conta
+        Index(
+            "uq_payment_reversals_request_open",
+            "request_id",
+            unique=True,
+            postgresql_where=text("status <> 'recusada'"),
+            sqlite_where=text("status <> 'recusada'"),
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    request_id = Column(
+        Integer, ForeignKey("payment_requests.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    reversalRef = Column(String(64), nullable=False, unique=True)
+    # bank_reversal (o banco devolveu o Pix) | wrong_match (baixa na pessoa ou nos itens errados)
+    reason = Column(String(20), nullable=False)
+    # vai ao Connect: sem CPF nem chave Pix (conferido antes de gravar)
+    note = Column(String(255), nullable=False)
+    reversedOn = Column(Date, nullable=False)
+    requested_by_id = Column(Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    status = Column(String(20), nullable=False, default="pendente_envio", index=True)
+    attempts = Column(Integer, nullable=False, default=0)
+    # só o código do erro, nunca dado pessoal
+    lastError = Column(String(255), nullable=True)
+    sentAt = Column(DateTime(timezone=True), nullable=True)
+    appliedAt = Column(DateTime(timezone=True), nullable=True)
+    createdAt = Column(DateTime(timezone=True), nullable=False, server_default=func.now())

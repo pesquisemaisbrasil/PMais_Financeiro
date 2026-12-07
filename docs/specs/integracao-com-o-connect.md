@@ -23,6 +23,7 @@ Contrato do que o **Financeiro** implementa para conversar com o P+ Connect. Des
 | Chave completa (só para a planilha) | `POST /integrations/v1/interviewers/payment-data` | `interviewers:pix:read` |
 | De quem é a chave do comprovante | `POST /integrations/v1/pix-key-matches` | `pix:match` |
 | Pedir a baixa / consultar | `POST /integrations/v1/payments`, `GET /payments/{ref}` | `payments:write` |
+| Desfazer a baixa (fase 4, 07/12) | `POST /integrations/v1/payments/{ref}/reversal` | `payments:write` |
 | Recuperar eventos perdidos | `GET /integrations/v1/events?after=` | `events:read` |
 
 - **Recebimento de eventos:** `POST /integrations/v1/connect-events`.
@@ -80,6 +81,27 @@ Quando o Financeiro recebe eventos:
 | Corpo fora do contrato | 422 | O evento não segue o contrato do P+ Connect |
 | Corpo acima de 64 KiB | 413 | Pedido grande demais (o feed traz o mesmo aviso) |
 
+Quando alguém desfaz uma baixa pela tela (`POST /finance/payments/{ref}/reversal`, fase 4), na ordem em que a rota confere:
+
+| Situação | HTTP | `detail` |
+|---|---|---|
+| Sem login | 401 | (padrão do login) |
+| Quem não é admin nem super admin | 403 | Só um administrador desfaz uma baixa |
+| Quem vê só algumas empresas | 403 | Os comprovantes do Connect precisam de acesso a todas as empresas. Fale com o administrador |
+| Escrita no Connect travada (antes da virada) | 409 | Desfazer baixa pelo P+ Connect ainda não está ligado: liga no dia da virada, junto com a baixa. Nada foi desfeito. |
+| Sem autenticador cadastrado (mesmo entrando pelo Google) | 403 | Para isso, cadastre o autenticador: ele pede o código de novo a cada vez |
+| Referência que não é baixa nossa | 404 | Baixa não encontrada |
+| Baixa que o Connect não aplicou | 409 | Só uma baixa que o Connect já aplicou pode ser desfeita |
+| Já há pedido aberto para essa baixa | 409 | Já existe um pedido para desfazer essa baixa |
+| Mês fechado no dia do Pix ou no dia da volta | 409 | (a mensagem do fechamento, com o mês) |
+| Sem o que aconteceu | 422 | Conte em poucas palavras o que aconteceu |
+| Observação com CPF, CNPJ, e-mail, telefone ou chave aleatória | 422 | A observação vai para o Connect: tire dela CPF, CNPJ, e-mail, telefone e chave Pix |
+| Observação com mais de 255 caracteres | 422 | A observação pode ter até 255 caracteres |
+| Pix devolvido sem o dia | 422 | Informe o dia em que o dinheiro voltou |
+| Dia antes do Pix ou depois de hoje | 422 | A data precisa estar entre o dia do Pix e hoje |
+| Código do autenticador errado (só depois de tudo acima) | 422 | (a mensagem do código) |
+| Estornar ou Pix devolvido à mão numa baixa que o Connect aplicou ou ainda pode aplicar | 409 | Essa baixa foi dada no P+ Connect: use Desfazer baixa, que desfaz lá e aqui |
+
 ## Critérios de aceite
 
 - [ ] Um lançamento no Connect chega ao espelho pelo webhook; com o webhook derrubado, chega pelo feed em até 5 min. (Coberto com o Connect simulado em `test_connect_events.py` desde 03/12; falta conferir com o Connect local.)
@@ -87,6 +109,8 @@ Quando o Financeiro recebe eventos:
 - [x] Um evento com assinatura errada, ou de 10 min atrás, devolve 401.
 - [ ] Um pedido de baixa com timeout é conferido em `GET /payments/{ref}` e, se preciso, reenviado com o mesmo `Idempotency-Key`, sem pagar duas vezes.
 - [x] Uma diferença forjada entre o espelho e `GET /payables` aparece em Divergências no dia seguinte (`test_connect_reconcile.py`).
+- [x] **Fase 4:** o admin desfaz uma baixa aplicada; o Connect recebe um pedido só, com `fin-rev-NNNNNN`; aqui a baixa vira estorno ou Pix devolvido e as entrevistas voltam para a fila (`test_undo_payment.py`, `e2e/desfazer-baixa.spec.ts`).
+- [x] **Fase 4:** timeout, "em andamento" (409 `idempotency_conflict`) e recusa que o Connect desfaz depois não deixam a baixa desfeita lá e valendo aqui; o dado errado não gasta o código; o Pix devolvido pelo banco não paga de novo; o mês fechado lança o estorno ao reabrir.
 - [ ] Os testes usam o Connect simulado (`httpx.MockTransport`/`respx`); um teste de fumaça com os dois `docker compose` vai do lançamento ao "Pago em".
 
 ## Onde está no código
@@ -152,4 +176,15 @@ Quando o Financeiro recebe eventos:
   - **Feed** a cada `CONNECT_FEED_SECONDS` (300 no servidor) e na subida, com cursor próprio (`connect_feed_cursor`), até 20 páginas de 500 por rodada. O que chegou pelo webhook não move o cursor. Leitura completa quando `oldestAvailableSeq > cursor + 1`, porque o `seq` pode ter lacuna e só o menor guardado acima do esperado prova que algo sumiu; o cursor pula para `oldestAvailableSeq − 1`. A "conferência completa" do guia é a leitura completa que a API já faz uma vez por dia (projetos e folha, todos os itens), adiantada.
   - **Com o feed ligado**, a folha periódica deixa de reler o `/advances` de todo projeto a cada rodada: o adiantamento chega pelo `advances.changed` (ou pelo feed em até 5 min) e pela leitura completa do dia. A lista que não foi lida não apaga adiantamento do espelho. Sem o feed, nada muda.
   - **Conferência diária**, logo depois da leitura completa da folha: para cada projeto **ligado a Cadastros e pronto para a folha** (unidade, centro de custo, não encerrado) com item a pagar ou baixa nos últimos 30 dias, conta e soma por situação o espelho × `GET /payables` (todas as situações, a parte do Financeiro) e × `/advances`. A diferença vira linha em **Divergências** ("Conferência de 03/12/2026: entrevistas a pagar: aqui 1 (R$ 40,00), no Connect 2 (R$ 80,00)…"), uma aberta por projeto, atualizada nos dias seguintes com "Diferença vista desde". Ficam de fora o que mudou no Connect nos últimos 10 minutos (o aviso pode não ter chegado) e o adiantamento apagado no Connect. O projeto não ligado fica fora: o espelho dele só tem quem passou nos comprovantes (Q81). A diferença que some não fecha a linha sozinha (Q80). **Marcar como resolvida** só registra o que foi feito, sem CPF nem chave Pix.
-  - `payment.reversed` antes da fase 4: a baixa desfeita no Connect continua paga no espelho (a regra do "já pago aqui" do espelho) e aparece na conferência do dia seguinte, para uma pessoa olhar, se o projeto estiver nela (pronto para a folha, com item a pagar ou baixa nos últimos 30 dias).
+  - `payment.reversed` antes da fase 4: a baixa desfeita no Connect continua paga no espelho (a regra do "já pago aqui" do espelho) e aparece na conferência do dia seguinte, para uma pessoa olhar, se o projeto estiver nela (pronto para a folha, com item a pagar ou baixa nos últimos 30 dias). Desde a fase 4 (07/12), o aviso de uma baixa que **nós pedimos para desfazer** aplica o pedido aqui (Ajuste de 07/12); a desfeita por outro caminho continua indo para a conferência.
+- 2026-12-07 (**fase 4: desfazer baixa pela tela**, Q4 decidida em 01/12; quem pode é a Q71, da Vivi): o cliente passa a chamar `POST /payments/{ref}/reversal` pela tela. Substitui o item (d) do Ajuste de 13/11 (só o roteiro de teste chamava).
+  - **Quem:** regra provisória até a Q71: **só admin** (e super admin), com o **código do autenticador** a cada vez; sem autenticador, recusa (403) mesmo para quem entrou pelo Google. **Sem segunda aprovação**: `approvedByUserId` não vai.
+  - **O pedido:** tabela `payment_reversals`, um por pedido, com a chave `fin-rev-NNNNNN` como `Idempotency-Key`, o motivo (`bank_reversal` = "O banco devolveu o Pix"; `wrong_match` = "Baixa na pessoa ou nas entrevistas erradas"), a observação (obrigatória, até 255 caracteres, recusada com CPF ou cara de chave Pix: ela vai para o Connect), o dia (`reversedOn`: o dia em que o dinheiro voltou no `bank_reversal`, entre o Pix e hoje; hoje no `wrong_match`) e quem pediu. Estados `pendente_envio → enviada → aplicada | recusada`, como o pedido de baixa. Um pedido aberto por baixa; o recusado pode ser pedido de novo.
+  - **Antes de gastar o código:** a rota confere a escrita ligada (409 antes de tudo, como a baixa), o autenticador cadastrado, a baixa (404 "Baixa não encontrada"; 409 se o Connect não a aplicou ou se já há pedido aberto) e os dados (422). Só então o código é conferido e gasto.
+  - **Envio:** fora da transação, como a baixa. Timeout: consulta `GET /payments/{ref}`; se ela diz `reversed`, aplica; se não, manda de novo com a mesma chave. `not_reversible` de um pedido nosso: consulta e aplica se já está desfeita. Recusa: `recusada`, com aviso à equipe, e a baixa continua. Connect fora: `pendente_envio`, e o despachante manda de novo. O aviso `payment.reversed` aplica o pedido que esperava resposta.
+  - **Efeitos aqui, uma vez só:** o pedido de baixa fica `desfeita` e a reserva das entrevistas ganha `reversedAt` (as entrevistas voltam a `a_pagar` no espelho e para a fila). Na conta Do Connect, a baixa vira **estorno** no `wrong_match` e **Pix devolvido** no `bank_reversal`, no dia mandado ao Connect, e a pessoa volta a "a pagar" na conta.
+  - **O ID do Pix:** no `wrong_match` o comprovante fica `desfeito` e o **ID fica livre** (o mesmo Pix pode pagar a pessoa certa; o Connect também libera o `e2eId` da baixa desfeita, `_e2e_in_use` só conta `applied`). No `bank_reversal` o comprovante fica **`devolvido`** e o ID **continua usado**: o dinheiro voltou, e o mesmo comprovante enviado de novo sai como repetido.
+  - **Mês fechado:** a rota recusa antes, como o estorno. Se o mês fechar entre o pedido e a resposta, o Connect já desfez: o pedido fica aplicado com `periodo_fechado`, a equipe recebe um aviso, a aba Baixas mostra "ao reabrir o mês, o estorno é lançado sozinho", e **reabrir o mês lança o estorno** (também a cada rodada do despachante).
+  - **Resposta incerta:** antes de gravar uma recusa, o Financeiro consulta `GET /payments/{ref}`. O 409 `idempotency_conflict` com a mesma chave é o **mesmo pedido em andamento** lá: fica `enviada` e a rodada confere de novo (depois de 5 seguidos, vira recusa). O despachante só reenvia o pedido `enviada` depois de 2 min, e a rota e o despachante nunca mandam o mesmo pedido juntos (trava). O aviso `payment.reversed` aplica até o pedido que ficou `recusada`: o Connect é quem diz se desfez.
+  - **Respostas da rota:** `aplicada`, `pendente_envio`/`enviada` (esperando o Connect), `recusada` (com o motivo) e `periodo_fechado`. A tela só mostra verde na `aplicada`.
+  - **Estornar e Pix devolvido** saem da baixa que o Connect **aplicou ou ainda pode aplicar** (o estorno daqui deixaria a entrevista paga lá: 409 "Essa baixa foi dada no P+ Connect: use Desfazer baixa, que desfaz lá e aqui"). A baixa que o Connect **recusou** se estorna aqui como antes; o que fazer com a reserva dela continua na Q70.

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   addDays,
   brl,
+  connectPaymentLabel,
+  reversibleHere,
   dateFromIso,
   formatDate,
   greeting,
@@ -609,5 +611,49 @@ describe("importar o relatório do sistema antigo", () => {
 
   it("a origem do relatório tem a sua nota", () => {
     expect(originNotes("relatorio")).toEqual(["Veio do relatório do sistema antigo."]);
+  });
+});
+
+describe("connectPaymentLabel (fase 4)", () => {
+  it("diz em que pé está a baixa no Connect", () => {
+    expect(connectPaymentLabel({ connectStatus: "aplicada", reversalStatus: null })).toEqual({
+      text: "Baixa aplicada no Connect",
+      tone: "verde",
+    });
+    expect(connectPaymentLabel({ connectStatus: "desfeita", reversalStatus: "aplicada" })?.text).toBe(
+      "Baixa desfeita no Connect"
+    );
+    expect(connectPaymentLabel({ connectStatus: "enviada", reversalStatus: null })?.text).toBe("Aguardando o Connect");
+  });
+
+  it("o pedido para desfazer que espera o Connect aparece antes do estado da baixa", () => {
+    expect(connectPaymentLabel({ connectStatus: "aplicada", reversalStatus: "enviada" })).toEqual({
+      text: "Desfazendo no Connect",
+      tone: "ambar",
+    });
+    // recusado: a baixa continua aplicada
+    expect(connectPaymentLabel({ connectStatus: "aplicada", reversalStatus: "recusada" })?.tone).toBe("verde");
+  });
+
+  it("a baixa que não é do Connect não tem etiqueta", () => {
+    expect(connectPaymentLabel({ connectStatus: null, reversalStatus: null })).toBeNull();
+    expect(connectPaymentLabel({})).toBeNull();
+  });
+});
+
+describe("reversibleHere (fase 4)", () => {
+  const payment = { kind: "pagamento" as const, reversed: false };
+  it("fora da conta Do Connect, toda baixa que vale se estorna aqui", () => {
+    expect(reversibleHere({ ...payment, connectStatus: null }, false)).toBe(true);
+    expect(reversibleHere({ ...payment, reversed: true }, false)).toBe(false);
+    expect(reversibleHere({ kind: "estorno", reversed: false }, false)).toBe(false);
+  });
+
+  it("na conta Do Connect, só a que o Connect recusou ou que não veio dele", () => {
+    expect(reversibleHere({ ...payment, connectStatus: "aplicada" }, true)).toBe(false);
+    expect(reversibleHere({ ...payment, connectStatus: "enviada" }, true)).toBe(false);
+    expect(reversibleHere({ ...payment, connectStatus: "desfeita" }, true)).toBe(false);
+    expect(reversibleHere({ ...payment, connectStatus: "recusada" }, true)).toBe(true);
+    expect(reversibleHere({ ...payment, connectStatus: null }, true)).toBe(true);
   });
 });

@@ -311,6 +311,13 @@ class PaymentOut(BaseModel):
     # quem lançou a baixa e quando (pedido do Bruno, 03/12)
     createdByName: str
     createdAt: datetime
+    # baixa por comprovante na conta Do Connect (fase 4): a referência e o estado lá, e o do último
+    # pedido para desfazer (pendente_envio, enviada, aplicada, recusada)
+    connectRef: str | None = None
+    connectStatus: str | None = None
+    reversalStatus: str | None = None
+    reversalMessage: str | None = None
+    canUndo: bool = False
 
 
 class EventOut(BaseModel):

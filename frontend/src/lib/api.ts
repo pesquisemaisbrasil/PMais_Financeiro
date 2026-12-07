@@ -23,6 +23,7 @@ import type {
   CnpjInfo,
   Attachment,
   TaxRate,
+  UndoResult,
 } from "./payables";
 
 import { DEMO, demoFetch } from "./demo/client";
@@ -465,6 +466,18 @@ export function payPayable(id: number, body: unknown): Promise<PayableDetail> {
 
 export function reversePayment(id: number, paymentId: number, body: unknown): Promise<PayableDetail> {
   return send<PayableDetail>(`/payables/${id}/payments/${paymentId}/reverse`, "POST", body);
+}
+
+/** Desfaz no P+ Connect a baixa feita por comprovante (fase 4): só admin, com o código do autenticador. */
+export function undoPayment(
+  paymentRef: string,
+  body: { reason: "bank_reversal" | "wrong_match"; reversedOn: string | null; note: string; code: string }
+): Promise<UndoResult> {
+  return send<UndoResult>(
+    `/finance/payments/${encodeURIComponent(paymentRef)}/reversal`,
+    "POST",
+    body
+  );
 }
 
 /** Estorna as baixas escolhidas de uma conta, todas ou nenhuma. */

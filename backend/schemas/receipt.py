@@ -51,7 +51,9 @@ class ReceiptItem(BaseModel):
     id: int
     page: int
     group: Group
-    status: Literal["pendente", "pago", "descartado"]
+    # desfeito / devolvido: a baixa foi desfeita pelo Connect (fase 4); no devolvido, o banco
+    # devolveu o Pix, e o mesmo ID não paga de novo
+    status: Literal["pendente", "pago", "descartado", "desfeito", "devolvido"]
     # só quando a chave não casa com ninguém
     name: str | None
     interviewerId: int | None
@@ -63,7 +65,7 @@ class ReceiptItem(BaseModel):
     itemsToPay: int
     message: str | None
     # só depois de confirmar
-    payment: Literal["aguardando_connect", "aplicada", "recusada"] | None = None
+    payment: Literal["aguardando_connect", "aplicada", "recusada", "desfeita"] | None = None
     paymentMessage: str | None = None
 
 
@@ -134,6 +136,23 @@ class DivergenceItem(BaseModel):
 
 class ResolveDivergenceIn(BaseModel):
     note: str = Field(default="", max_length=500)
+
+
+class ReversalIn(BaseModel):
+    """Desfazer baixa pelo Connect (fase 4). `reversedOn` só no Pix devolvido pelo banco; a nota
+    vai ao Connect e é conferida (sem CPF nem chave Pix) no serviço."""
+
+    reason: Literal["bank_reversal", "wrong_match"]
+    reversedOn: date | None = None
+    note: str = Field(default="", max_length=500)
+    code: str | None = Field(default=None, max_length=20)
+
+
+class ReversalOut(BaseModel):
+    # aplicada (desfeita no Connect e aqui), recusada, pendente_envio/enviada (esperando o
+    # Connect) ou periodo_fechado (desfeita lá; aqui o estorno espera o mês reabrir)
+    status: Literal["aplicada", "recusada", "pendente_envio", "enviada", "periodo_fechado"]
+    message: str
 
 
 class ProjectOut(BaseModel):

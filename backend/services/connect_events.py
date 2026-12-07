@@ -10,9 +10,9 @@ mais novo do espelho (`connectUpdatedAt`) ignora a leitura fora de ordem.
 - `interviews.launched`, `interviews.changed` e `advances.changed`: relê a folha do projeto (itens,
   adiantamentos e a conta Do Connect), com a folha ligada.
 - `project.changed` e `project.budget.changed`: relê os projetos que mudaram.
-- `payment.applied` e `payment.reversed`: confirma o pedido de baixa que esperava resposta (só
-  `GET /payments/{ref}`, sem outro POST) e relê a folha do projeto da baixa. A baixa desfeita
-  fica "paga" no espelho e aparece na conferência diária; registrar o desfazer é da fase 4.
+- `payment.applied` e `payment.reversed`: confirma o pedido de baixa ou o pedido para desfazer
+  (fase 4, services/reversals.py) que esperava resposta (só `GET /payments/{ref}`, sem outro
+  POST) e relê a folha do projeto da baixa.
 - `interviewer.fiscal_changed` (fase 3) com projeto: relê a situação da nota na folha do projeto,
   com a folha ligada. Sem projeto (a pessoa escolheu NF ou RPA), fica para a leitura completa do
   dia, que relê a nota de todos.
@@ -50,7 +50,7 @@ from schemas.connect_contract import (
     ProjectBudgetChangedData,
     ProjectChangedData,
 )
-from services import connect_payroll, connect_sync, payments, sheet_marks
+from services import connect_payroll, connect_sync, payments, reversals, sheet_marks
 from services.connect_gateway import ConnectGateway
 
 logger = logging.getLogger(__name__)
@@ -269,6 +269,9 @@ def process_pending(
         connect_sync.sync_projects(db, connect, incremental=True)
     if waiting:
         payments.resolve(db, connect, waiting)
+    undone = {e.paymentRef for e in pending if e.type == "payment.reversed" and e.paymentRef}
+    if undone:
+        reversals.resolve(db, connect, undone)
     if payroll and projects:
         connect_payroll.sync_payroll(
             db,
