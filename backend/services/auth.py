@@ -24,8 +24,10 @@ from core.config import (
 )
 from core.security import dummy_verify_password, hash_password, hash_token, verify_password
 from db.connection import get_db
+from models.login_event import LoginEvent
 from models.refresh_token import RefreshToken
 from models.user import User
+from services.login_events import record_login_event
 
 logger = logging.getLogger(__name__)
 
@@ -293,3 +295,46 @@ def change_initial_password(db: Session, user: User, new_password: str) -> None:
         RefreshToken.user_id == user.id, RefreshToken.revoked.is_(False)
     ).update({RefreshToken.revoked: True}, synchronize_session=False)
     db.commit()
+
+
+RESET_REQUEST = "password_reset_requested"
+RESET_REQUEST_EVERY = timedelta(hours=1)
+
+
+def request_password_reset(db: Session, email: str) -> None:
+    """ "Esqueci minha senha" (06/12/2026): avisa os administradores que podem redefinir a senha da
+    pessoa, que em Acessos geram uma senha provisória. Quem pediu não recebe nada que diga se o
+    e-mail existe (a resposta da rota é sempre a mesma). Um aviso por pessoa a cada hora, para
+    ninguém encher os avisos dos admins."""
+    # aqui dentro: core.permissions importa este módulo, e os avisos importam core.permissions
+    from services.notifications import notify_admins
+
+    user = db.query(User).filter(User.email == normalize_email(email)).first()
+    if user is None or user.status != "active":
+        return
+    since = datetime.now(UTC) - RESET_REQUEST_EVERY
+    recent = (
+        db.query(LoginEvent.id)
+        .filter(
+            LoginEvent.user_id == user.id,
+            LoginEvent.reason == RESET_REQUEST,
+            LoginEvent.createdAt >= since,
+        )
+        .first()
+    )
+    if recent is not None:
+        return
+    # o admin redefine a de usuário; a de admin, só o super admin (a regra de Acessos)
+    roles = ("superadmin", "admin") if user.role == "financeiro" else ("superadmin",)
+    notify_admins(
+        db,
+        "password_reset_request",
+        f"{user.name} pediu uma senha nova",
+        f"{user.email} esqueceu a senha. Em Acessos, use Redefinir senha e passe a senha "
+        "provisória à pessoa por um canal seguro (em mãos ou por telefone).",
+        "/acessos",
+        except_user_id=user.id,
+        roles=roles,
+    )
+    # sem e-mail nem IP: não conta como tentativa errada de login
+    record_login_event(db, user_id=user.id, success=False, reason=RESET_REQUEST)

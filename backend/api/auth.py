@@ -11,6 +11,7 @@ from core.security import hash_email
 from db.connection import get_db
 from models.user import User
 from schemas.token import (
+    ForgotPassword,
     InitialPassword,
     MfaChallenge,
     MfaCode,
@@ -31,6 +32,7 @@ from services.auth import (
     get_password_pending_user,
     issue_tokens,
     normalize_email,
+    request_password_reset,
     revoke_session,
     rotate_refresh_token,
 )
@@ -169,6 +171,21 @@ def login_for_mfa_token(
         setup_required=user.mfaEnabledAt is None,
         password_change_required=user.mustChangePassword,
     )
+
+
+@router.post(
+    "/password/forgot",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    description="Esqueci minha senha: avisa os administradores, que geram uma senha provisória "
+    "em Acessos. A resposta é sempre a mesma, exista o e-mail ou não",
+)
+@limiter.limit("5/hour")
+def forgot_password(
+    request: Request, body: ForgotPassword, db: Session = Depends(get_db)
+) -> Response:
+    request_password_reset(db, body.email)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/password/initial", response_model=MfaChallenge)

@@ -15,11 +15,20 @@ from fastapi import (
 )
 
 from api import attachment_http
+from api.batches import check_code
 from api.payables import READ_LIMIT, WRITE_LIMIT, DbSession, FinanceUser, _handle, _in_transaction
 from core.limiter import limiter
 from core.permissions import require_admin, require_superadmin
 from models.user import User
-from schemas.access import CompaniesIn, DemandOut, PeopleOut, PersonOut, ScreensIn
+from schemas.access import (
+    CompaniesIn,
+    DemandOut,
+    PasswordResetIn,
+    PasswordResetOut,
+    PeopleOut,
+    PersonOut,
+    ScreensIn,
+)
 from services import demands, people
 from services.auth import get_current_user
 
@@ -86,6 +95,26 @@ def set_person_companies(
         if exc.status_code == status.HTTP_404_NOT_FOUND:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Pessoa não encontrada") from exc
         raise
+
+
+@router.post(
+    "/admin/pessoas/{person_id}/senha",
+    response_model=PasswordResetOut,
+    description="Redefine a senha de quem esqueceu: gera uma senha provisória, mostrada uma vez, "
+    "que a pessoa troca no próximo login. Pede o código do autenticador de quem redefine",
+)
+@limiter.limit("10/minute")
+def reset_person_password(
+    request: Request, person_id: int, body: PasswordResetIn, db: DbSession, user: AdminUser
+) -> dict[str, str]:
+    check_code(db, user, body.code)
+    try:
+        temporary = _in_transaction(db, lambda: people.reset_password(db, person_id, user))
+    except HTTPException as exc:
+        if exc.status_code == status.HTTP_404_NOT_FOUND:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Pessoa não encontrada") from exc
+        raise
+    return {"temporaryPassword": temporary}
 
 
 @router.post(

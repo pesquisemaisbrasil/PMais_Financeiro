@@ -284,7 +284,7 @@ def confirm_batch(
     # Antes da virada (ADR 0031) a recusa vem antes do código do autenticador, que não é gasto à toa
     if not connect.writes_enabled:
         raise HTTPException(status.HTTP_409_CONFLICT, WRITES_OFF)
-    _check_code(db, user, data.code)
+    check_code(db, user, data.code)
 
     def action() -> dict[str, object]:
         batches.get_project(db, project_id)
@@ -296,7 +296,7 @@ def confirm_batch(
     return _handle(db, action)
 
 
-def _check_code(db: Session, user: User, code: str | None) -> None:
+def check_code(db: Session, user: User, code: str | None) -> None:
     """Quem tem MFA digita o código de novo para pagar ou ver a chave completa. Quem entrou por
     Google ou Microsoft e não tem TOTP segue sem etapa extra na baixa até a decisão da Q20. O
     código errado responde 422, não 401: com 401 a tela renovava a sessão e mandava o mesmo
@@ -340,7 +340,7 @@ def download_payment_sheet(
     # de quem entrou por Google ou Microsoft sem ele, vale só para a baixa
     if user.mfaEnabledAt is None:
         raise HTTPException(status.HTTP_403_FORBIDDEN, NEEDS_AUTHENTICATOR)
-    _check_code(db, user, data.code)
+    check_code(db, user, data.code)
 
     def action() -> tuple[str, bytes]:
         try:

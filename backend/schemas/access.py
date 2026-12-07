@@ -33,6 +33,16 @@ class PeopleOut(BaseModel):
     people: list[PersonOut]
 
 
+class PasswordResetIn(BaseModel):
+    # código do autenticador de quem redefine; obrigatório para quem tem MFA
+    code: str | None = None
+
+
+class PasswordResetOut(BaseModel):
+    # mostrada uma vez só, para o admin passar à pessoa; o banco guarda só o hash
+    temporaryPassword: str
+
+
 class CompaniesIn(BaseModel):
     # None é todas as empresas
     companyIds: list[int] | None = Field(max_length=200)
