@@ -18,7 +18,8 @@ Contrato de login, sessão, MFA, papéis, permissões finas e trilha de auditori
   - a senha nova não pode ser igual à inicial, e a inicial deixa de valer na hora;
   - depois, o login segue como o de qualquer conta nova: o cadastro do autenticador, os códigos de recuperação e o primeiro computador liberado sozinho;
   - antes da troca, nada abre, no servidor também: o cadastro do autenticador, o código e a sessão respondem 403.
-- **Redefinir a senha de quem esqueceu** (26/11/2026): `make redefinir-senha EMAIL=...` no servidor (`backend/scripts/redefinir_senha.py`), até existir a tela de usuários. A senha nunca é mostrada: só o hash fica no banco.
+- **Recuperar a senha esquecida** (06/12/2026, decisão do Bruno): na tela de login, **Esqueci minha senha** pede o e-mail e avisa (no sino) quem pode redefinir a senha da pessoa: admins e super admins para a de um usuário, só super admins para a de um admin. A resposta é sempre a mesma, exista o e-mail ou não, e o mesmo pedido avisa uma vez por hora. Em **Acessos → Pessoas e telas**, o botão **Senha** gera uma senha provisória (12 caracteres, sem letras e números que se confundem), mostrada **uma vez só**, para o admin passar em mãos ou por telefone; pede o código do autenticador de quem redefine. A senha esquecida deixa de valer na hora, as sessões abertas da pessoa caem, e no próximo login ela cria a dela e digita o código do autenticador de sempre. Mesma regra das telas: admin redefine a de usuário, super admin também a de admin, ninguém a própria nem a de um super admin.
+- **Redefinir a senha pelo servidor** (26/11/2026): `make redefinir-senha EMAIL=...` (`backend/scripts/redefinir_senha.py`) continua, e é o caminho para a senha de um super admin. A senha nunca é mostrada: só o hash fica no banco.
   - o comando pede no terminal uma **senha provisória**, com a mesma regra de força, que o administrador passa à pessoa por um canal seguro;
   - a provisória entra no lugar da senha esquecida (que deixa de valer na hora) e marca `mustChangePassword`: o próximo login passa pela mesma tela **"Crie a sua senha"** da senha inicial, que diz "Sua senha foi redefinida", e a senha nova não pode ser igual à provisória;
   - **o autenticador continua:** depois da senha nova vem o código do app de sempre, sem cadastrar de novo. Perdeu também o celular? `reset_mfa.py`, à parte;
@@ -93,6 +94,12 @@ Contrato de login, sessão, MFA, papéis, permissões finas e trilha de auditori
 | Situação | HTTP | `detail` |
 |---|---|---|
 | Sem token ou token expirado | 401 | (padrão do login) |
+| Esqueci minha senha com e-mail que não existe ou conta inativa | 204 | (a mesma resposta do e-mail que existe) |
+| Mais de 5 pedidos de senha nova por hora do mesmo IP | 429 | (padrão do limite) |
+| Redefinir a própria senha em Acessos | 409 | Para a sua senha, peça a outro administrador |
+| Admin redefine a senha de outro admin, ou alguém a de um super admin | 409 | Você não pode redefinir a senha desta pessoa |
+| Redefinir a senha com o código do autenticador errado | 422 | Código de verificação inválido |
+| Quem não é admin pede para redefinir uma senha | 403 | (padrão das rotas de admin) |
 | E-mail ou senha errados, ou conta desativada | 401 | E-mail ou senha incorretos |
 | Conta desativada com token de acesso ainda válido | 401 | (padrão do login) |
 | Código MFA errado ou token parcial vencido | 401 | Código de verificação inválido |
@@ -128,6 +135,8 @@ Contrato de login, sessão, MFA, papéis, permissões finas e trilha de auditori
 
 ## Critérios de aceite
 
+- [x] Esqueci minha senha avisa quem pode redefinir, sem dizer se o e-mail existe e sem repetir o aviso na mesma hora (`test_forgetting_the_password_warns_who_can_reset_it_and_says_nothing_else`).
+- [x] Em Acessos, a senha provisória sai uma vez, a esquecida deixa de valer e o próximo login pede a senha nova; código errado, a própria senha e a de quem o admin não pode mexer são recusados (`test_password_reset.py`, E2E `recuperar-senha.spec.ts`).
 - [x] O primeiro login de um usuário novo cai no cadastro do MFA e não chega a nenhuma outra tela antes disso.
 - [x] Com a senha inicial, o primeiro login pede a senha nova antes do autenticador; a inicial deixa de valer, e nada abre antes da troca (`backend/tests/test_senha_inicial.py`, `frontend/e2e/login.spec.ts`).
 - [x] Com a senha redefinida (`make redefinir-senha`), o login pede a senha nova antes do código; a esquecida e a provisória deixam de valer, o autenticador continua, nada abre antes da troca e as sessões abertas caem (`backend/tests/test_redefinir_senha.py`, `frontend/e2e/login.spec.ts`).
@@ -152,6 +161,8 @@ Contrato de login, sessão, MFA, papéis, permissões finas e trilha de auditori
 - Referência no Connect: `api/auth.py`, `services/auth.py`, `core/permissions.py`, `services/audit.py`
 
 ## Ajustes
+
+- 2026-12-06 (**recuperar a senha esquecida**, pedido e decisão do Bruno): entre o pedido no login com o admin, a troca sozinha com o autenticador e o link por e-mail, o Bruno escolheu **pedido no login + admin**. Não depende de e-mail (o Financeiro ainda não manda) e mantém uma pessoa conferindo quem pediu. O pedido fica em `login_events` (`password_reset_requested`, sem e-mail nem IP, não conta como erro de login) e a redefinição em `login_events` (`password_reset`) e no histórico de Acessos (`record_events`, `userPassword`: quem redefiniu a de quem).
 
 - 2026-12-04 (**planilha de pagamento da conta Do Connect**, revisão da fase 3): a planilha com a chave Pix completa pede o autenticador de novo, e quem entrou por Google ou Microsoft sem ele não a baixa (403); a exceção da Q20 vale só para a baixa. A reautenticação dentro da sessão (Confirmar baixa e planilha) responde 422 ao código errado, não 401: com 401 a tela renovava a sessão, mandava o mesmo código de novo e contava duas tentativas (o login continua com 401). A auditoria da planilha é o histórico da conta (quem gerou, quando, quantas chaves) mais a trilha do titular no Connect (`onBehalfOf`), no lugar do `export_logs` e do `pii_access_logs` do desenho anterior; quem baixa é quem tem a tela Contas a pagar e vê todas as empresas, no lugar do `download_payment_sheet` ([spec pagamentos-a-pagar](pagamentos-a-pagar.md), Ajustes de 04/12).
 

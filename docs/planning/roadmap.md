@@ -128,6 +128,18 @@ Pedido do Bruno ([acesso-e-auditoria, Ajustes de 25/11](../specs/acesso-e-audito
 
 Pedido do Bruno ([registro de 24/11](../transcricoes/2026-11-24-cadastros-iguais-ao-sistema-antigo.md), [ADR 0026](../architecture/adr/0026-banco-local-no-servidor-e-atualizacao-as-22h.md)): o `scripts/gerar-dump-local.sh` gera, na pasta `backups/` (fora do git), o pacote do banco local inteiro (o banco, os arquivos do cofre e as três chaves que os abrem), e o `make restaurar-local` do servidor põe esse pacote no ar. Na primeira instalação, o `make subir-projeto IP=<IP> CONFIRMAR=sim` (ou `DOMINIO=<nome>`) faz tudo de uma vez: confere o pacote, configura, sobe, põe o banco do pacote, liga as 22h e gera o certificado (pelo IP) ou o arquivo do nginx (por nome). Até 26/11 era `HOST=<IP>` (ADR 0027). O `make agendar` liga a atualização automática da `development` todo dia às 22h: sem versão nova, só o backup; com versão nova que não sobe, volta sozinho à de antes com o banco do backup. O `make verificar` avisa quando o fuso do servidor não é o de São Paulo.
 
+## Recuperar a senha esquecida (06/12/2026)
+
+Pedido e decisão do Bruno ([spec](../specs/acesso-e-auditoria.md), Ajustes de 06/12): na tela de login, **Esqueci minha senha** avisa os administradores; em **Acessos → Pessoas e telas**, o botão **Senha** gera uma senha provisória, mostrada uma vez, que a pessoa troca no próximo login. O autenticador continua.
+
+**Como testar:**
+
+1. Na tela de login, **Esqueci minha senha**, digite o e-mail de um usuário e **Pedir senha nova**: a tela confirma sem dizer se o e-mail existe.
+2. Entre como admin: o sino mostra "Fulano pediu uma senha nova", que abre Acessos.
+3. Em **Pessoas e telas**, na linha da pessoa, **Senha**: digite o seu código do autenticador e **Gerar senha provisória**. Copie a senha (ela só aparece agora).
+4. Entre como a pessoa com a senha provisória: o sistema pede uma senha nova e depois o código do autenticador de sempre. A senha antiga não entra mais.
+5. Testes: `pytest tests/test_password_reset.py` e `npx playwright test e2e/recuperar-senha.spec.ts`.
+
 ## Redefinir a senha de quem esqueceu (26/11/2026)
 
 Spec [acesso-e-auditoria, Ajustes de 26/11](../specs/acesso-e-auditoria.md). No servidor, `make redefinir-senha EMAIL=...` pede uma senha provisória no terminal; no próximo login, a pessoa passa pela tela **Crie a sua senha** (que agora diz "Sua senha foi redefinida") e depois digita o código do autenticador de sempre, sem cadastrar de novo. A senha esquecida e a provisória deixam de valer, os computadores liberados continuam e as sessões abertas caem. Ver a senha de alguém continua impossível: o banco só guarda o hash.
