@@ -46,6 +46,7 @@ Hoje nada apaga `login_events` nem `refresh_tokens`. A rotina de limpeza **já e
 
 | Dia em que a pessoa foi paga no lançamento | `payable_items.paidOn`, `connect_interviewer_id` | Data e número, sem nome nem chave | Mostrar quem já foi paga em cada lançamento | A definir com o DPO |
 | Divergência resolvida: quem marcou, quando e **o que foi feito** (texto livre) | `payment_requests.resolvedAt`, `resolved_by_id`, `resolutionNote` | Em claro. O servidor recusa texto com CPF ou com cara de chave Pix (e-mail, telefone, chave aleatória) | Saber o que se fez com a baixa recusada | A definir com o DPO |
+| Baixa desfeita pelo Connect (07/12, fase 4): o motivo, **a observação** (texto livre), o dia, quem pediu e o estado do pedido | `payment_reversals` (`reason`, `note`, `reversedOn`, `requested_by_id`, `status`, `lastError`, datas); `receipt_allocations.reversedAt` | Em claro. A observação é texto livre (pode ter o nome de alguém) e vai também ao P+ Connect; o servidor recusa texto com CPF, CNPJ, e-mail, telefone ou chave aleatória | Desfazer no Connect e aqui a baixa do Pix devolvido ou casado errado, com a prova de quem pediu e por quê | A definir com o DPO (Q5) |
 
 **O que o comprovante não guarda:** o PDF (lido em memória e descartado), o CPF do recebedor, agência e conta, o bloco do pagador, o código de autenticação e o texto bruto. Nada disso vai para log.
 

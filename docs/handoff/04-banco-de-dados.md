@@ -317,7 +317,7 @@ Convenção: colunas camelCase, FKs locais snake `*_id`, ids do Connect `connect
 | `e2eId` | String(64), index + `uq_payment_receipts_e2e_paid` parcial (`status = 'pago'`) | nunca dar baixa duas vezes no mesmo Pix |
 | `group` | String(30) | `no_projeto`, `fora_do_projeto`, `chave_nao_cadastrada`, `erro_leitura`, `duplicado` |
 | `connect_interviewer_id` | Integer, nullable | quem casou (resposta do Connect) |
-| `status` | String(20) | `pendente`, `pago`, `descartado` |
+| `status` | String(20) | `pendente`, `pago`, `descartado`; desde a fase 4, `desfeito` (o Connect desfez a baixa casada errado: o ID do Pix fica livre) e `devolvido` (o banco devolveu o Pix: o ID continua usado) |
 | `error` | String(255) | |
 
 **`receipt_allocations`**: a baixa propriamente dita (no Connect são as colunas `payment_receipt_id`/`paidAt` em `interviews`).
@@ -325,9 +325,10 @@ Convenção: colunas camelCase, FKs locais snake `*_id`, ids do Connect `connect
 | Coluna | Tipo | Motivo |
 |---|---|---|
 | `receipt_id` | FK `payment_receipts.id`, `RESTRICT` | prova |
-| `payable_item_id` | FK `payable_items.id`, `RESTRICT`, **unique** | um item é pago uma vez só |
+| `payable_item_id` | FK `payable_items.id`, `RESTRICT`, **unique entre as que valem** (índice parcial `uq_receipt_allocations_item_active`, `reversedAt IS NULL`) | um item é pago uma vez só; depois de desfeita, pode ser pago de novo |
 | `amount` | Numeric(10,2) | valor do item na hora (soma = valor do Pix, regra do valor exato) |
 | `connectAckAt` | DateTime(tz), nullable | quando o Connect confirmou a baixa |
+| `reversedAt` | DateTime(tz), nullable | quando o Connect desfez a baixa (fase 4); a linha fica como prova |
 
 **`payable_items`** ganhou `connect_interviewer_id` (Integer, nulo, sem FK) e `paidOn` (Date, nulo): a pessoa do lançamento agrupado no Connect e o dia do Pix que a pagou.
 
@@ -380,7 +381,9 @@ Nenhuma delas é dado pessoal.
 
 **`payable_adjustments`** e **`receivable_adjustments`**: acréscimos, descontos e impostos lançados um a um na conta ou no título. `payable_id` / `receivable_id` (CASCADE), `kind` (`acrescimo`, `desconto` ou `imposto`), `description` e `amount` (positivo). O líquido (valor principal + acréscimos − descontos − impostos) não é gravado: sai destas linhas. Quem mexe nas listas troca a lista inteira, e o histórico da conta guarda o antes e o depois dos totais.
 
-**`payment_requests`** (no código, no lugar do `outbox_events` para a baixa): um pedido de baixa ao Connect por comprovante pago. `receipt_id` (RESTRICT, único), `paymentRef` (único, `fin-pay-NNNNNN`, é o `Idempotency-Key`), `status` (`pendente_envio → enviada → aplicada | recusada`), `attempts`, `lastError` (só o código do erro), `sentAt`, `appliedAt`. `receipt_batches.payable_id` (RESTRICT, nulo) liga o lote ao lançamento de onde o PDF foi enviado. A recusada marcada como resolvida guarda `resolvedAt`, `resolved_by_id` (RESTRICT) e `resolutionNote` (migration `f2a8c4d6e1b3`, 30/11); o `status` não muda.
+**`payment_requests`** (no código, no lugar do `outbox_events` para a baixa): um pedido de baixa ao Connect por comprovante pago. `receipt_id` (RESTRICT, único), `paymentRef` (único, `fin-pay-NNNNNN`, é o `Idempotency-Key`), `status` (`pendente_envio → enviada → aplicada | recusada`), `attempts`, `lastError` (só o código do erro), `sentAt`, `appliedAt`. `receipt_batches.payable_id` (RESTRICT, nulo) liga o lote ao lançamento de onde o PDF foi enviado. A recusada marcada como resolvida guarda `resolvedAt`, `resolved_by_id` (RESTRICT) e `resolutionNote` (migration `f2a8c4d6e1b3`, 30/11); o `status` não muda. Desde a fase 4, `desfeita` quando o Connect desfez a baixa.
+
+**`payment_reversals`** (fase 4, migration `e7a9c1b3d5f8`, 07/12): um pedido para desfazer uma baixa no Connect. `request_id` (FK `payment_requests.id`, RESTRICT), `reversalRef` (único, `fin-rev-NNNNNN`, é o `Idempotency-Key`), `reason` (`bank_reversal` ou `wrong_match`), `note` (String(255), vai ao Connect; o servidor recusa CPF e cara de chave Pix), `reversedOn` (Date), `requested_by_id` (FK `users.id`, RESTRICT), `status` (`pendente_envio → enviada → aplicada | recusada`), `attempts`, `lastError` (só o código do erro, ou `periodo_fechado` quando o mês fechou antes de aplicar aqui), `sentAt`, `appliedAt`, `createdAt`. Índice parcial único `uq_payment_reversals_request_open`: um pedido não recusado por baixa.
 
 **`notifications`**: avisos dentro do sistema. `user_id` (CASCADE), `type`, `title`, `body`, `link`, `readAt`. Só texto de tela, sem dado pessoal de entrevistador.
 
@@ -475,7 +478,7 @@ As credenciais do Financeiro **no Connect** ficam no `.env` (`CONNECT_CLIENT_ID`
 - [ ] Toda FK tem `ondelete` explícito, verificado por teste que percorre `Base.metadata`; prova de pagamento e auditoria com `RESTRICT`.
 - [ ] Ids do Connect em colunas `connect_*_id` sem FK; nenhuma tabela de pessoa ou chave Pix copiada.
 - [ ] Dinheiro em `Numeric(10,2)`/`Numeric(12,2)`; instantes em `DateTime(timezone=True)`; datas de pagamento em `Date`.
-- [ ] Índice parcial único em `payment_receipts.e2eId` só entre pagos, com `postgresql_where` e `sqlite_where`; `receipt_allocations.payable_item_id` único.
+- [ ] Índice parcial único em `payment_receipts.e2eId` só entre pagos, com `postgresql_where` e `sqlite_where`; `receipt_allocations.payable_item_id` único entre as não desfeitas (`reversedAt IS NULL`).
 - [ ] Cada migration tem `downgrade` funcional e o model importado em `alembic/env.py`; uma head só.
 - [ ] CI com Postgres 16: `upgrade head`, `alembic check`, `downgrade -1`, `upgrade head`, contagem de heads = 1.
 - [ ] CPF só como HMAC; nome do recebedor cifrado com AES-GCM; chave Pix do comprovante só hash + máscara.

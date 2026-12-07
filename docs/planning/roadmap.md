@@ -477,6 +477,25 @@ Pedido do Bruno ("a fase 3 começando pela planilha do banco, que é o que mais 
 6. Abra a planilha de novo na mesma conta: a janela avisa quando a anterior foi baixada.
 7. Testes: `pytest tests/test_payment_sheet.py tests/test_contract_v1.py tests/test_connect_http.py tests/test_connect_events.py tests/test_project_report.py` e `npx playwright test e2e/planilha-de-pagamento.spec.ts`.
 
+## Fase 4 da integração: desfazer baixa pelo Connect (07/12/2026)
+
+Q4 decidida pelo PO em 01/12; quem pode desfazer é a Q71 (Vivi), com regra provisória ([spec](../specs/integracao-com-o-connect.md), Ajuste de 07/12):
+- na conta Do Connect, a aba **Baixas** mostra o estado de cada baixa no P+ Connect e, para admin, **Desfazer baixa**: motivo ("O banco devolveu o Pix", com o dia em que voltou, ou "Baixa na pessoa ou nas entrevistas erradas"), o que aconteceu (vai ao Connect, sem CPF nem chave Pix) e o código do autenticador;
+- **provisório até a Q71:** só admin e super admin, com o código a cada vez, sem segunda aprovação;
+- o pedido vai ao Connect com a chave `fin-rev-NNNNNN`, fora da transação, e se repete sozinho se o Connect não responder; a recusa avisa a equipe e a baixa continua;
+- desfeita lá, aqui a baixa vira **estorno** ou **Pix devolvido**, no dia mandado ao Connect, e as entrevistas voltam para a fila; o mesmo Pix pode pagar de novo só quando foi casado errado (o Pix devolvido pelo banco não paga mais nada);
+- **Estornar** e **Pix devolvido** saem da baixa que o Connect aplicou (não a desfariam lá); a que ele recusou continua com eles;
+- com o mês fechado no meio do caminho, o estorno é lançado sozinho ao reabrir o mês;
+- com a escrita travada até a virada (`CONNECT_WRITES_ENABLED=false`), desfazer também fica travado.
+
+**Como testar:**
+
+1. Com `CONNECT_MODE=simulated` (ou o Connect local, com `CONNECT_WRITES_ENABLED=true`), dê baixa por comprovante numa conta Do Connect, ou use a conta de R$ 37,90 do seed de E2E.
+2. Como admin com autenticador, abra a conta → **Baixas**: a baixa tem a etiqueta "Baixa aplicada no Connect" e o botão **Desfazer baixa**. Como usuário, o botão não aparece, nem Estornar.
+3. Escreva um e-mail na observação: "A observação vai para o Connect: tire CPF e chave Pix dela", e o código não é gasto.
+4. Escolha o motivo (nenhum vem marcado). Com uma observação limpa e o código: "Baixa desfeita no P+ Connect: as entrevistas voltaram a ficar a pagar". A aba mostra a baixa riscada, "Baixa desfeita no Connect" e o estorno de hoje.
+5. Testes: `pytest tests/test_undo_payment.py` e `npx playwright test e2e/desfazer-baixa.spec.ts`.
+
 ## Como testar
 
 Cada módulo, ao ser entregue, ganha aqui o roteiro manual de teste (como no roadmap do Connect).
