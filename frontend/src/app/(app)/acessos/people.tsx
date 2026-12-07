@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
-import { ErrorBox, FormError, TD, TH, Tag } from "@/components/finance";
+import { ErrorBox, Field, FormError, TD, TH, Tag } from "@/components/finance";
 import { SortHead, useSort } from "@/components/RecordParts";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -14,11 +14,21 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ApiError, listPeople, setPersonCompanies, setPersonScreens, type PeopleList, type PersonRow } from "@/lib/api";
+import {
+  ApiError,
+  listPeople,
+  resetPersonPassword,
+  setPersonCompanies,
+  setPersonScreens,
+  type PeopleList,
+  type PersonRow,
+} from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
 import { arrange } from "@/lib/sort";
 import { useFormAction } from "@/lib/use-form-action";
 
@@ -36,6 +46,7 @@ export function PeopleAdmin({ myRole }: { myRole: string }) {
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<PersonRow | null>(null);
   const [choosing, setChoosing] = useState<PersonRow | null>(null);
+  const [resetting, setResetting] = useState<PersonRow | null>(null);
   const [sort, changeSort] = useSort<Column>();
 
   const load = useCallback(async () => {
@@ -115,6 +126,14 @@ export function PeopleAdmin({ myRole }: { myRole: string }) {
                     <Button variant="outline" size="sm" aria-label={`Telas de ${row.name}`} onClick={() => setEditing(row)}>
                       Telas
                     </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      aria-label={`Senha de ${row.name}`}
+                      onClick={() => setResetting(row)}
+                    >
+                      Senha
+                    </Button>
                     {row.canEditCompanies && (
                       <Button
                         variant="outline"
@@ -145,6 +164,7 @@ export function PeopleAdmin({ myRole }: { myRole: string }) {
           }}
         />
       )}
+      {resetting && <PasswordDialog person={resetting} onClose={() => setResetting(null)} />}
       {editing && (
         <ScreensDialog
           person={editing}
@@ -292,6 +312,95 @@ function CompaniesDialog({
           <Button type="button" disabled={submitting || (some && !chosen.length)} onClick={() => void save()}>
             {submitting ? "Salvando…" : "Salvar empresas"}
           </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * Redefinir a senha de quem esqueceu (06/12/2026, decisão do Bruno): o sistema gera uma senha provisória, mostrada uma
+ * vez só, que o admin passa à pessoa em mãos ou por telefone. No próximo login ela cria a dela; o autenticador
+ * continua. Pede o código do autenticador de quem redefine, como o Confirmar baixa.
+ */
+function PasswordDialog({ person, onClose }: { person: PersonRow; onClose: () => void }) {
+  const { user } = useAuth();
+  const { error, submitting, run } = useFormAction();
+  const [code, setCode] = useState("");
+  const [temporary, setTemporary] = useState<string | null>(null);
+  const needsCode = Boolean(user?.mfaEnabled);
+
+  function generate(event: FormEvent) {
+    event.preventDefault();
+    run(async () => setTemporary((await resetPersonPassword(person.id, code.trim())).temporaryPassword));
+  }
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(temporary ?? "");
+      toast.success("Senha provisória copiada.");
+    } catch {
+      toast.error("Não foi possível copiar: selecione a senha e copie.");
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && !submitting && onClose()}>
+      <DialogContent className="sm:max-w-[480px]">
+        <DialogHeader>
+          <DialogTitle>Senha de {person.name}</DialogTitle>
+          <DialogDescription>
+            {temporary
+              ? "Esta é a senha provisória. Ela só aparece agora."
+              : "O sistema gera uma senha provisória para a pessoa entrar e criar a dela."}
+          </DialogDescription>
+        </DialogHeader>
+        {temporary ? (
+          <div className="grid gap-3">
+            <Input readOnly value={temporary} aria-label="Senha provisória" className="font-mono text-lg" />
+            <p className="text-sm text-muted-foreground">
+              Passe a senha em mãos ou por telefone, nunca por e-mail ou chat. No próximo login, a pessoa cria uma
+              senha só dela e depois digita o código do autenticador de sempre.
+            </p>
+          </div>
+        ) : (
+          <form id="senha-provisoria" onSubmit={generate} className="grid gap-3">
+            <p className="text-sm text-muted-foreground">
+              A senha atual de {person.name} deixa de valer na hora, e as sessões abertas dela são encerradas. O
+              autenticador e os computadores liberados continuam.
+            </p>
+            {needsCode && (
+              <Field label="Seu código do autenticador *" id="senha-code" hint="Para confirmar que é você.">
+                <Input
+                  id="senha-code"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  value={code}
+                  onChange={(event) => setCode(event.target.value)}
+                />
+              </Field>
+            )}
+            <FormError message={error} />
+          </form>
+        )}
+        <DialogFooter>
+          {temporary ? (
+            <>
+              <Button variant="outline" onClick={copy}>
+                Copiar senha
+              </Button>
+              <Button onClick={onClose}>Fechar</Button>
+            </>
+          ) : (
+            <>
+              <Button type="button" variant="outline" disabled={submitting} onClick={onClose}>
+                Voltar
+              </Button>
+              <Button type="submit" form="senha-provisoria" disabled={submitting || (needsCode && !code.trim())}>
+                {submitting ? "Gerando…" : "Gerar senha provisória"}
+              </Button>
+            </>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>
