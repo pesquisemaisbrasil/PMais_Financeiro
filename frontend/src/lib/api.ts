@@ -596,6 +596,9 @@ export interface PersonRow {
   canEditCompanies: boolean;
   /** Só o super admin muda o nível, entre Usuário e Admin, e não o próprio (07/12). */
   canChangeRole: boolean;
+  /** Senha (revisão de 07/12): quem redefine vê todas as empresas da pessoa; a de quem ainda não tem autenticador, só
+   * o super admin. */
+  canResetPassword: boolean;
 }
 
 export interface PeopleList {
