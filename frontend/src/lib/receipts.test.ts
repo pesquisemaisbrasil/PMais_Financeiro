@@ -92,6 +92,9 @@ describe("abas da conferência", () => {
     expect(tabOf(row({ group: "duplicado", reconcileStatus: null }))).toBe("erros");
     expect(tabOf(row({ status: "descartado" }))).toBe("descartados");
     expect(tabOf(row({ status: "pago", reconcileStatus: null }))).toBe("batem");
+    // a baixa desfeita pelo Connect continua junto dos que bateram (fase 4)
+    expect(tabOf(row({ status: "desfeito", group: "fora_do_projeto", reconcileStatus: null }))).toBe("batem");
+    expect(tabOf(row({ status: "devolvido", reconcileStatus: null }))).toBe("batem");
   });
 
   it("conta por aba", () => {
