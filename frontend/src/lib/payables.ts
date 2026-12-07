@@ -242,6 +242,72 @@ export interface Payment {
   /** Quem lançou a baixa e quando (03/12/2026). */
   createdByName: string;
   createdAt: string;
+  /**
+   * Baixa por comprovante na conta Do Connect (fase 4): a referência e o estado lá, e o do último pedido para desfazer
+   * (pendente_envio, enviada, aplicada, recusada). `canUndo`: o Connect aplicou e não há pedido aberto.
+   */
+  connectRef?: string | null;
+  connectStatus?: string | null;
+  reversalStatus?: string | null;
+  reversalMessage?: string | null;
+  canUndo?: boolean;
+}
+
+export type UndoReason = "bank_reversal" | "wrong_match";
+
+/**
+ * A baixa se estorna aqui (Estornar e Pix devolvido)? Na conta Do Connect, só a que o Connect recusou ou que não veio
+ * dele: a que ele aplicou (ou ainda pode aplicar) só se desfaz por lá, com Desfazer baixa (07/12).
+ */
+export function reversibleHere(payment: Pick<Payment, "kind" | "reversed" | "connectStatus">, fromConnect: boolean) {
+  if (payment.kind !== "pagamento" || payment.reversed) return false;
+  return !fromConnect || !payment.connectStatus || payment.connectStatus === "recusada";
+}
+
+/**
+ * O que o pedido para desfazer deu: `aplicada` (o Connect desfez, e aqui virou estorno ou Pix devolvido),
+ * `pendente_envio`/`enviada` (esperando o Connect), `recusada` ou `periodo_fechado` (desfeita lá, com o mês fechado aqui).
+ */
+export interface UndoResult {
+  status: "aplicada" | "pendente_envio" | "enviada" | "recusada" | "periodo_fechado";
+  message: string;
+}
+
+/** Os dois motivos que o Connect aceita para desfazer uma baixa, em palavras da equipe. */
+export const UNDO_REASONS: { value: UndoReason; label: string; hint: string }[] = [
+  {
+    value: "bank_reversal",
+    label: "O banco devolveu o Pix",
+    hint: "O dinheiro voltou para a conta. Fica registrado como Pix devolvido, no dia em que voltou.",
+  },
+  {
+    value: "wrong_match",
+    label: "Baixa na pessoa ou nas entrevistas erradas",
+    hint: "O Pix foi casado errado. A baixa vira estorno hoje, e o mesmo Pix pode ser usado de novo.",
+  },
+];
+
+/** Em que pé está a baixa no Connect, para a etiqueta da aba Baixas. Nulo quando não é baixa do Connect. */
+export function connectPaymentLabel(
+  payment: Pick<Payment, "connectStatus" | "reversalStatus">
+): { text: string; tone: "verde" | "ambar" | "vermelho" | "cinza" } | null {
+  if (payment.reversalStatus === "pendente_envio" || payment.reversalStatus === "enviada") {
+    return { text: "Desfazendo no Connect", tone: "ambar" };
+  }
+  switch (payment.connectStatus) {
+    case "aplicada":
+      return { text: "Baixa aplicada no Connect", tone: "verde" };
+    case "desfeita":
+      return { text: "Baixa desfeita no Connect", tone: "cinza" };
+    // recusada: a baixa daqui ficou, e Divergências mostra o motivo
+    case "recusada":
+      return { text: "Recusada pelo Connect", tone: "vermelho" };
+    case "pendente_envio":
+    case "enviada":
+      return { text: "Aguardando o Connect", tone: "ambar" };
+    default:
+      return null;
+  }
 }
 
 export interface PayableEvent {

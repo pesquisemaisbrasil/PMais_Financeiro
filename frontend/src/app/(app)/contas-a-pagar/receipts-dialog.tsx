@@ -88,7 +88,14 @@ function situationText(row: ReceiptRow): string {
 function Situation({ row }: { row: ReceiptRow }) {
   const text = situationText(row);
   if (row.payment) {
-    const color = row.payment === "aplicada" ? "verde" : row.payment === "recusada" ? "vermelho" : "ambar";
+    const color =
+      row.payment === "aplicada"
+        ? "verde"
+        : row.payment === "recusada"
+          ? "vermelho"
+          : row.payment === "desfeita"
+            ? "cinza"
+            : "ambar";
     return (
       <div className="flex flex-col gap-1">
         <Tag color={color}>{text}</Tag>

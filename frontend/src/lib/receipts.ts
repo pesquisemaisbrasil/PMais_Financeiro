@@ -14,7 +14,8 @@ export interface ReceiptRow {
   id: number;
   page: number;
   group: ReceiptGroup;
-  status: "pendente" | "pago" | "descartado";
+  /** desfeito / devolvido: a baixa foi desfeita pelo Connect; no devolvido, o banco devolveu o Pix. */
+  status: "pendente" | "pago" | "descartado" | "desfeito" | "devolvido";
   name: string | null;
   interviewerId: number | null;
   keyMasked: string | null;
@@ -24,7 +25,7 @@ export interface ReceiptRow {
   reconcileStatus: "bate" | "pago_a_mais" | "nao_fecha" | null;
   itemsToPay: number;
   message: string | null;
-  payment: "aguardando_connect" | "aplicada" | "recusada" | null;
+  payment: "aguardando_connect" | "aplicada" | "recusada" | "desfeita" | null;
   paymentMessage: string | null;
 }
 
@@ -126,10 +127,10 @@ export const RECEIPT_TABS: { id: ReceiptTab; label: string }[] = [
   { id: "descartados", label: "Descartados" },
 ];
 
-/** Em qual aba o comprovante aparece. Quem já foi pago fica em "Batem". */
+/** Em qual aba o comprovante aparece. Quem já foi pago fica em "Batem", mesmo com a baixa desfeita depois. */
 export function tabOf(row: ReceiptRow): ReceiptTab {
   if (row.status === "descartado") return "descartados";
-  if (row.status === "pago") return "batem";
+  if (row.status === "pago" || row.status === "desfeito" || row.status === "devolvido") return "batem";
   switch (row.group) {
     case "fora_do_projeto":
       return "fora";
@@ -175,6 +176,7 @@ export const PAYMENT_LABELS: Record<NonNullable<ReceiptRow["payment"]>, string> 
   aguardando_connect: "Aguardando o Connect",
   aplicada: "Baixa aplicada",
   recusada: "Recusada pelo Connect",
+  desfeita: "Baixa desfeita",
 };
 
 // ---- Dividir o PDF no navegador ----
