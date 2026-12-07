@@ -594,12 +594,16 @@ export interface PersonRow {
   /** As empresas que a pessoa vê; nulo é todas. */
   companyIds: number[] | null;
   canEditCompanies: boolean;
+  /** Só o super admin muda o nível, entre Usuário e Admin, e não o próprio (07/12). */
+  canChangeRole: boolean;
 }
 
 export interface PeopleList {
   screens: { id: string; label: string }[];
   companies: { id: number; name: string }[];
   people: PersonRow[];
+  /** Só o super admin cadastra pessoas (07/12). */
+  canAddPeople: boolean;
 }
 
 export interface DemandRow {
@@ -626,12 +630,30 @@ export function setPersonScreens(id: number, blocked: string[]): Promise<PersonR
   return send<PersonRow>(`/admin/pessoas/${id}/telas`, "PUT", { blocked });
 }
 
-/** As empresas que a pessoa vê (nulo = todas). */
 /** Acessos: gera a senha provisória de quem esqueceu, mostrada uma vez (o banco guarda só o hash). */
 export function resetPersonPassword(id: number, code: string): Promise<{ temporaryPassword: string }> {
   return send<{ temporaryPassword: string }>(`/admin/pessoas/${id}/senha`, "POST", { code });
 }
 
+/** Os níveis que a tela cadastra e muda; o super admin continua no comando do servidor (07/12). */
+export type ScreenRole = "financeiro" | "admin";
+
+/** Cadastrar pessoa (só o super admin, 07/12): devolve a senha provisória, mostrada uma vez. */
+export function addPerson(person: {
+  name: string;
+  email: string;
+  role: ScreenRole;
+  code: string;
+}): Promise<{ person: PersonRow; temporaryPassword: string }> {
+  return send<{ person: PersonRow; temporaryPassword: string }>("/admin/pessoas", "POST", person);
+}
+
+/** Mudar o nível entre Usuário e Admin (só o super admin, 07/12). */
+export function setPersonRole(id: number, role: ScreenRole, code: string): Promise<PersonRow> {
+  return send<PersonRow>(`/admin/pessoas/${id}/nivel`, "PUT", { role, code });
+}
+
+/** As empresas que a pessoa vê (nulo = todas). */
 export function setPersonCompanies(id: number, companyIds: number[] | null): Promise<PersonRow> {
   return send<PersonRow>(`/admin/pessoas/${id}/empresas`, "PUT", { companyIds });
 }
