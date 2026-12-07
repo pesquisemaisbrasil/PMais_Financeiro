@@ -11,7 +11,14 @@ Contrato de login, sessão, MFA, papéis, permissões finas e trilha de auditori
   - a conta é achada pelo **identificador fixo** da pessoa no provedor (`sub` no Google; `tid` + `oid` na Microsoft), guardado em `sso_identities` no primeiro login. O e-mail só liga a conta nesse primeiro login: depois, e-mail trocado no provedor não muda a conta, e outra pessoa com o e-mail antigo não entra;
   - a Microsoft fica limitada à empresa (`MICROSOFT_TENANT_ID`), e o Google exige e-mail verificado;
   - sem as chaves do provedor, o botão continua na tela e avisa que ainda não está disponível.
-- **Não há cadastro público:** a conta nasce com `backend/scripts/create_user.py` até existir a tela de usuários.
+- **Não há cadastro público:** quem cadastra é o super admin, em Acessos (abaixo). No servidor, `backend/scripts/create_user.py` (`make conta`) continua, e é como nasce o primeiro super admin.
+- **Cadastrar pessoas e definir o nível** (07/12/2026, pedido do Bruno: "só super admins podem cadastrar novos usuários"): em **Acessos → Pessoas e telas**, só o super admin vê **Cadastrar pessoa** e o botão **Nível** de cada linha.
+  - O cadastro pede nome, e-mail e nível (**Usuário** ou **Admin**) e o código do autenticador de quem cadastra. O e-mail fica em minúsculas, e o de uma conta que já existe, também desativada, é recusado.
+  - O sistema gera uma **senha provisória** (12 caracteres, sem letras e números que se confundem), mostrada **uma vez só**, para o super admin passar em mãos ou por telefone. O primeiro login pede a senha da pessoa (tela "Crie a sua senha") e depois o cadastro do autenticador, como a senha inicial do `make conta`.
+  - A pessoa nova começa com todas as telas e todas as empresas: o super admin ajusta em **Telas** e **Empresas** antes de passar a senha.
+  - O **Nível** muda entre Usuário e Admin, com o código do autenticador, e vale no próximo clique da pessoa; as telas e as empresas dela continuam como estavam. Ninguém muda o próprio nível nem o de um super admin.
+  - **Super admin não nasce nem é dado pela tela:** continua só pelo comando do servidor (`make definir-nivel`).
+  - Cada cadastro e cada troca ficam no histórico (`record_events`, `userCreated` e `userRole`: quem fez, quem, de qual para qual nível) e no registro de acesso da pessoa (`login_events`, `account_created` e `role_changed`, sem contar como erro de login).
 - **Senha inicial de primeiro acesso** (pedido do Bruno, 25/11/2026): a conta da equipe nasce com uma senha inicial (`create_user.py --primeiro-acesso`, ou `make conta` no servidor), que vale só para o primeiro login:
   - depois da senha inicial, a tela **"Crie a sua senha"** pede a senha nova duas vezes, com a mesma regra de força de sempre, e diz para anotá-la num lugar seguro;
   - `POST /auth/token` devolve `password_change_required`, e `POST /auth/password/initial`, com o token parcial, troca a senha e devolve um token parcial novo;
@@ -55,7 +62,7 @@ Contrato de login, sessão, MFA, papéis, permissões finas e trilha de auditori
 - **Papéis** (três níveis desde 19/11/2026, [ADR 0023](../architecture/adr/0023-tres-niveis-de-acesso-e-telas-por-pessoa.md)):
   - `financeiro` (na tela, **Usuário**): usuário principal; não libera computador nem bloqueia tela;
   - `admin`: tudo, mais liberar computadores, **bloquear telas dos usuários** (Acessos > Pessoas e telas), usuários, contas de serviço e a tela "Auditoria";
-  - `superadmin` (**Super admin**): tudo do admin, mais bloquear telas de admin e a tela **Demandas** ([demandas](demandas.md)). Provisório, até o fim do desenvolvimento.
+  - `superadmin` (**Super admin**): tudo do admin, mais bloquear telas de admin, **cadastrar pessoas e mudar o nível** (Usuário ou Admin, desde 07/12) e a tela **Demandas** ([demandas](demandas.md)). Provisório, até o fim do desenvolvimento.
 - **Telas bloqueadas por pessoa:** Contas a pagar, Contas a receber, Conferência bancária, Divergências, Relatório do projeto e Cadastros. A tela bloqueada some do menu, não abre pelo endereço ("Tela não liberada") e a API recusa (403). Início, busca, avisos e Abrir demanda ficam para todos.
 - **Permissões finas** por usuário, em `user_permissions`: `confirm_payment`, `download_payment_sheet` e `manage_service_clients`. Por padrão, `financeiro` tem as duas primeiras e `admin` tem todas.
 - **Tela "Auditoria"** (só admin): linha do tempo com filtro por usuário, lote, projeto, tipo e período, por cursor.
@@ -100,6 +107,16 @@ Contrato de login, sessão, MFA, papéis, permissões finas e trilha de auditori
 | Admin redefine a senha de outro admin, ou alguém a de um super admin | 409 | Você não pode redefinir a senha desta pessoa |
 | Redefinir a senha com o código do autenticador errado | 422 | Código de verificação inválido |
 | Quem não é admin pede para redefinir uma senha | 403 | (padrão das rotas de admin) |
+| Admin ou usuário cadastra pessoa ou muda um nível | 403 | Só o super admin cadastra pessoas e muda o nível |
+| Cadastrar com o e-mail de uma conta que já existe (também desativada, e em maiúsculas) | 409 | Já existe uma pessoa com este e-mail |
+| Cadastrar sem nome | 422 | Informe o nome da pessoa |
+| Nome com mais de 120 caracteres | 422 | O nome pode ter até 120 caracteres |
+| E-mail sem @ ou sem domínio | 422 | E-mail inválido |
+| Cadastrar ou mudar para Super admin, ou um nível que não existe | 422 | Escolha o nível: Usuário ou Admin |
+| Cadastrar ou mudar o nível com o código do autenticador errado | 422 | Código de verificação inválido |
+| Mudar o próprio nível | 409 | Peça a outro super admin para mudar o seu nível |
+| Mudar o nível de um super admin | 409 | O nível de um super admin só muda pelo comando do servidor |
+| Mudar o nível de quem não existe ou está inativo | 404 | Pessoa não encontrada |
 | E-mail ou senha errados, ou conta desativada | 401 | E-mail ou senha incorretos |
 | Conta desativada com token de acesso ainda válido | 401 | (padrão do login) |
 | Código MFA errado ou token parcial vencido | 401 | Código de verificação inválido |
@@ -135,6 +152,8 @@ Contrato de login, sessão, MFA, papéis, permissões finas e trilha de auditori
 
 ## Critérios de aceite
 
+- [x] Só o super admin cadastra pessoa: a senha provisória sai uma vez, a pessoa entra com ela e o sistema pede a senha dela antes do autenticador; e-mail repetido, e-mail inválido, nome vazio, Super admin e código errado são recusados sem cadastrar nada (`test_add_people.py`, E2E `cadastrar-pessoas.spec.ts`).
+- [x] Só o super admin muda o nível, entre Usuário e Admin, e vale no próximo clique; o próprio e o de um super admin são recusados, e o admin não vê os botões (`test_add_people.py`, E2E `cadastrar-pessoas.spec.ts`).
 - [x] Esqueci minha senha avisa quem pode redefinir, sem dizer se o e-mail existe e sem repetir o aviso na mesma hora (`test_forgetting_the_password_warns_who_can_reset_it_and_says_nothing_else`).
 - [x] Em Acessos, a senha provisória sai uma vez, a esquecida deixa de valer e o próximo login pede a senha nova; código errado, a própria senha e a de quem o admin não pode mexer são recusados (`test_password_reset.py`, E2E `recuperar-senha.spec.ts`).
 - [x] O primeiro login de um usuário novo cai no cadastro do MFA e não chega a nenhuma outra tela antes disso.
@@ -161,6 +180,13 @@ Contrato de login, sessão, MFA, papéis, permissões finas e trilha de auditori
 - Referência no Connect: `api/auth.py`, `services/auth.py`, `core/permissions.py`, `services/audit.py`
 
 ## Ajustes
+
+- 2026-12-07 (**cadastrar pessoas e definir o nível pela tela**, pedido do Bruno: "eu quero fazer um jeito para cadastrar novos usuários e que eu possa definir os níveis de usuário deles" e "só super admins podem cadastrar novos usuários"). Muda o que estava no Ajuste de 19/11 ("não há tela para trocar nível"). Detalhes resolvidos do jeito mais seguro:
+  - a tela dá só **Usuário** e **Admin**, como o `make conta` (que só aceita esses dois); o super admin é provisório e continua só pelo `make definir-nivel`;
+  - a conta nasce com **senha provisória gerada pelo sistema**, como na redefinição de 06/12, e não com uma senha digitada pelo super admin: ninguém escolhe a senha de outra pessoa, e ela aparece uma vez só;
+  - cadastrar e mudar o nível pedem o código do autenticador de quem faz, como Senha e Confirmar baixa; trocar telas e empresas continua sem código;
+  - o e-mail de uma conta desativada também é recusado: reativar não é cadastrar de novo (não há reativação pela tela);
+  - a regra "não rebaixar o último admin" não se aplica pela tela: quem rebaixa é sempre um super admin, que continua com tudo.
 
 - 2026-12-06 (**recuperar a senha esquecida**, pedido e decisão do Bruno): entre o pedido no login com o admin, a troca sozinha com o autenticador e o link por e-mail, o Bruno escolheu **pedido no login + admin**. Não depende de e-mail (o Financeiro ainda não manda) e mantém uma pessoa conferindo quem pediu. O pedido fica em `login_events` (`password_reset_requested`, sem e-mail nem IP, não conta como erro de login) e a redefinição em `login_events` (`password_reset`) e no histórico de Acessos (`record_events`, `userPassword`: quem redefiniu a de quem).
 
