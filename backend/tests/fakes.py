@@ -1,6 +1,7 @@
 """O P+ Connect simulado: nos testes do Financeiro ele nunca é o de verdade."""
 
-from datetime import UTC, datetime
+from dataclasses import replace
+from datetime import UTC, date, datetime
 
 from schemas.connect_contract import (
     BalanceRow,
@@ -21,6 +22,7 @@ from services.connect_gateway import (
     KeyMatch,
     PaymentApplied,
     PaymentOrder,
+    PaymentReversed,
     SheetPerson,
 )
 
@@ -35,6 +37,12 @@ class FakeConnect:
     - `lose_request`: o próximo `create_payment` nem chega ao Connect (timeout).
     - `writes_enabled`: False simula a escrita travada antes da virada.
     - `sheet`: a folha do Connect com a chave completa, por pessoa; `sheet_limited` responde 429.
+    - Desfazer baixa (fase 4): `reverse_refuse` recusa com esse código; `reverse_lose_response` e
+      `reverse_lose_request` como na baixa; `reverse_down` deixa só o desfazer fora do ar;
+      `reverse_timeouts` é quantos pedidos seguidos não chegam (timeout); `reverse_in_progress`
+      responde 409 `idempotency_conflict`, como o Connect com o mesmo pedido ainda em andamento.
+    - Como o Connect (`_e2e_in_use`), o mesmo Pix não paga duas vezes enquanto a baixa dele vale:
+      `duplicate_e2e`. Depois de desfeita, o ID fica livre.
     """
 
     writes_enabled = True
@@ -82,6 +90,18 @@ class FakeConnect:
         self.sheet_limited = False
         self.sheet_refused: str | None = None
         self.sheet_calls: list[tuple[int, list[int], int, str]] = []
+        # desfazer baixa (fase 4): cada pedido (ref, chave, motivo, dia, nota, quem) e a resposta
+        # guardada por chave, como o Connect faz com o Idempotency-Key
+        self.reversals: list[tuple[str, str, str, date, str, int]] = []
+        self.reversed_by_key: dict[str, PaymentReversed] = {}
+        self.reverse_refuse: str | None = None
+        self.reverse_lose_response = False
+        self.reverse_lose_request = False
+        self.reverse_down = False
+        self.reverse_timeouts = 0
+        self.reverse_in_progress = False
+        # o Pix (e2eId) de cada baixa, para o `duplicate_e2e`
+        self.e2e_of: dict[str, str] = {}
 
     def _check(self) -> None:
         if self.down:
@@ -166,6 +186,12 @@ class FakeConnect:
             raise ConnectTimeout
         if self.refuse:
             raise ConnectRefused(self.refuse)
+        if order.payment_ref not in self.applied and any(
+            e2e == order.e2e_id and self.applied[ref].status == "applied"
+            for ref, e2e in self.e2e_of.items()
+        ):
+            raise ConnectRefused("duplicate_e2e")
+        self.e2e_of.setdefault(order.payment_ref, order.e2e_id)
         # o mesmo Idempotency-Key devolve o que já foi aplicado, sem aplicar de novo
         done = self.applied.setdefault(
             order.payment_ref,
@@ -183,6 +209,52 @@ class FakeConnect:
         if self.payment_down:
             raise ConnectUnavailable
         return self.applied.get(payment_ref)
+
+    def reverse_payment(
+        self,
+        payment_ref: str,
+        *,
+        idempotency_key: str,
+        reason: str,
+        reversed_on: date,
+        note: str,
+        confirmed_by_user_id: int,
+        approved_by_user_id: int | None = None,
+    ) -> PaymentReversed:
+        self._check()
+        if not self.writes_enabled:
+            raise ConnectWritesOff
+        if self.payment_down or self.reverse_down:
+            raise ConnectUnavailable
+        self.reversals.append(
+            (payment_ref, idempotency_key, reason, reversed_on, note, confirmed_by_user_id)
+        )
+        if self.reverse_lose_request:
+            self.reverse_lose_request = False
+            raise ConnectTimeout
+        if self.reverse_timeouts > 0:
+            self.reverse_timeouts -= 1
+            raise ConnectTimeout
+        if self.reverse_in_progress:
+            raise ConnectRefused("idempotency_conflict")
+        if self.reverse_refuse:
+            raise ConnectRefused(self.reverse_refuse)
+        # a mesma chave devolve a mesma resposta, sem desfazer de novo
+        if idempotency_key in self.reversed_by_key:
+            return self.reversed_by_key[idempotency_key]
+        paid = self.applied.get(payment_ref)
+        if paid is None:
+            raise ConnectRefused("not_found")
+        if paid.status == "reversed":
+            raise ConnectRefused("not_reversible")
+        now = datetime.now(UTC)
+        self.applied[payment_ref] = replace(paid, status="reversed", reversed_at=now)
+        done = PaymentReversed(payment_ref, list(paid.interview_ids), now, list(paid.advance_ids))
+        self.reversed_by_key[idempotency_key] = done
+        if self.reverse_lose_response:
+            self.reverse_lose_response = False
+            raise ConnectTimeout
+        return done
 
     def payment_sheet_keys(
         self,
