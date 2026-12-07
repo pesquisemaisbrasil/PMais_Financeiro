@@ -4,8 +4,9 @@ Uso:
     python scripts/definir_nivel.py --email ana@pesquisemais.com.br --nivel superadmin
 
 Os níveis são `financeiro` (usuário), `admin` e `superadmin` (core/permissions.py). O super admin é
-provisório, até o fim do desenvolvimento (Bruno, 19/11/2026); não há tela para trocar nível. Fica em
-login_events como `role_changed_server`.
+provisório, até o fim do desenvolvimento (Bruno, 19/11/2026), e só se dá por aqui: desde 07/12, o
+super admin muda entre Usuário e Admin também pela tela Acessos. Fica em login_events como
+`role_changed_server`.
 """
 
 import argparse

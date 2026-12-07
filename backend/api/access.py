@@ -18,7 +18,7 @@ from api import attachment_http
 from api.batches import check_code
 from api.payables import READ_LIMIT, WRITE_LIMIT, DbSession, FinanceUser, _handle, _in_transaction
 from core.limiter import limiter
-from core.permissions import require_admin, require_superadmin
+from core.permissions import SUPERADMIN, require_admin, require_superadmin
 from models.user import User
 from schemas.access import (
     CompaniesIn,
@@ -26,7 +26,10 @@ from schemas.access import (
     PasswordResetIn,
     PasswordResetOut,
     PeopleOut,
+    PersonCreatedOut,
+    PersonIn,
     PersonOut,
+    RoleIn,
     ScreensIn,
 )
 from services import demands, people
@@ -45,8 +48,16 @@ def superadmin_user(user: Annotated[User, Depends(get_current_user)]) -> User:
     return user
 
 
+def people_superadmin(user: Annotated[User, Depends(get_current_user)]) -> User:
+    """Cadastrar pessoa e mudar o nível: só o super admin (Bruno, 07/12/2026)."""
+    if user.role != SUPERADMIN:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, people.ONLY_SUPERADMIN)
+    return user
+
+
 AdminUser = Annotated[User, Depends(admin_user)]
 SuperAdminUser = Annotated[User, Depends(superadmin_user)]
+PeopleSuperAdmin = Annotated[User, Depends(people_superadmin)]
 
 
 @router.get(
@@ -115,6 +126,44 @@ def reset_person_password(
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Pessoa não encontrada") from exc
         raise
     return {"temporaryPassword": temporary}
+
+
+@router.post(
+    "/admin/pessoas",
+    response_model=PersonCreatedOut,
+    status_code=status.HTTP_201_CREATED,
+    description="Cadastra uma pessoa com nível Usuário ou Admin (só o super admin) e devolve uma "
+    "senha provisória, mostrada uma vez, que ela troca no primeiro login. Pede o código do "
+    "autenticador de quem cadastra",
+)
+@limiter.limit("10/minute")
+def add_person(
+    request: Request, body: PersonIn, db: DbSession, user: PeopleSuperAdmin
+) -> dict[str, Any]:
+    check_code(db, user, body.code)
+    row, temporary = _in_transaction(
+        db, lambda: people.create_person(db, body.name, body.email, body.role, user)
+    )
+    return {"person": row, "temporaryPassword": temporary}
+
+
+@router.put(
+    "/admin/pessoas/{person_id}/nivel",
+    response_model=PersonOut,
+    description="Muda o nível da pessoa entre Usuário e Admin (só o super admin, não o próprio "
+    "nem o de outro super admin). Pede o código do autenticador. Vale no próximo clique dela",
+)
+@limiter.limit("10/minute")
+def set_person_role(
+    request: Request, person_id: int, body: RoleIn, db: DbSession, user: PeopleSuperAdmin
+) -> dict[str, Any]:
+    check_code(db, user, body.code)
+    try:
+        return _in_transaction(db, lambda: people.set_role(db, person_id, body.role, user))
+    except HTTPException as exc:
+        if exc.status_code == status.HTTP_404_NOT_FOUND:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Pessoa não encontrada") from exc
+        raise
 
 
 @router.post(
