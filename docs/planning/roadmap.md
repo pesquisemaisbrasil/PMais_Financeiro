@@ -135,10 +135,10 @@ Pedido do Bruno ([spec](../specs/acesso-e-auditoria.md), Ajustes de 07/12): "um 
 **Como testar:**
 
 1. Entre como super admin, abra **Acessos → Pessoas e telas** e clique em **Cadastrar pessoa**.
-2. Preencha nome, e-mail e nível, digite o seu código do autenticador e clique em **Cadastrar**. Copie a senha provisória (ela só aparece agora). Com um e-mail que já tem conta, a tela responde "Já existe uma pessoa com este e-mail".
-3. Na linha da pessoa nova, clique em **Nível**, troque para Admin, digite o próximo código e **Salvar nível**: a etiqueta muda na hora.
+2. Preencha nome, e-mail e nível, digite o seu código do autenticador e clique em **Cadastrar**. Copie a senha provisória (ela só aparece agora). Com um e-mail que já tem conta, a tela responde "Já existe uma pessoa com este e-mail", e o código não é gasto. A janela da senha não fecha com Esc nem com clique fora: só com **Fechar**.
+3. Na linha da pessoa nova, clique em **Nível**: a janela diz o nível de hoje. Troque para Admin, digite o próximo código e clique em **Mudar para Admin**: a etiqueta muda na hora. Rebaixar o único admin é recusado.
 4. Entre como a pessoa com a senha provisória: o sistema pede uma senha só dela e depois o cadastro do autenticador.
-5. Entre como admin: a lista aparece, mas sem **Cadastrar pessoa** e sem **Nível**. Testes: `pytest tests/test_add_people.py` e `npx playwright test e2e/cadastrar-pessoas.spec.ts`.
+5. Entre como admin: a lista aparece, sem **Cadastrar pessoa** e sem **Nível**, com o aviso "Só o super admin cadastra pessoas e muda o nível". Quem entrou sem autenticador vê, nas três janelas, que precisa cadastrá-lo (revisão de 07/12). Testes: `pytest tests/test_add_people.py` e `npx playwright test e2e/cadastrar-pessoas.spec.ts`.
 
 ## Recuperar a senha esquecida (06/12/2026)
 
@@ -147,8 +147,8 @@ Pedido e decisão do Bruno ([spec](../specs/acesso-e-auditoria.md), Ajustes de 0
 **Como testar:**
 
 1. Na tela de login, **Esqueci minha senha**, digite o e-mail de um usuário e **Pedir senha nova**: a tela confirma sem dizer se o e-mail existe.
-2. Entre como admin: o sino mostra "Fulano pediu uma senha nova", que abre Acessos.
-3. Em **Pessoas e telas**, na linha da pessoa, **Senha**: digite o seu código do autenticador e **Gerar senha provisória**. Copie a senha (ela só aparece agora).
+2. Entre como admin: o sino mostra "Pedido de senha nova para Fulano, feito na tela de login", que abre Acessos. O e-mail já digitado no login vem preenchido no pedido.
+3. Em **Pessoas e telas**, na linha da pessoa, **Senha**: digite o seu código do autenticador e **Gerar senha provisória**. Copie a senha (ela só aparece agora). O botão não aparece para quem ainda não tem autenticador (só o super admin redefine) nem para quem vê empresas que você não vê.
 4. Entre como a pessoa com a senha provisória: o sistema pede uma senha nova e depois o código do autenticador de sempre. A senha antiga não entra mais.
 5. Testes: `pytest tests/test_password_reset.py` e `npx playwright test e2e/recuperar-senha.spec.ts`.
 

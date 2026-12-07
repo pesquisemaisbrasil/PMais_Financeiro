@@ -11,12 +11,12 @@ Contrato de login, sessão, MFA, papéis, permissões finas e trilha de auditori
   - a conta é achada pelo **identificador fixo** da pessoa no provedor (`sub` no Google; `tid` + `oid` na Microsoft), guardado em `sso_identities` no primeiro login. O e-mail só liga a conta nesse primeiro login: depois, e-mail trocado no provedor não muda a conta, e outra pessoa com o e-mail antigo não entra;
   - a Microsoft fica limitada à empresa (`MICROSOFT_TENANT_ID`), e o Google exige e-mail verificado;
   - sem as chaves do provedor, o botão continua na tela e avisa que ainda não está disponível.
-- **Não há cadastro público:** quem cadastra é o super admin, em Acessos (abaixo). No servidor, `backend/scripts/create_user.py` (`make conta`) continua, e é como nasce o primeiro super admin.
+- **Não há cadastro público:** quem cadastra é o super admin, em Acessos (abaixo). No servidor, `backend/scripts/create_user.py` (`make conta`, só Usuário ou Admin) continua; o primeiro super admin nasce com `make conta` seguido de `make definir-nivel`.
 - **Cadastrar pessoas e definir o nível** (07/12/2026, pedido do Bruno: "só super admins podem cadastrar novos usuários"): em **Acessos → Pessoas e telas**, só o super admin vê **Cadastrar pessoa** e o botão **Nível** de cada linha.
-  - O cadastro pede nome, e-mail e nível (**Usuário** ou **Admin**) e o código do autenticador de quem cadastra. O e-mail fica em minúsculas, e o de uma conta que já existe, também desativada, é recusado.
+  - O cadastro pede nome, e-mail e nível (**Usuário** ou **Admin**) e o código do autenticador de quem cadastra. O e-mail fica em minúsculas, e o de uma conta que já existe, também desativada (com mensagem própria), é recusado.
   - O sistema gera uma **senha provisória** (12 caracteres, sem letras e números que se confundem), mostrada **uma vez só**, para o super admin passar em mãos ou por telefone. O primeiro login pede a senha da pessoa (tela "Crie a sua senha") e depois o cadastro do autenticador, como a senha inicial do `make conta`.
   - A pessoa nova começa com todas as telas e todas as empresas: o super admin ajusta em **Telas** e **Empresas** antes de passar a senha.
-  - O **Nível** muda entre Usuário e Admin, com o código do autenticador, e vale no próximo clique da pessoa; as telas e as empresas dela continuam como estavam. Ninguém muda o próprio nível nem o de um super admin.
+  - O **Nível** muda entre Usuário e Admin, com o código do autenticador, e vale no próximo clique da pessoa; as telas e as empresas dela continuam como estavam. A janela mostra o nível de hoje, e o botão diz para qual muda. Ninguém muda o próprio nível nem o de um super admin, e o último admin ativo não é rebaixado (Regra 5).
   - **Super admin não nasce nem é dado pela tela:** continua só pelo comando do servidor (`make definir-nivel`).
   - Cada cadastro e cada troca ficam no histórico (`record_events`, `userCreated` e `userRole`: quem fez, quem, de qual para qual nível) e no registro de acesso da pessoa (`login_events`, `account_created` e `role_changed`, sem contar como erro de login).
 - **Senha inicial de primeiro acesso** (pedido do Bruno, 25/11/2026): a conta da equipe nasce com uma senha inicial (`create_user.py --primeiro-acesso`, ou `make conta` no servidor), que vale só para o primeiro login:
@@ -25,7 +25,7 @@ Contrato de login, sessão, MFA, papéis, permissões finas e trilha de auditori
   - a senha nova não pode ser igual à inicial, e a inicial deixa de valer na hora;
   - depois, o login segue como o de qualquer conta nova: o cadastro do autenticador, os códigos de recuperação e o primeiro computador liberado sozinho;
   - antes da troca, nada abre, no servidor também: o cadastro do autenticador, o código e a sessão respondem 403.
-- **Recuperar a senha esquecida** (06/12/2026, decisão do Bruno): na tela de login, **Esqueci minha senha** pede o e-mail e avisa (no sino) quem pode redefinir a senha da pessoa: admins e super admins para a de um usuário, só super admins para a de um admin. A resposta é sempre a mesma, exista o e-mail ou não, e o mesmo pedido avisa uma vez por hora. Em **Acessos → Pessoas e telas**, o botão **Senha** gera uma senha provisória (12 caracteres, sem letras e números que se confundem), mostrada **uma vez só**, para o admin passar em mãos ou por telefone; pede o código do autenticador de quem redefine. A senha esquecida deixa de valer na hora, as sessões abertas da pessoa caem, e no próximo login ela cria a dela e digita o código do autenticador de sempre. Mesma regra das telas: admin redefine a de usuário, super admin também a de admin, ninguém a própria nem a de um super admin.
+- **Recuperar a senha esquecida** (06/12/2026, decisão do Bruno): na tela de login, **Esqueci minha senha** pede o e-mail e avisa (no sino) quem pode redefinir a senha da pessoa: admins e super admins para a de um usuário, só super admins para a de um admin. A resposta é sempre a mesma, exista o e-mail ou não, e o mesmo pedido avisa uma vez por hora. Em **Acessos → Pessoas e telas**, o botão **Senha** gera uma senha provisória (12 caracteres, sem letras e números que se confundem), mostrada **uma vez só**, para o admin passar em mãos ou por telefone; pede o código do autenticador de quem redefine. A senha esquecida deixa de valer na hora, as sessões abertas da pessoa caem, e no próximo login ela cria a dela e digita o código do autenticador de sempre. Mesma regra das telas: admin redefine a de usuário, super admin também a de admin, ninguém a própria nem a de um super admin. E mais (revisão de 07/12): quem vê só algumas empresas não redefine a de quem vê outras, e a de quem ainda não tem autenticador só o super admin redefine. O aviso do sino não afirma que foi a pessoa que pediu (o pedido é anônimo) e manda confirmar com ela por um canal conhecido; o de super admin aponta para o comando do servidor.
 - **Redefinir a senha pelo servidor** (26/11/2026): `make redefinir-senha EMAIL=...` (`backend/scripts/redefinir_senha.py`) continua, e é o caminho para a senha de um super admin. A senha nunca é mostrada: só o hash fica no banco.
   - o comando pede no terminal uma **senha provisória**, com a mesma regra de força, que o administrador passa à pessoa por um canal seguro;
   - a provisória entra no lugar da senha esquecida (que deixa de valer na hora) e marca `mustChangePassword`: o próximo login passa pela mesma tela **"Crie a sua senha"** da senha inicial, que diz "Sua senha foi redefinida", e a senha nova não pode ser igual à provisória;
@@ -73,8 +73,8 @@ Contrato de login, sessão, MFA, papéis, permissões finas e trilha de auditori
 2. Toda rota checa papel ou permissão como dependência na assinatura (`Depends(require_role(...))`), nunca com `if` solto.
 3. Recurso que a pessoa não deve saber que existe (lote de outro projeto, comprovante de outro lote) → **404**. **403** só quando ela sabe que existe, mas não pode agir.
 4. Desativar a conta revoga todos os refresh tokens dela.
-5. O último `admin` ativo não pode ser rebaixado nem desativado.
-6. Toda troca de papel ou de permissão grava `role_change_logs` (antes, depois, autor).
+5. O último `admin` ativo não pode ser rebaixado nem desativado (pela tela, desde 07/12; super admin não conta, porque é provisório).
+6. Toda troca de papel ou de permissão grava quem fez, o antes e o depois. Hoje isso fica em `record_events` (`userRole`, `userScreens`, `userCompanies`, `userPassword`, `userCreated`), no lugar do `role_change_logs` do desenho inicial (Ajuste de 07/12).
 7. **Auditoria append-only** (sem `UPDATE` nem `DELETE` pela aplicação; `REVOKE` na role do Postgres). O autor é FK com `RESTRICT`. As tabelas e o que cada uma grava:
 
 | Tabela | Grava |
@@ -106,9 +106,13 @@ Contrato de login, sessão, MFA, papéis, permissões finas e trilha de auditori
 | Redefinir a própria senha em Acessos | 409 | Para a sua senha, peça a outro administrador |
 | Admin redefine a senha de outro admin, ou alguém a de um super admin | 409 | Você não pode redefinir a senha desta pessoa |
 | Redefinir a senha com o código do autenticador errado | 422 | Código de verificação inválido |
+| Senha, Cadastrar pessoa ou Nível por quem não tem autenticador (entrou por Google ou Microsoft) | 403 | Para isso, cadastre o autenticador: ele pede o código de novo a cada vez |
+| Admin que vê só algumas empresas redefine a senha de quem vê outras | 409 | Essa pessoa vê empresas que você não vê: peça a quem vê todas |
+| Admin redefine a senha de quem ainda não tem autenticador | 409 | Essa pessoa ainda não tem autenticador: peça ao super admin para redefinir |
 | Quem não é admin pede para redefinir uma senha | 403 | (padrão das rotas de admin) |
 | Admin ou usuário cadastra pessoa ou muda um nível | 403 | Só o super admin cadastra pessoas e muda o nível |
-| Cadastrar com o e-mail de uma conta que já existe (também desativada, e em maiúsculas) | 409 | Já existe uma pessoa com este e-mail |
+| Cadastrar com o e-mail de uma conta ativa (também em maiúsculas) | 409 | Já existe uma pessoa com este e-mail |
+| Cadastrar com o e-mail de uma conta desativada | 409 | Esse e-mail é de uma conta desativada. Para usar de novo, peça a reativação pelo comando do servidor |
 | Cadastrar sem nome | 422 | Informe o nome da pessoa |
 | Nome com mais de 120 caracteres | 422 | O nome pode ter até 120 caracteres |
 | E-mail sem @ ou sem domínio | 422 | E-mail inválido |
@@ -117,6 +121,7 @@ Contrato de login, sessão, MFA, papéis, permissões finas e trilha de auditori
 | Mudar o próprio nível | 409 | Peça a outro super admin para mudar o seu nível |
 | Mudar o nível de um super admin | 409 | O nível de um super admin só muda pelo comando do servidor |
 | Mudar o nível de quem não existe ou está inativo | 404 | Pessoa não encontrada |
+| Rebaixar o último admin ativo para Usuário | 409 | Não é possível remover o último administrador |
 | E-mail ou senha errados, ou conta desativada | 401 | E-mail ou senha incorretos |
 | Conta desativada com token de acesso ainda válido | 401 | (padrão do login) |
 | Código MFA errado ou token parcial vencido | 401 | Código de verificação inválido |
@@ -162,7 +167,7 @@ Contrato de login, sessão, MFA, papéis, permissões finas e trilha de auditori
 - [ ] Gerar a planilha com chave completa pede o código MFA de novo.
 - [x] Desativar um usuário derruba a sessão dele no próximo refresh.
 - [x] Reapresentar um refresh já usado revoga a família inteira.
-- [ ] Rebaixar o único admin é recusado com 409.
+- [x] Rebaixar o único admin é recusado com 409 (`test_the_last_admin_is_not_demoted`). Desativar ainda não tem tela.
 - [ ] A tela Auditoria mostra criação, confirmação e cancelamento de lote e cada download de planilha, com autor.
 - [x] Teste de schema: nenhuma coluna de CPF nem de chave Pix em claro no banco do Financeiro (exceção: `payable_items.pix_masked`, a chave do respondente de incentivo já mascarada; veja o ADR 0004).
 - [ ] Toda rota tem teste sem token, com token expirado, com papel sem permissão e com conta inativa.
@@ -186,7 +191,15 @@ Contrato de login, sessão, MFA, papéis, permissões finas e trilha de auditori
   - a conta nasce com **senha provisória gerada pelo sistema**, como na redefinição de 06/12, e não com uma senha digitada pelo super admin: ninguém escolhe a senha de outra pessoa, e ela aparece uma vez só;
   - cadastrar e mudar o nível pedem o código do autenticador de quem faz, como Senha e Confirmar baixa; trocar telas e empresas continua sem código;
   - o e-mail de uma conta desativada também é recusado: reativar não é cadastrar de novo (não há reativação pela tela);
-  - a regra "não rebaixar o último admin" não se aplica pela tela: quem rebaixa é sempre um super admin, que continua com tudo.
+  - a regra "não rebaixar o último admin" vale pela tela (corrigido na revisão, abaixo).
+
+- 2026-12-07 (**revisão da entrega de senha e cadastro**, 3 revisores):
+  - **o autenticador é obrigatório** em Senha, Cadastrar pessoa e Nível: quem entrou por Google ou Microsoft sem ele recebe 403. A exceção da Q20 vale só para a baixa, como já dizia o Ajuste de 04/12 (`api/reauth.py`: `check_code` é o da baixa, `require_code` o das ações de admin);
+  - as recusas de dado (nome, e-mail, nível, e-mail repetido, a própria pessoa, o último admin) vêm **antes do código**, que não é gasto à toa num erro de digitação, como no Confirmar baixa;
+  - na redefinição, quem vê só algumas empresas não redefine a de quem vê outras (senão ganharia o acesso dela), e a de quem ainda não tem autenticador só o super admin redefine (quem segura a senha provisória cadastraria o próprio autenticador);
+  - o último admin ativo não é rebaixado (Regra 5), e a troca de nível fica em `record_events` (`userRole`), no lugar do `role_change_logs` da Regra 6;
+  - Esqueci minha senha grava o pedido também quando o e-mail não existe, para o tempo da resposta não dizer se a conta existe; o aviso tem título neutro ("Pedido de senha nova para…, feito na tela de login"), manda confirmar com a pessoa e indica o botão **Senha**; o de super admin aponta para `make redefinir-senha`;
+  - **limite conhecido:** depois de redefinir a senha, o token de acesso de quem já estava dentro continua valendo até vencer (15 min); só o refresh cai na hora. Já era assim no `make redefinir-senha`.
 
 - 2026-12-06 (**recuperar a senha esquecida**, pedido e decisão do Bruno): entre o pedido no login com o admin, a troca sozinha com o autenticador e o link por e-mail, o Bruno escolheu **pedido no login + admin**. Não depende de e-mail (o Financeiro ainda não manda) e mantém uma pessoa conferindo quem pediu. O pedido fica em `login_events` (`password_reset_requested`, sem e-mail nem IP, não conta como erro de login) e a redefinição em `login_events` (`password_reset`) e no histórico de Acessos (`record_events`, `userPassword`: quem redefiniu a de quem).
 
