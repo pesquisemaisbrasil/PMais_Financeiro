@@ -20,6 +20,7 @@ from api import connect_events as webhook
 from core import dispatcher
 from models.connect_event import ConnectFeedCursor, InboundEvent
 from models.connect_payable_item import ConnectPayableItem
+from models.payable import PayableItem
 from models.project_ref import ProjectRef
 from models.receipt import PaymentReceipt, PaymentRequest, ReceiptBatch
 from schemas.connect_contract import EventEnvelope
@@ -149,7 +150,7 @@ def test_a_signed_body_outside_the_contract_gets_422(
     assert stored(db_session) == []
 
 
-def test_every_contract_example_is_accepted_and_phase_3_types_are_ignored(
+def test_every_contract_example_is_accepted_and_only_unknown_types_are_ignored(
     client: TestClient, db_session: Session
 ) -> None:
     for n, path in enumerate(sorted(EVENTS.glob("*.json"))):
@@ -172,9 +173,9 @@ def test_every_contract_example_is_accepted_and_phase_3_types_are_ignored(
         "payment.reversed": None,
         "project.budget.changed": None,
         "project.changed": None,
-        # fase 3: nada a reler agora
-        "interviewer.fiscal_changed": "ignorado",
-        "interviewer.pix_changed": "ignorado",
+        # fase 3 (04/12): a nota do projeto é relida e a chave trocada marca a conta
+        "interviewer.fiscal_changed": None,
+        "interviewer.pix_changed": None,
         "interviewer.something_new": "ignorado",
     }
 
@@ -300,6 +301,29 @@ def test_with_the_writes_locked_a_payment_event_calls_nothing(
     assert run(db_session, connect) == 1
     db_session.expire_all()
     assert db_session.get(PaymentRequest, request_id).status == "enviada"  # type: ignore[union-attr]
+
+
+def test_a_fiscal_change_rereads_the_invoice_of_the_project_right_away(
+    client: TestClient, db_session: Session, world: dict[str, Any], connect: FakeConnect
+) -> None:
+    """Fase 3 (04/12): a nota enviada no Connect tira o "NF pendente" da conta Do Connect na hora,
+    sem esperar a leitura completa do dia. Sem projeto (NF ou RPA escolhido), fica para ela."""
+    connect.payables = [item(1, 91, "150.00")]
+    connect_payroll.sync_payroll(db_session, connect, launched_from=START, incremental=False)
+    line = db_session.query(PayableItem).filter_by(connect_interviewer_id=91).one()
+    assert (line.documentType, line.invoiceStatus) == ("NF", "Pendente")
+    connect.fiscal[91] = ("NF", "received")
+    post(client, event(2, "interviewer.fiscal_changed", interviewerId=91, projectId=12))
+    # sem projeto: já chega como ignorado, sem esperar a rodada
+    post(client, event(3, "interviewer.fiscal_changed", interviewerId=91))
+    assert run(db_session, connect) == 1
+    db_session.expire_all()
+    line = db_session.query(PayableItem).filter_by(connect_interviewer_id=91).one()
+    assert (line.documentType, line.invoiceStatus) == ("NF", "Recebida")
+    assert sorted(stored(db_session)) == [
+        ("interviewer.fiscal_changed", "webhook", "feito"),
+        ("interviewer.fiscal_changed", "webhook", "ignorado"),
+    ]
 
 
 def test_with_the_feed_on_the_periodic_round_leaves_the_advances_to_the_event(

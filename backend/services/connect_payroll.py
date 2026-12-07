@@ -39,7 +39,7 @@ from models.connect_payable_item import ConnectPayableItem
 from models.payable import Payable, PayableAllocation, PayableEvent, PayableItem
 from models.project_ref import ProjectRef
 from models.reference import BusinessUnit, ExpenseCategory, PaymentMethod, Project
-from services import period_lock
+from services import period_lock, sheet_marks
 from services.connect_gateway import ConnectAdvance, ConnectGateway, ConnectPayable
 from services.connect_sync import (
     SINCE_MARGIN,
@@ -194,10 +194,12 @@ def _read(
     incremental: bool,
     launched_from: date,
     advances: bool,
+    fiscal_for: set[int],
 ) -> None:
     """Toda a leitura do Connect, antes de gravar: os itens que mudaram, os adiantamentos (o
     `/advances` vem inteiro, sem `updatedSince`) e, para quem entra numa conta pela primeira vez
-    (ou uma vez por dia, para todos), o nome e a situação fiscal."""
+    (ou uma vez por dia, para todos), o nome e a situação fiscal. `fiscal_for`: projetos do
+    Connect cuja situação fiscal é relida agora (o aviso `interviewer.fiscal_changed`)."""
     start = _start(launched_from)
     for project in linked:
         project.items = connect.list_project_payables(
@@ -220,9 +222,10 @@ def _read(
             }
         )
         missing = {person for _, person in (lines if not incremental else lines - project.named)}
-        if not missing:
+        if not missing and project.connect_id not in fiscal_for:
             continue
-        project.names = connect.interviewer_names(sorted(missing))
+        if missing:
+            project.names = connect.interviewer_names(sorted(missing))
         project.fiscal = {
             row.interviewerId: (row.fiscalModel, row.invoiceStatus)
             for row in connect.fiscal_status(project.connect_id).items
@@ -410,6 +413,15 @@ def _rebuild(
                 payable.canceledAt = datetime.now(UTC)
                 _event(payable, "Cancelada pelo P+ Connect: as entrevistas saíram da folha")
                 result.updated += 1
+                sheet_marks.mark_outdated(
+                    db,
+                    payable,
+                    payable.canceledAt,
+                    "A conta foi cancelada pelo P+ Connect depois da planilha de pagamento: não "
+                    "pague por ela",
+                    "Uma conta Do Connect foi cancelada pelo P+ Connect depois da planilha: não "
+                    "pague por ela.",
+                )
             continue
         else:
             current = {_line(i): Decimal(i.amount) for i in payable.items}
@@ -426,6 +438,17 @@ def _rebuild(
             elif moved:
                 _event(payable, "Mudou o cadastro do projeto: unidade, centro de custo ou nome")
             result.updated += payable.canceledAt is not None or current != lines or moved
+            if payable.canceledAt is not None or current != lines:
+                # a planilha já baixada tem outro valor ou outras pessoas (regra 8 do spec)
+                sheet_marks.mark_outdated(
+                    db,
+                    payable,
+                    datetime.now(UTC),
+                    "A conta mudou no P+ Connect depois da planilha de pagamento: baixe a planilha "
+                    "de novo e pague só quem ainda não recebeu",
+                    "Uma conta Do Connect mudou no P+ Connect depois da planilha. Baixe a planilha "
+                    "de novo e pague só quem ainda não recebeu.",
+                )
             payable.canceledAt = None
             payable.amount = total
             for allocation in payable.allocations:
@@ -462,12 +485,14 @@ def sync_payroll(
     launched_from: date | None = None,
     only: set[int] | None = None,
     advances: bool = True,
+    fiscal_for: set[int] | None = None,
 ) -> PayrollSync:
     """Uma rodada: lê o banco, fecha a transação, lê o Connect e grava espelho e contas numa
     transação só. `incremental=False` relê todos os itens, nomes e notas (uma vez por dia).
     `launched_from` é o `CONNECT_PAYROLL_FROM`: sem ele, nada entra. `only` limita aos projetos do
     Connect avisados por evento (fase 2); `advances=False` não relê os adiantamentos, que então
-    ficam como estão no espelho."""
+    ficam como estão no espelho. `fiscal_for` relê a situação fiscal desses projetos do Connect
+    (fase 3: a nota enviada ou o NF/RPA trocado no Connect)."""
     result = PayrollSync()
     full = not incremental
     if launched_from is None:
@@ -481,7 +506,7 @@ def sync_payroll(
     linked, result.waiting = _linked(db, incremental, launched_from, only)
     db.commit()  # nada de chamada ao Connect com transação aberta
     read_at = datetime.now(UTC)
-    _read(connect, linked, incremental, launched_from, advances)
+    _read(connect, linked, incremental, launched_from, advances, fiscal_for or set())
     try:
         for project in linked:
             ref = db.get(ProjectRef, project.ref_id)

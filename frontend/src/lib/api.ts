@@ -372,6 +372,20 @@ export async function exportPayables(query: PayableQuery, format: ExportFormat =
   return response.blob();
 }
 
+/**
+ * A planilha de pagamento da conta Do Connect (fase 3): a chave Pix completa vem do Connect na hora e só existe no
+ * arquivo baixado, o Financeiro não a guarda. Quem tem autenticador manda o código.
+ */
+export async function downloadPaymentSheet(id: number, code: string | null): Promise<{ blob: Blob; filename: string }> {
+  const response = await fetchWithAuth(`/payables/${id}/payment-sheet`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code }),
+  });
+  const name = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1];
+  return { blob: await response.blob(), filename: name ?? `pagamento-conta-${id}.xlsx` };
+}
+
 /** Tudo o que os filtros trazem, sem paginar, nas colunas que cabem numa folha. */
 export function printPayables(query: PayableQuery): Promise<PrintTable> {
   return request<PrintTable>(`/payables/print?${payableParams(query)}`);

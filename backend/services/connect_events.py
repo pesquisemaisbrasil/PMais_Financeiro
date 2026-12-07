@@ -13,8 +13,14 @@ mais novo do espelho (`connectUpdatedAt`) ignora a leitura fora de ordem.
 - `payment.applied` e `payment.reversed`: confirma o pedido de baixa que esperava resposta (só
   `GET /payments/{ref}`, sem outro POST) e relê a folha do projeto da baixa. A baixa desfeita
   fica "paga" no espelho e aparece na conferência diária; registrar o desfazer é da fase 4.
-- `interviewer.pix_changed`, `interviewer.fiscal_changed` (fase 3), tipo desconhecido ou versão
-  diferente de 1: guardado como ignorado.
+- `interviewer.fiscal_changed` (fase 3) com projeto: relê a situação da nota na folha do projeto,
+  com a folha ligada. Sem projeto (a pessoa escolheu NF ou RPA), fica para a leitura completa do
+  dia, que relê a nota de todos.
+- `interviewer.pix_changed` (fase 3): a conta Do Connect aberta, com a pessoa sem baixa e com a
+  planilha de pagamento baixada antes da troca, fica com a planilha desatualizada
+  (services/sheet_marks.py): etiqueta, linha no histórico sem o nome e um aviso por conta. O aviso
+  guarda o id da pessoa até o expurgo.
+- Tipo desconhecido ou versão diferente de 1: guardado como ignorado.
 
 Nenhuma chamada ao Connect com transação aberta. O Connect fora do ar deixa o aviso esperando.
 """
@@ -27,20 +33,24 @@ from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from core.text import SAO_PAULO_TZ
 from models.connect_event import ConnectFeedCursor, InboundEvent
+from models.payable import Payable, PayableItem
 from models.project_ref import ProjectRef
 from models.receipt import PaymentReceipt, PaymentRequest, ReceiptBatch
 from schemas.connect_contract import (
     EVENT_DATA,
     AdvancesChangedData,
     EventEnvelope,
+    FiscalChangedData,
     InterviewsChangedData,
     InterviewsLaunchedData,
     PaymentEventData,
+    PixChangedData,
     ProjectBudgetChangedData,
     ProjectChangedData,
 )
-from services import connect_payroll, connect_sync, payments
+from services import connect_payroll, connect_sync, payments, sheet_marks
 from services.connect_gateway import ConnectGateway
 
 logger = logging.getLogger(__name__)
@@ -48,6 +58,8 @@ logger = logging.getLogger(__name__)
 PAYROLL_EVENTS = {"interviews.launched", "interviews.changed", "advances.changed"}
 PROJECT_EVENTS = {"project.changed", "project.budget.changed"}
 PAYMENT_EVENTS = {"payment.applied", "payment.reversed"}
+FISCAL_EVENT = "interviewer.fiscal_changed"
+PIX_EVENT = "interviewer.pix_changed"
 DONE, IGNORED = "feito", "ignorado"
 BATCH = 500  # avisos tratados por rodada
 FEED_PAGE = 500  # o máximo do `limit` do feed
@@ -82,20 +94,24 @@ def parse(body: bytes) -> EventEnvelope:
     return envelope
 
 
-def _target(envelope: EventEnvelope) -> tuple[int | None, str | None]:
-    """O projeto do Connect ou a baixa que o aviso manda reler; (None, None) = nada a reler."""
+def _target(envelope: EventEnvelope) -> tuple[int | None, str | None, int | None]:
+    """O projeto do Connect, a baixa ou a pessoa (troca de chave) que o aviso aponta; tudo None =
+    nada a fazer."""
     model = EVENT_DATA.get(envelope.type)
     if envelope.version != 1 or model is None:
-        return None, None
+        return None, None, None
     try:
         data = model.model_validate(envelope.data)
     except ValidationError:
-        return None, None  # só pelo feed: o webhook já recusou com 422
+        return None, None, None  # só pelo feed: o webhook já recusou com 422
     if isinstance(data, PaymentEventData):
-        return None, data.paymentRef[:64]
-    if isinstance(data, _PROJECT_DATA):
-        return data.projectId, None
-    return None, None  # fase 3: pix_changed e fiscal_changed
+        return None, data.paymentRef[:64], None
+    if isinstance(data, (*_PROJECT_DATA, FiscalChangedData)):
+        # a nota sem projeto (NF ou RPA escolhido) fica para a leitura completa do dia
+        return data.projectId, None, None
+    if isinstance(data, PixChangedData):
+        return None, None, data.interviewerId
+    return None, None, None
 
 
 def store(db: Session, envelopes: list[EventEnvelope], source: str) -> int:
@@ -117,8 +133,8 @@ def store(db: Session, envelopes: list[EventEnvelope], source: str) -> int:
         if event_id in seen:
             continue
         seen.add(event_id)
-        project, ref = _target(envelope)
-        pending = project is not None or ref is not None
+        project, ref, person = _target(envelope)
+        pending = project is not None or ref is not None or person is not None
         db.add(
             InboundEvent(
                 eventId=event_id,
@@ -128,6 +144,7 @@ def store(db: Session, envelopes: list[EventEnvelope], source: str) -> int:
                 occurredAt=envelope.occurredAt,
                 connect_project_id=project,
                 paymentRef=ref,
+                connect_interviewer_id=person,
                 source=source,
                 processedAt=None if pending else now,
                 outcome=None if pending else IGNORED,
@@ -160,6 +177,46 @@ def _payment_targets(db: Session, refs: set[str]) -> tuple[dict[str, int], list[
     return {ref: int(project) for ref, _, _, project in rows}, waiting
 
 
+def _as_utc(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+def _mark_pix_changes(db: Session, changes: list[tuple[int, datetime]]) -> int:
+    """A chave Pix trocada no Connect depois da planilha de pagamento (fase 3): a conta Do Connect
+    aberta, com a pessoa ainda sem baixa, fica com a planilha desatualizada (services/sheet_marks).
+    Devolve quantas contas foram marcadas."""
+    marked = 0
+    for person, changed_at in changes:
+        accounts = (
+            db.query(Payable)
+            .join(PayableItem, PayableItem.payable_id == Payable.id)
+            .filter(
+                Payable.origin == "connect",
+                Payable.canceledAt.is_(None),
+                Payable.deletedAt.is_(None),
+                Payable.sheetGeneratedAt.isnot(None),
+                Payable.sheetGeneratedAt < changed_at,
+                PayableItem.connect_interviewer_id == person,
+                PayableItem.paidOn.is_(None),
+            )
+            .distinct()
+            .all()
+        )
+        for payable in accounts:
+            local = changed_at.astimezone(SAO_PAULO_TZ)
+            marked += sheet_marks.mark_outdated(
+                db,
+                payable,
+                changed_at,
+                f"Uma chave Pix desta conta foi trocada no P+ Connect em {local:%d/%m/%Y %H:%M}, "
+                "depois da planilha de pagamento: baixe a planilha de novo e pague só quem ainda "
+                "não recebeu",
+                "Uma chave Pix desta conta foi trocada no P+ Connect depois da planilha. Baixe a "
+                "planilha de novo e pague só quem ainda não recebeu.",
+            )
+    return marked
+
+
 def process_pending(
     db: Session, connect: ConnectGateway, *, payroll: bool, launched_from: date | None
 ) -> int:
@@ -177,7 +234,12 @@ def process_pending(
         return 0
     refs = {e.paymentRef for e in pending if e.type in PAYMENT_EVENTS and e.paymentRef}
     paid_here, waiting = _payment_targets(db, refs)
-    projects = {int(e.connect_project_id) for e in pending if e.type in PAYROLL_EVENTS}
+    fiscal = {
+        int(e.connect_project_id)
+        for e in pending
+        if e.type == FISCAL_EVENT and e.connect_project_id is not None
+    }
+    projects = {int(e.connect_project_id) for e in pending if e.type in PAYROLL_EVENTS} | fiscal
     projects |= set(paid_here.values())
     reread_projects = any(e.type in PROJECT_EVENTS for e in pending)
     done, ignored = [], []
@@ -185,11 +247,22 @@ def process_pending(
         if (
             event.type in PROJECT_EVENTS
             or (event.type in PAYROLL_EVENTS and payroll)
+            or (event.type == FISCAL_EVENT and payroll)
+            or event.type == PIX_EVENT
             or event.paymentRef in paid_here
         ):
             done.append(event.id)
         else:
             ignored.append(event.id)
+    # só banco, sem chamada ao Connect: a marca da chave trocada entra nesta mesma transação
+    _mark_pix_changes(
+        db,
+        [
+            (int(e.connect_interviewer_id), _as_utc(e.occurredAt))
+            for e in pending
+            if e.type == PIX_EVENT and e.connect_interviewer_id is not None
+        ],
+    )
     db.commit()  # nada de chamada ao Connect com transação aberta
 
     if reread_projects:
@@ -198,7 +271,12 @@ def process_pending(
         payments.resolve(db, connect, waiting)
     if payroll and projects:
         connect_payroll.sync_payroll(
-            db, connect, incremental=True, launched_from=launched_from, only=projects
+            db,
+            connect,
+            incremental=True,
+            launched_from=launched_from,
+            only=projects,
+            fiscal_for=fiscal,
         )
 
     now = datetime.now(UTC)

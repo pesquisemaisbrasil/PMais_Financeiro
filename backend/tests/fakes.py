@@ -13,6 +13,7 @@ from services.connect_gateway import (
     ConnectAdvance,
     ConnectPayable,
     ConnectProject,
+    ConnectRateLimited,
     ConnectRefused,
     ConnectTimeout,
     ConnectUnavailable,
@@ -20,6 +21,7 @@ from services.connect_gateway import (
     KeyMatch,
     PaymentApplied,
     PaymentOrder,
+    SheetPerson,
 )
 
 
@@ -32,6 +34,7 @@ class FakeConnect:
     - `lose_response`: o próximo `create_payment` aplica mas a resposta não volta (timeout).
     - `lose_request`: o próximo `create_payment` nem chega ao Connect (timeout).
     - `writes_enabled`: False simula a escrita travada antes da virada.
+    - `sheet`: a folha do Connect com a chave completa, por pessoa; `sheet_limited` responde 429.
     """
 
     writes_enabled = True
@@ -74,6 +77,11 @@ class FakeConnect:
         self.events_after: list[int] = []
         # quantos projetos cada leitura de adiantamentos pediu (a folha periódica e o evento)
         self.advances_read: list[int] = []
+        # a folha com a chave (fase 3): {pessoa: linha} e cada pedido (projeto, pessoas, quem)
+        self.sheet: dict[int, SheetPerson] = {}
+        self.sheet_limited = False
+        self.sheet_refused: str | None = None
+        self.sheet_calls: list[tuple[int, list[int], int, str]] = []
 
     def _check(self) -> None:
         if self.down:
@@ -175,6 +183,25 @@ class FakeConnect:
         if self.payment_down:
             raise ConnectUnavailable
         return self.applied.get(payment_ref)
+
+    def payment_sheet_keys(
+        self,
+        connect_project_id: int,
+        interviewer_ids: list[int],
+        finance_user_id: int,
+        finance_user_name: str,
+    ) -> list[SheetPerson]:
+        self._check()
+        if not self.writes_enabled:
+            raise ConnectWritesOff
+        self.sheet_calls.append(
+            (connect_project_id, list(interviewer_ids), finance_user_id, finance_user_name)
+        )
+        if self.sheet_limited:
+            raise ConnectRateLimited
+        if self.sheet_refused:
+            raise ConnectRefused(self.sheet_refused)
+        return [self.sheet[i] for i in interviewer_ids if i in self.sheet]
 
     def events_page(self, after: int = 0, limit: int = 500) -> EventsPage:
         self._check()

@@ -153,6 +153,8 @@ Contrato de login, sessão, MFA, papéis, permissões finas e trilha de auditori
 
 ## Ajustes
 
+- 2026-12-04 (**planilha de pagamento da conta Do Connect**, revisão da fase 3): a planilha com a chave Pix completa pede o autenticador de novo, e quem entrou por Google ou Microsoft sem ele não a baixa (403); a exceção da Q20 vale só para a baixa. A reautenticação dentro da sessão (Confirmar baixa e planilha) responde 422 ao código errado, não 401: com 401 a tela renovava a sessão, mandava o mesmo código de novo e contava duas tentativas (o login continua com 401). A auditoria da planilha é o histórico da conta (quem gerou, quando, quantas chaves) mais a trilha do titular no Connect (`onBehalfOf`), no lugar do `export_logs` e do `pii_access_logs` do desenho anterior; quem baixa é quem tem a tela Contas a pagar e vê todas as empresas, no lugar do `download_payment_sheet` ([spec pagamentos-a-pagar](pagamentos-a-pagar.md), Ajustes de 04/12).
+
 - 2026-10-21: login por e-mail, como manda [handoff/06 §1](../handoff/06-seguranca-e-lgpd.md). O [handoff/04](../handoff/04-banco-de-dados.md) diz para copiar os models do Connect com login por CPF. Conflito registrado em [perguntas-abertas](../planning/perguntas-abertas.md) (Q10).
 - 2026-11-03: Q10 fechada (PF-4): login por e-mail + senha, com SSO Google ou Microsoft como alternativa no primeiro fator e TOTP depois nos dois casos. Sem CPF no Financeiro.
 - 2026-11-03: primeira entrega só com e-mail + senha, sessão e limites. Faltam MFA e reautenticação, SSO, troca e recuperação de senha, papéis e auditoria. **Nada vai para a `main` antes do MFA.** O limite por IP ainda é em memória: passa para Redis quando a API tiver mais de uma instância.

@@ -97,6 +97,11 @@ class ConfirmIn(BaseModel):
     paymentMethodId: int | None = None
 
 
+class PaymentSheetIn(BaseModel):
+    # código do autenticador de quem baixa; obrigatório para quem tem MFA cadastrado
+    code: str | None = None
+
+
 class ConfirmResult(BaseModel):
     paidReceipts: int
     paidItems: int

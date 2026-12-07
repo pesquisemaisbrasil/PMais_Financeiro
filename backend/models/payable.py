@@ -122,6 +122,12 @@ class Payable(Base):
     seriesIndex = Column(Integer, nullable=True)
     canceledAt = Column(DateTime(timezone=True), nullable=True)
     deletedAt = Column(DateTime(timezone=True), nullable=True, index=True)
+    # Conta Do Connect (fase 3): quando a planilha de pagamento foi baixada pela última vez e
+    # quando a conta mudou depois dela (chave Pix trocada no Connect, valor, pessoas ou conta
+    # cancelada): a planilha baixada ficou desatualizada (services/sheet_marks.py). Só datas: a
+    # planilha e a chave não ficam guardadas.
+    sheetGeneratedAt = Column(DateTime(timezone=True), nullable=True)
+    sheetStaleAt = Column(DateTime(timezone=True), nullable=True)
     created_by_user_id = Column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )

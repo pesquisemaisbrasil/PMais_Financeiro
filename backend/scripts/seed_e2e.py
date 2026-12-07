@@ -86,6 +86,8 @@ WITH_MFA = [
     # a seleção da lista não some depois de "Limpar filtros" (contas-a-pagar.spec.ts, 25/11)
     "selecao@e2e.invalid",
     "comprovantes@e2e.invalid",
+    # a planilha de pagamento da conta Do Connect (planilha-de-pagamento.spec.ts, fase 3)
+    "planilha@e2e.invalid",
     "recorrencia@e2e.invalid",
     "receber@e2e.invalid",
     "receber2@e2e.invalid",
@@ -227,6 +229,47 @@ def link_connect_people(db) -> None:  # type: ignore[no-untyped-def]
     sandra.connect_interviewer_id = 87
 
 
+def seed_payment_sheet(db) -> None:  # type: ignore[no-untyped-def]
+    """Uma conta Do Connect em 2030 (longe dos totais de hoje) para a planilha de pagamento: a
+    pessoa 87, que o Connect simulado conhece pela chave, e uma pessoa sem chave lá. R$ 321,45,
+    para o teste achar a conta pela busca."""
+    company = db.query(Company).filter_by(name="PPlus").one()
+    unit = db.query(BusinessUnit).filter_by(company_id=company.id, name="Consumo SP").one()
+    due = date(2030, 5, 10)
+    db.add(
+        Payable(
+            company_id=company.id,
+            unit_id=unit.id,
+            cost_center_id=db.query(CostCenter).filter_by(name="Campo").one().id,
+            category_id=db.query(ExpenseCategory).filter_by(code="2.01").one().id,
+            payment_method_id=db.query(PaymentMethod).filter_by(name="Pix").one().id,
+            origin="connect",
+            importKey=f"connect:1804:{due.isoformat()}",
+            payeeName="2 entrevistadores",
+            description="Entrevistadores do Connect · planilha E2E",
+            issueDate=date(2030, 5, 1),
+            dueDate=due,
+            competence="2030-05",
+            amount=Decimal("321.45"),
+            items=[
+                PayableItem(
+                    name="Maria Exemplo",
+                    documentType="NF",
+                    amount=Decimal("201.45"),
+                    invoiceStatus="Pendente",
+                    connect_interviewer_id=87,
+                ),
+                PayableItem(
+                    name="Pessoa Sem Chave",
+                    documentType="RPA",
+                    amount=Decimal("120.00"),
+                    connect_interviewer_id=95,
+                ),
+            ],
+        )
+    )
+
+
 def seed_reconciliation(db) -> None:  # type: ignore[no-untyped-def]
     """Uma conta já paga (R$ 450,00, em 02/04/2030) no Itaú · PPlus, para o teste de conciliação do
     extrato achar a sugestão. Em 2030, para não mexer nos totais dos outros testes."""
@@ -344,6 +387,7 @@ def main() -> None:
         link_connect_people(db)
         seed_receivables(db)
         seed_reconciliation(db)
+        seed_payment_sheet(db)
         # Impostos retidos zerados: os testes que lançam conta conferem valores exatos. O teste
         # e2e/impostos-retidos.spec.ts liga os percentuais e volta a zerar no fim.
         for code in ("pis", "cofins", "csll", "ir"):

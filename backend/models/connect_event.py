@@ -8,7 +8,9 @@ class InboundEvent(Base):
 
     Guardado uma vez por `eventId`: a entrega é "pelo menos uma vez" e o mesmo evento vem pelos
     dois caminhos. O aviso só diz o que reler; guarda o tipo e o projeto (ou o pedido de baixa) a
-    reler, nunca o resto do `data` (ids de pessoa, valores). Apagado 35 dias depois de tratado.
+    reler, nunca o resto do `data` (valores, nomes). A exceção é o `interviewer.pix_changed`, que
+    guarda o id da pessoa no Connect para achar as contas dela (fase 3). Apagado 35 dias depois
+    de tratado.
     """
 
     __tablename__ = "inbound_events"
@@ -22,6 +24,9 @@ class InboundEvent(Base):
     # o que reler: o projeto do Connect ou, na baixa, o `paymentRef`
     connect_project_id = Column(Integer, nullable=True)
     paymentRef = Column(String(64), nullable=True)
+    # só no `interviewer.pix_changed` (fase 3): a pessoa que trocou a chave, para marcar as contas
+    # Do Connect dela que já tiveram planilha. Id do Connect, sem nome nem chave
+    connect_interviewer_id = Column(Integer, nullable=True)
     # webhook | feed: por onde chegou primeiro
     source = Column(String(10), nullable=False)
     receivedAt = Column(DateTime(timezone=True), nullable=False, server_default=func.now())

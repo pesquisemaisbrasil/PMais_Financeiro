@@ -306,6 +306,17 @@ def _sort_key(column: str, on: date) -> Callable[[Payable], Any]:
     return keys[column]
 
 
+def sheet_outdated(payable: Payable) -> bool:
+    """A conta Do Connect mudou depois da planilha baixada (services/sheet_marks.py) e ainda tem
+    alguém a pagar: paga ou cancelada, não há planilha nova a baixar, e a marca sai da tela."""
+    return (
+        payable.sheetStaleAt is not None
+        and payable.sheetGeneratedAt is not None
+        and payable.canceledAt is None
+        and pending_amount(payable) > 0
+    )
+
+
 def row(payable: Payable, on: date, item_count: int, attachment_count: int = 0) -> dict[str, Any]:
     return {
         "id": payable.id,
@@ -340,6 +351,10 @@ def row(payable: Payable, on: date, item_count: int, attachment_count: int = 0) 
         "canPayDirectly": can_pay_directly(payable),
         "paidByReceipts": payable.paidByReceipts,
         "canReplace": can_replace(payable),
+        # conta Do Connect (fase 3): a planilha já baixada (a tela avisa antes de outra) e a conta
+        # que mudou depois dela
+        "sheetGeneratedAt": payable.sheetGeneratedAt,
+        "sheetOutdated": sheet_outdated(payable),
         "replaces": (
             payable.replaced_provisions[0].amount if payable.replaced_provisions else None
         ),

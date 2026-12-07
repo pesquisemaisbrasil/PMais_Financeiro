@@ -595,11 +595,12 @@ def test_who_has_mfa_must_type_the_code_to_confirm(
 
     missing = confirm(client, project, headers, batch)
     wrong = confirm(client, project, headers, batch, code="000000")
+    # 422, não 401: a tela não confunde com sessão vencida nem conta o erro duas vezes (04/12)
     assert (missing.status_code, missing.json()["detail"]) == (
-        401,
+        422,
         "Código de verificação inválido",
     )
-    assert wrong.status_code == 401
+    assert wrong.status_code == 422
     assert connect.orders == []
 
     ok = confirm(client, project, headers, batch, code=pyotp.TOTP(TOTP_SECRET).now())

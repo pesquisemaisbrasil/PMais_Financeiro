@@ -431,6 +431,28 @@ Substitui o "Como testar" dos projetos do Connect de 01/12 (ligar a empresa não
 5. Entre com uma conta que vê só uma empresa (Acessos): o projeto do Connect sem empresa aparece na lista, mas sem o **Editar**.
 6. Testes: `pytest tests/test_connect_projects.py tests/test_acesso_por_empresa.py tests/test_connect_payroll.py tests/test_connect_events.py tests/test_connect_reconcile.py tests/test_confirmation.py tests/test_connect_prod_check.py`, `npx vitest run src/lib/connect.test.ts` e `npx playwright test e2e/projetos-do-connect.spec.ts e2e/cadastros.spec.ts e2e/divergencias.spec.ts e2e/comprovantes.spec.ts`.
 
+## Fase 3 da integração: planilha de pagamento, nota e chave trocada (04/12/2026)
+
+Pedido do Bruno ("a fase 3 começando pela planilha do banco, que é o que mais segura a virada"; [spec](../specs/pagamentos-a-pagar.md), Ajustes de 04/12):
+- a cópia do contrato foi para o commit `939a6edf` do Connect, com a folha do projeto (com e sem chave) e o detalhe do projeto;
+- em Contas a pagar, a conta Do Connect com valor a pagar ganha **Baixar planilha de pagamento**: uma linha por pessoa sem baixa, com a chave Pix completa pedida ao Connect na hora, o valor da conta e a coluna **Atenção**;
+- a planilha não fica guardada, e o histórico da conta diz quem gerou e quantas chaves vieram;
+- pede o código do autenticador (quem não tem autenticador não baixa) e fica travada até a virada, como a baixa;
+- a janela avisa se a planilha da conta já foi baixada; a linha que não se paga sai sem valor, e o Total é só o que se paga;
+- **planilha desatualizada:** se a conta muda depois da planilha baixada (alguém troca a chave Pix no Connect, o valor ou as pessoas mudam, a conta é cancelada), a lista mostra "planilha desatualizada: baixe de novo", com uma linha no histórico e um aviso que abre a conta; baixar de novo tira a marca, e a planilha nova aponta quem trocou a chave;
+- **nota trocada:** a nota enviada no Connect (aviso `interviewer.fiscal_changed` com projeto) atualiza na hora a situação da NF na conta Do Connect ainda sem baixa;
+- **pendências:** o orçamento do relatório do projeto espera a Q40 (o `budget` do Connect é só o teto das entrevistas); diária e bonificação já entram no valor, e a etiqueta "Diária" fica para quando uma tela listar item por item.
+
+**Como testar:**
+
+1. Com `CONNECT_MODE=simulated` (ou o Connect local, com `CONNECT_WRITES_ENABLED=true`), abra Contas a pagar em **Tudo** e procure uma conta Do Connect com valor a pagar.
+2. **Baixar planilha de pagamento**: a janela avisa que a chave vem completa e não fica guardada. Digite o código do autenticador e baixe o `.xlsx`.
+3. No arquivo: uma linha por pessoa, com a chave completa da pessoa que o Connect conhece, "Sem chave Pix no Connect" para a outra, "NF pendente" quando for o caso e o Total. Na conta, o histórico ganhou "Gerou a planilha de pagamento".
+4. Com `CONNECT_WRITES_ENABLED=false` (o padrão), a janela responde que a planilha liga no dia da virada.
+5. Com o webhook do Connect local, troque a chave Pix de uma pessoa da conta depois de baixar a planilha: a lista mostra "planilha desatualizada: baixe de novo", e baixar de novo tira a marca. Envie a NF da pessoa no Connect: a etiqueta "NF pendente" some nos itens da conta.
+6. Abra a planilha de novo na mesma conta: a janela avisa quando a anterior foi baixada.
+7. Testes: `pytest tests/test_payment_sheet.py tests/test_contract_v1.py tests/test_connect_http.py tests/test_connect_events.py tests/test_project_report.py` e `npx playwright test e2e/planilha-de-pagamento.spec.ts`.
+
 ## Como testar
 
 Cada módulo, ao ser entregue, ganha aqui o roteiro manual de teste (como no roadmap do Connect).

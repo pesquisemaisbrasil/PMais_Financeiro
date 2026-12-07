@@ -244,6 +244,9 @@ class PayableRow(BaseModel):
     paidByReceipts: bool = False
     canReplace: bool
     replaces: Decimal | None
+    # conta Do Connect (fase 3): quando a planilha foi baixada e se a conta mudou depois dela
+    sheetGeneratedAt: datetime | None = None
+    sheetOutdated: bool = False
     # nulo em conta avulsa
     series: SeriesInfo | None = None
     # documentos anexados (o clipe da lista fica verde quando há algum)

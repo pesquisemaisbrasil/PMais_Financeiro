@@ -20,6 +20,7 @@ import {
   Download,
   Eye,
   FileCheck2,
+  FileSpreadsheet,
   FileUp,
   HandCoins,
   Hourglass,
@@ -133,6 +134,7 @@ import {
 } from "./dialogs";
 import { ImportDialog } from "./import-dialog";
 import { IncentiveReceiptsDialog } from "./incentive-receipts";
+import { PaymentSheetDialog } from "./payment-sheet-dialog";
 import { ReceiptsDialog } from "./receipts-dialog";
 import { SeriesDialog } from "@/components/SeriesDialog";
 
@@ -312,6 +314,10 @@ function PayeeCell({
         {row.itemCount > 0 && ` · ${plural(row.itemCount, "pessoa", "pessoas")}`}
         {row.replaces && ` · ${replacesNote(row.amount, row.replaces)}`}
         {row.docsLate && <span className="font-semibold text-[#b45309]"> · documentação atrasada</span>}
+        {/* a conta mudou depois da planilha baixada (chave trocada, valor, pessoas): baixar de novo tira (fase 3) */}
+        {row.sheetOutdated && (
+          <span className="font-semibold text-[#b45309]"> · planilha desatualizada: baixe de novo</span>
+        )}
       </span>
     </>
   );
@@ -479,6 +485,7 @@ function PayablesContent({ linkedSearch }: { linkedSearch: string }) {
   const [creating, setCreating] = useState(false);
   const [paying, setPaying] = useState<PayableRow | null>(null);
   const [sendingReceipts, setSendingReceipts] = useState<PayableRow | null>(null);
+  const [sheetFor, setSheetFor] = useState<PayableRow | null>(null);
   // lançamento de incentivos da planilha nova: a baixa pelos comprovantes Pix (27/11/2026)
   const [payingByReceipts, setPayingByReceipts] = useState<PayableRow | null>(null);
   const [seriesAction, setSeriesAction] = useState<{ row: PayableRow; mode: "edit" | "cancel" } | null>(null);
@@ -1113,6 +1120,13 @@ function PayablesContent({ linkedSearch }: { linkedSearch: string }) {
                           )}
                           {row.origin === "connect" && row.type === "real" && Number(row.pending) > 0 && seesEveryCompany(user) && (
                             <IconButton
+                              icon={FileSpreadsheet}
+                              label="Baixar planilha de pagamento"
+                              onClick={() => setSheetFor(row)}
+                            />
+                          )}
+                          {row.origin === "connect" && row.type === "real" && Number(row.pending) > 0 && seesEveryCompany(user) && (
+                            <IconButton
                               icon={Receipt}
                               label="Enviar comprovantes"
                               onClick={() => setSendingReceipts(row)}
@@ -1244,6 +1258,16 @@ function PayablesContent({ linkedSearch }: { linkedSearch: string }) {
               `Baixa feita pelos comprovantes: ${plural(count, "pessoa", "pessoas")}, ${brl(total)}. O comprovante de cada uma está nela.`
             );
             changed();
+          }}
+        />
+      )}
+      {sheetFor && (
+        <PaymentSheetDialog
+          row={sheetFor}
+          onClose={() => setSheetFor(null)}
+          onDone={() => {
+            setSheetFor(null);
+            changed(); // a conta guardou quando a planilha saiu (e o histórico, quem gerou)
           }}
         />
       )}

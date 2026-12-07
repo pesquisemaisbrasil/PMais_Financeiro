@@ -408,12 +408,15 @@ Nenhuma delas é dado pessoal.
 | `occurredAt` | DateTime(tz) | quando aconteceu no Connect |
 | `connect_project_id` | Integer, nullable | o projeto a reler (folha ou projetos) |
 | `paymentRef` | String(64), nullable | a baixa avisada (`payment.applied`, `payment.reversed`) |
+| `connect_interviewer_id` | Integer, nullable | só no `interviewer.pix_changed` (migration `d5f7a9b1c3e6`, fase 3): a pessoa que trocou a chave |
 | `source` | String(10) | `webhook` ou `feed` |
 | `receivedAt` | DateTime(tz) | |
 | `processedAt` | DateTime(tz), nullable, index | nulo = esperando a rodada |
-| `outcome` | String(20), nullable | `feito` ou `ignorado` (tipo da fase 3, desconhecido, versão nova, folha desligada) |
+| `outcome` | String(20), nullable | `feito` ou `ignorado` (nota fiscal sem projeto, tipo desconhecido, versão nova, folha desligada) |
 
-O resto do `data` não é guardado. A linha tratada há mais de 35 dias é apagada na leitura do feed (o Connect guarda 30 dias e reenvia por até ~17 h).
+O resto do `data` não é guardado. A linha tratada há mais de 35 dias é apagada na leitura do feed e na rodada dos avisos (o Connect guarda 30 dias e reenvia por até ~17 h).
+
+**`payables.sheetGeneratedAt` e `payables.sheetStaleAt`** (migration `d5f7a9b1c3e6`, fase 3, DateTime(tz), nullable): na conta Do Connect, quando a planilha de pagamento foi baixada pela última vez (gravada antes de pedir as chaves) e quando a conta mudou depois dela (chave Pix trocada no Connect, valor, pessoas ou conta cancelada: `services/sheet_marks.py`). Baixar a planilha de novo limpa a marca anterior a ela.
 
 **`connect_feed_cursor`** (mesma migration): uma linha (`id = 1`) com o `seq` até onde o feed foi lido e `readAt`. Fica separado de `inbound_events`: o aviso que chegou pelo webhook não prova que o feed leu os anteriores.
 

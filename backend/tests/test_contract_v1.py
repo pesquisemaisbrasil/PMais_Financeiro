@@ -29,6 +29,11 @@ CONTRACT = Path(__file__).parent / "contract" / "v1"
 MODELS: dict[str, type[BaseModel]] = {
     "oauth-token.post.response.200.json": c.TokenAnswer,
     "projects.get.response.200.json": c.ProjectsPage,
+    "projects.get.response.200.detail.json": c.ProjectDetail,
+    "projects-payment-sheet.get.response.200.json": c.PaymentSheetAnswer,
+    "projects-payment-sheet-with-pix.post.request.json": c.PaymentSheetBody,
+    "projects-payment-sheet-with-pix.post.request.one-person.json": c.PaymentSheetBody,
+    "projects-payment-sheet-with-pix.post.response.200.json": c.PaymentSheetPixAnswer,
     "projects-budget.get.response.200.json": c.BudgetAnswer,
     "projects-balances.get.response.200.json": c.BalancesAnswer,
     "projects-advances.get.response.200.json": c.AdvancesAnswer,
@@ -221,6 +226,31 @@ def test_the_key_match_and_the_payment_data_we_send_are_the_ones_in_the_contract
         data["onBehalfOf"]["financeUserName"],
     )
     assert session.calls[-1]["json"] == data
+
+
+def test_the_payment_sheet_with_keys_we_ask_is_the_one_in_the_contract(
+    connect: HttpConnect, session: FakeSession
+) -> None:
+    """A folha com chave (4.11): o pedido sai como o exemplo, e só voltam as pessoas pedidas."""
+    data = _load("projects-payment-sheet-with-pix.post.request.json")
+    session.add(
+        "POST /integrations/v1/projects/12/payment-sheet/with-pix",
+        FakeResponse(200, _load("projects-payment-sheet-with-pix.post.response.200.json")),
+    )
+    people = connect.payment_sheet_keys(
+        12,
+        data["interviewerIds"],
+        data["onBehalfOf"]["financeUserId"],
+        data["onBehalfOf"]["financeUserName"],
+    )
+    assert session.calls[-1]["json"] == data
+    maria = next(p for p in people if p.interviewer_id == 87)
+    assert (maria.to_pay, maria.payable, maria.pix_type) == (Decimal("190.00"), True, "email")
+    assert maria.pix_key == "maria.exemplo@exemplo.com"
+    assert "maria.exemplo@exemplo.com" not in repr(people)
+    assert "Maria Exemplo" not in repr(people)
+    joao = next(p for p in people if p.interviewer_id == 91)
+    assert (joao.payable, joao.pix_key) == (False, None)
 
 
 def test_the_full_pix_key_never_shows_in_the_repr_of_what_was_read() -> None:
