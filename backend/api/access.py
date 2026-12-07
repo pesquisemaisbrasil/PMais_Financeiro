@@ -1,6 +1,7 @@
 """Pessoas e telas (Acessos) e demandas (Bruno, 19/11/2026)."""
 
-from typing import Annotated, Any
+from collections.abc import Callable
+from typing import Annotated, Any, TypeVar
 
 from fastapi import (
     APIRouter,
@@ -15,8 +16,8 @@ from fastapi import (
 )
 
 from api import attachment_http
-from api.batches import check_code
 from api.payables import READ_LIMIT, WRITE_LIMIT, DbSession, FinanceUser, _handle, _in_transaction
+from api.reauth import require_authenticator, require_code
 from core.limiter import limiter
 from core.permissions import SUPERADMIN, require_admin, require_superadmin
 from models.user import User
@@ -36,6 +37,18 @@ from services import demands, people
 from services.auth import get_current_user
 
 router = APIRouter(tags=["acessos"])
+
+T = TypeVar("T")
+
+
+def _on_person(db: DbSession, action: Callable[[], T]) -> T:
+    """Erro de domínio vira HTTP; a pessoa que não existe (ou saiu) é "Pessoa não encontrada"."""
+    try:
+        return _in_transaction(db, action)
+    except HTTPException as exc:
+        if exc.status_code == status.HTTP_404_NOT_FOUND:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Pessoa não encontrada") from exc
+        raise
 
 
 def admin_user(user: Annotated[User, Depends(get_current_user)]) -> User:
@@ -112,19 +125,18 @@ def set_person_companies(
     "/admin/pessoas/{person_id}/senha",
     response_model=PasswordResetOut,
     description="Redefine a senha de quem esqueceu: gera uma senha provisória, mostrada uma vez, "
-    "que a pessoa troca no próximo login. Pede o código do autenticador de quem redefine",
+    "que a pessoa troca no próximo login. Pede o código do autenticador de quem redefine (sem "
+    "autenticador, 403), conferido depois das recusas, para não gastar o código à toa",
 )
 @limiter.limit("10/minute")
 def reset_person_password(
     request: Request, person_id: int, body: PasswordResetIn, db: DbSession, user: AdminUser
 ) -> dict[str, str]:
-    check_code(db, user, body.code)
-    try:
-        temporary = _in_transaction(db, lambda: people.reset_password(db, person_id, user))
-    except HTTPException as exc:
-        if exc.status_code == status.HTTP_404_NOT_FOUND:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "Pessoa não encontrada") from exc
-        raise
+    require_authenticator(user)
+    _on_person(db, lambda: people.check_reset(db, person_id, user))
+    db.rollback()
+    require_code(db, user, body.code)
+    temporary = _on_person(db, lambda: people.reset_password(db, person_id, user))
     return {"temporaryPassword": temporary}
 
 
@@ -134,13 +146,16 @@ def reset_person_password(
     status_code=status.HTTP_201_CREATED,
     description="Cadastra uma pessoa com nível Usuário ou Admin (só o super admin) e devolve uma "
     "senha provisória, mostrada uma vez, que ela troca no primeiro login. Pede o código do "
-    "autenticador de quem cadastra",
+    "autenticador de quem cadastra (sem autenticador, 403), conferido depois das recusas",
 )
 @limiter.limit("10/minute")
 def add_person(
     request: Request, body: PersonIn, db: DbSession, user: PeopleSuperAdmin
 ) -> dict[str, Any]:
-    check_code(db, user, body.code)
+    require_authenticator(user)
+    _in_transaction(db, lambda: people.check_new(db, body.name, body.email, body.role))
+    db.rollback()
+    require_code(db, user, body.code)
     row, temporary = _in_transaction(
         db, lambda: people.create_person(db, body.name, body.email, body.role, user)
     )
@@ -151,19 +166,18 @@ def add_person(
     "/admin/pessoas/{person_id}/nivel",
     response_model=PersonOut,
     description="Muda o nível da pessoa entre Usuário e Admin (só o super admin, não o próprio "
-    "nem o de outro super admin). Pede o código do autenticador. Vale no próximo clique dela",
+    "nem o de outro super admin, nem o último admin). Pede o código do autenticador (sem ele, "
+    "403), conferido depois das recusas. Vale no próximo clique dela",
 )
 @limiter.limit("10/minute")
 def set_person_role(
     request: Request, person_id: int, body: RoleIn, db: DbSession, user: PeopleSuperAdmin
 ) -> dict[str, Any]:
-    check_code(db, user, body.code)
-    try:
-        return _in_transaction(db, lambda: people.set_role(db, person_id, body.role, user))
-    except HTTPException as exc:
-        if exc.status_code == status.HTTP_404_NOT_FOUND:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "Pessoa não encontrada") from exc
-        raise
+    require_authenticator(user)
+    _on_person(db, lambda: people.check_role(db, person_id, body.role, user))
+    db.rollback()
+    require_code(db, user, body.code)
+    return _on_person(db, lambda: people.set_role(db, person_id, body.role, user))
 
 
 @router.post(

@@ -311,6 +311,9 @@ def request_password_reset(db: Session, email: str) -> None:
 
     user = db.query(User).filter(User.email == normalize_email(email)).first()
     if user is None or user.status != "active":
+        # o mesmo trabalho do e-mail que existe (grava e dá commit): o tempo da resposta não diz se
+        # a conta existe (revisão de 07/12)
+        record_login_event(db, user_id=None, success=False, reason=RESET_REQUEST)
         return
     since = datetime.now(UTC) - RESET_REQUEST_EVERY
     recent = (
@@ -324,14 +327,29 @@ def request_password_reset(db: Session, email: str) -> None:
     )
     if recent is not None:
         return
-    # o admin redefine a de usuário; a de admin, só o super admin (a regra de Acessos)
-    roles = ("superadmin", "admin") if user.role == "financeiro" else ("superadmin",)
+    # o pedido é anônimo: o aviso não afirma que foi a pessoa (revisão de 07/12)
+    title = f"Pedido de senha nova para {user.name}, feito na tela de login"
+    if user.role == "superadmin":
+        # a de super admin não se redefine pela tela, só pelo comando do servidor
+        roles: tuple[str, ...] = ("superadmin",)
+        text = (
+            f"Alguém pediu uma senha nova para {user.email}. A senha de super admin só se redefine "
+            "pelo comando do servidor (make redefinir-senha). Confirme antes com a pessoa."
+        )
+    else:
+        # o admin redefine a de usuário com autenticador; o resto, só o super admin (Acessos)
+        by_admin = user.role == "financeiro" and user.mfaEnabledAt is not None
+        roles = ("superadmin", "admin") if by_admin else ("superadmin",)
+        text = (
+            f"Alguém pediu uma senha nova para {user.email}. Confirme com a pessoa por um canal "
+            "que você já conhece. Depois, em Acessos, na aba Pessoas e telas, use o botão Senha "
+            "na linha dela e passe a senha provisória em mãos ou por telefone."
+        )
     notify_admins(
         db,
         "password_reset_request",
-        f"{user.name} pediu uma senha nova",
-        f"{user.email} esqueceu a senha. Em Acessos, use Redefinir senha e passe a senha "
-        "provisória à pessoa por um canal seguro (em mãos ou por telefone).",
+        title[:255],
+        text[:500],
         "/acessos",
         except_user_id=user.id,
         roles=roles,
