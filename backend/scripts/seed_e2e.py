@@ -88,6 +88,9 @@ WITH_MFA = [
     "comprovantes@e2e.invalid",
     # a planilha de pagamento da conta Do Connect (planilha-de-pagamento.spec.ts, fase 3)
     "planilha@e2e.invalid",
+    # recuperar a senha (recuperar-senha.spec.ts, 06/12): quem esqueceu e o admin que redefine
+    "esqueceu@e2e.invalid",
+    "senha-admin@e2e.invalid",
     "recorrencia@e2e.invalid",
     "receber@e2e.invalid",
     "receber2@e2e.invalid",
@@ -163,6 +166,7 @@ WITH_MFA = [
 # Só quem é administrador reabre um mês fechado e libera os navegadores.
 ADMINS = [
     "fechamento@e2e.invalid",
+    "senha-admin@e2e.invalid",
     "acessos-admin@e2e.invalid",
     "niveis-admin@e2e.invalid",
     "empresas-admin@e2e.invalid",
