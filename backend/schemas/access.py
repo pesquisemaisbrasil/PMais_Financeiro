@@ -22,6 +22,9 @@ class PersonOut(BaseModel):
     canEditCompanies: bool
     # só o super admin muda o nível, entre Usuário e Admin, e não o próprio (07/12)
     canChangeRole: bool
+    # Senha (revisão de 07/12): quem redefine vê todas as empresas da pessoa; a de quem ainda não
+    # tem autenticador, só o super admin
+    canResetPassword: bool = False
 
 
 class CompanyChoice(BaseModel):
@@ -45,7 +48,7 @@ class PersonIn(BaseModel):
     email: str = Field(max_length=254)
     # financeiro (Usuário) ou admin; o super admin continua no comando do servidor
     role: str = Field(max_length=20)
-    # código do autenticador de quem cadastra; obrigatório para quem tem MFA
+    # código do autenticador de quem cadastra: obrigatório (sem autenticador, a rota recusa)
     code: str | None = None
 
 
@@ -61,7 +64,7 @@ class RoleIn(BaseModel):
 
 
 class PasswordResetIn(BaseModel):
-    # código do autenticador de quem redefine; obrigatório para quem tem MFA
+    # código do autenticador de quem redefine: obrigatório (sem autenticador, a rota recusa)
     code: str | None = None
 
 

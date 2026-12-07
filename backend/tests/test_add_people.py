@@ -9,9 +9,11 @@ from collections.abc import Callable
 from typing import Any
 
 import pyotp
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from api.reauth import NEEDS_AUTHENTICATOR
 from core.security import verify_password
 from models.login_event import LoginEvent
 from models.reference import RecordEvent
@@ -30,7 +32,9 @@ def person(make_user: Callable[..., User], role: str = "financeiro", **extra: An
 
 
 def auth(user: User) -> dict[str, str]:
-    return {"Authorization": f"Bearer {create_access_token(user.id)}"}
+    # quem não tem autenticador só entra por Google ou Microsoft
+    sso = user.mfaEnabledAt is None
+    return {"Authorization": f"Bearer {create_access_token(user.id, via_sso=sso)}"}
 
 
 def new_person(client: TestClient, editor: User, **body: Any) -> Any:
@@ -67,6 +71,8 @@ def test_the_superadmin_adds_a_person_who_gets_a_temporary_password_once(
         "companyIds": None,
         "canEditCompanies": True,
         "canChangeRole": True,
+        # ainda sem autenticador: só o super admin redefine a senha dela
+        "canResetPassword": True,
     }
     saved = db_session.get(User, body["person"]["id"])
     assert saved is not None
@@ -106,10 +112,11 @@ def test_who_cannot_add_a_person_and_what_is_refused(
         (new_person(client, person(make_user)), 403, people.ONLY_SUPERADMIN),
         # o e-mail já usado, também por uma conta desativada e em maiúsculas
         (new_person(client, boss(), email=taken.email.upper()), 409, people.EMAIL_TAKEN),
-        (new_person(client, boss(), email=gone.email), 409, people.EMAIL_TAKEN),
+        (new_person(client, boss(), email=gone.email), 409, people.EMAIL_INACTIVE),
         (new_person(client, boss(), email="sem-arroba"), 422, people.BAD_EMAIL),
         (new_person(client, boss(), email="a@b"), 422, people.BAD_EMAIL),
         (new_person(client, boss(), name="   "), 422, people.NO_NAME),
+        (new_person(client, boss(), name="B" * 121), 422, people.LONG_NAME),
         # o super admin não nasce pela tela: continua no comando do servidor
         (new_person(client, boss(), role="superadmin"), 422, people.BAD_ROLE),
         (new_person(client, boss(), role="dono"), 422, people.BAD_ROLE),
@@ -125,9 +132,51 @@ def test_who_cannot_add_a_person_and_what_is_refused(
     assert listing["canAddPeople"] is False
 
 
+def test_the_authenticator_is_required_and_a_refusal_does_not_spend_the_code(
+    client: TestClient, db_session: Session, make_user: Callable[..., User]
+) -> None:
+    # o super admin que entrou pelo Google sem autenticador não cadastra nem muda nível
+    # (a exceção da Q20 vale só para a baixa)
+    sso_boss = person(make_user, "superadmin", mfa=False)
+    ana = person(make_user)
+    for answer in (
+        new_person(client, sso_boss, code=None),
+        set_role(client, sso_boss, ana, "admin", code=None),
+    ):
+        assert (answer.status_code, answer.json()["detail"]) == (403, NEEDS_AUTHENTICATOR)
+
+    # o dado errado é recusado antes do código: o mesmo código vale no pedido corrigido
+    boss = person(make_user, "superadmin")
+    code = pyotp.TOTP(TOTP_SECRET).now()
+    wrong = new_person(client, boss, email="sem-arroba", code=code)
+    assert (wrong.status_code, wrong.json()["detail"]) == (422, people.BAD_EMAIL)
+    assert new_person(client, boss, code=code).status_code == 201
+    other_boss = person(make_user, "superadmin")
+    code = pyotp.TOTP(TOTP_SECRET).now()
+    assert set_role(client, other_boss, other_boss, "admin", code=code).status_code == 409
+    assert set_role(client, other_boss, ana, "admin", code=code).status_code == 200
+    db_session.expire_all()
+    assert db_session.get(User, ana.id).role == "admin"  # type: ignore[union-attr]
+
+
+def test_two_requests_with_the_same_email_at_once_keep_one_account(
+    client: TestClient,
+    db_session: Session,
+    make_user: Callable[..., User],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    taken = person(make_user)
+    # a conferência passou para os dois pedidos; o banco segura o segundo
+    monkeypatch.setattr(people, "check_new", lambda db, name, email, role: (name, email))
+    answer = new_person(client, person(make_user, "superadmin"), email=taken.email)
+    assert (answer.status_code, answer.json()["detail"]) == (409, people.EMAIL_TAKEN)
+    assert db_session.query(User).filter(User.email == taken.email).count() == 1
+
+
 def test_the_superadmin_changes_the_level_and_it_counts_on_the_next_click(
     client: TestClient, db_session: Session, make_user: Callable[..., User]
 ) -> None:
+    person(make_user, "admin")  # outro admin: Ana pode voltar a Usuário
     ana = person(make_user)
     # antes, Usuário não abre o Acessos
     assert client.get(PEOPLE, headers=auth(ana)).status_code == 403
@@ -151,7 +200,9 @@ def test_the_superadmin_changes_the_level_and_it_counts_on_the_next_click(
     assert [reason for (reason,) in reasons] == ["role_changed", "role_changed"]
 
 
-def test_who_cannot_change_a_level(client: TestClient, make_user: Callable[..., User]) -> None:
+def test_who_cannot_change_a_level(
+    client: TestClient, db_session: Session, make_user: Callable[..., User]
+) -> None:
     boss = person(make_user, "superadmin")
     other_boss = person(make_user, "superadmin")
     ana = person(make_user)
@@ -192,7 +243,22 @@ def test_who_cannot_change_a_level(client: TestClient, make_user: Callable[..., 
     ]
     for answer, status_code, detail in refusals:
         assert (answer.status_code, answer.json()["detail"]) == (status_code, detail)
+    db_session.expire_all()
+    assert db_session.get(User, ana.id).role == "financeiro"  # type: ignore[union-attr]
     # na lista, o super admin muda o nível de quem não é super admin, e não o próprio
     rows = {row["id"]: row for row in client.get(PEOPLE, headers=auth(boss)).json()["people"]}
     assert (rows[ana.id]["canChangeRole"], rows[boss.id]["canChangeRole"]) == (True, False)
     assert rows[other_boss.id]["canChangeRole"] is False
+
+
+def test_the_last_admin_is_not_demoted(
+    client: TestClient, db_session: Session, make_user: Callable[..., User]
+) -> None:
+    vivi = person(make_user, "admin")
+    answer = set_role(client, person(make_user, "superadmin"), vivi, "financeiro")
+    assert (answer.status_code, answer.json()["detail"]) == (409, people.LAST_ADMIN)
+    db_session.expire_all()
+    assert db_session.get(User, vivi.id).role == "admin"  # type: ignore[union-attr]
+    # com outro admin ativo, pode
+    person(make_user, "admin")
+    assert set_role(client, person(make_user, "superadmin"), vivi, "financeiro").status_code == 200

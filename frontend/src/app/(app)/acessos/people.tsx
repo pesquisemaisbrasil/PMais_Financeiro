@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { ErrorBox, Field, FormError, TD, TH, Tag } from "@/components/finance";
 import { SortHead, useSort } from "@/components/RecordParts";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -113,10 +114,12 @@ export function PeopleAdmin({ myRole }: { myRole: string }) {
           Tela bloqueada some do menu e não abre nem pelo endereço. O Início, a busca e o Abrir demanda ficam para todos.
           Empresa não liberada some de todas as telas, dos relatórios, das planilhas e da busca.
         </p>
-        {data.canAddPeople && (
+        {data.canAddPeople ? (
           <Button size="sm" onClick={() => setAdding(true)}>
             Cadastrar pessoa
           </Button>
+        ) : (
+          <p className="text-xs text-muted-foreground">Só o super admin cadastra pessoas e muda o nível.</p>
         )}
       </div>
       <Table>
@@ -159,14 +162,16 @@ export function PeopleAdmin({ myRole }: { myRole: string }) {
                     <Button variant="outline" size="sm" aria-label={`Telas de ${row.name}`} onClick={() => setEditing(row)}>
                       Telas
                     </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      aria-label={`Senha de ${row.name}`}
-                      onClick={() => setResetting(row)}
-                    >
-                      Senha
-                    </Button>
+                    {row.canResetPassword && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        aria-label={`Senha de ${row.name}`}
+                        onClick={() => setResetting(row)}
+                      >
+                        Senha
+                      </Button>
+                    )}
                     {row.canEditCompanies && (
                       <Button
                         variant="outline"
@@ -373,23 +378,30 @@ function CompaniesDialog({
 /**
  * Redefinir a senha de quem esqueceu (06/12/2026, decisão do Bruno): o sistema gera uma senha provisória, mostrada uma
  * vez só, que o admin passa à pessoa em mãos ou por telefone. No próximo login ela cria a dela; o autenticador
- * continua. Pede o código do autenticador de quem redefine, como o Confirmar baixa.
+ * continua. Pede sempre o código do autenticador de quem redefine (revisão de 07/12: sem autenticador, não redefine).
  */
 function PasswordDialog({ person, onClose }: { person: PersonRow; onClose: () => void }) {
   const { user } = useAuth();
   const { error, submitting, run } = useFormAction();
   const [code, setCode] = useState("");
   const [temporary, setTemporary] = useState<string | null>(null);
-  const needsCode = Boolean(user?.mfaEnabled);
+  const canConfirm = Boolean(user?.mfaEnabled);
 
   function generate(event: FormEvent) {
     event.preventDefault();
-    run(async () => setTemporary((await resetPersonPassword(person.id, code.trim())).temporaryPassword));
+    run(async () => {
+      try {
+        setTemporary((await resetPersonPassword(person.id, code.trim())).temporaryPassword);
+      } catch (err) {
+        setCode("");
+        throw err;
+      }
+    });
   }
 
   return (
-    <Dialog open onOpenChange={(open) => !open && !submitting && onClose()}>
-      <DialogContent className="sm:max-w-[480px]">
+    <Dialog open onOpenChange={(open) => !open && !submitting && !temporary && onClose()}>
+      <DialogContent className="sm:max-w-[480px]" {...keepOpen(Boolean(temporary))}>
         <DialogHeader>
           <DialogTitle>Senha de {person.name}</DialogTitle>
           <DialogDescription>
@@ -403,7 +415,7 @@ function PasswordDialog({ person, onClose }: { person: PersonRow; onClose: () =>
             <Input readOnly value={temporary} aria-label="Senha provisória" className="font-mono text-lg" />
             <p className="text-sm text-muted-foreground">
               Passe a senha em mãos ou por telefone, nunca por e-mail ou chat. No próximo login, a pessoa cria uma
-              senha só dela e depois digita o código do autenticador de sempre.
+              senha só dela e depois usa o autenticador (ou cadastra um, se ainda não tiver).
             </p>
           </div>
         ) : (
@@ -412,17 +424,7 @@ function PasswordDialog({ person, onClose }: { person: PersonRow; onClose: () =>
               A senha atual de {person.name} deixa de valer na hora, e as sessões abertas dela são encerradas. O
               autenticador e os computadores liberados continuam.
             </p>
-            {needsCode && (
-              <Field label="Seu código do autenticador *" id="senha-code" hint="Para confirmar que é você.">
-                <Input
-                  id="senha-code"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  value={code}
-                  onChange={(event) => setCode(event.target.value)}
-                />
-              </Field>
-            )}
+            <CodeField id="senha-code" value={code} onChange={setCode} canConfirm={canConfirm} />
             <FormError message={error} />
           </form>
         )}
@@ -437,9 +439,9 @@ function PasswordDialog({ person, onClose }: { person: PersonRow; onClose: () =>
           ) : (
             <>
               <Button type="button" variant="outline" disabled={submitting} onClick={onClose}>
-                Voltar
+                Cancelar
               </Button>
-              <Button type="submit" form="senha-provisoria" disabled={submitting || (needsCode && !code.trim())}>
+              <Button type="submit" form="senha-provisoria" disabled={submitting || !code.trim()}>
                 {submitting ? "Gerando…" : "Gerar senha provisória"}
               </Button>
             </>
@@ -448,6 +450,13 @@ function PasswordDialog({ person, onClose }: { person: PersonRow; onClose: () =>
       </DialogContent>
     </Dialog>
   );
+}
+
+/** Com a senha provisória na tela, a janela só fecha pelo botão Fechar: Esc ou um clique fora a perderiam. */
+function keepOpen(locked: boolean) {
+  if (!locked) return {};
+  const stay = (event: Event) => event.preventDefault();
+  return { showCloseButton: false, onEscapeKeyDown: stay, onInteractOutside: stay };
 }
 
 async function copyTemporary(value: string) {
@@ -486,8 +495,28 @@ function RoleChoice({ id, value, onChange }: { id: string; value: ScreenRole; on
   );
 }
 
-/** O código do autenticador de quem cadastra ou muda o nível, como no Senha. */
-function CodeField({ id, value, onChange }: { id: string; value: string; onChange: (code: string) => void }) {
+/**
+ * O código do autenticador de quem redefine a senha, cadastra ou muda o nível. Sempre pedido (revisão de 07/12): quem
+ * entrou sem autenticador vê o porquê, e o botão fica desligado.
+ */
+function CodeField({
+  id,
+  value,
+  onChange,
+  canConfirm,
+}: {
+  id: string;
+  value: string;
+  onChange: (code: string) => void;
+  canConfirm: boolean;
+}) {
+  if (!canConfirm) {
+    return (
+      <Alert>
+        <AlertDescription>Para isso, cadastre o autenticador: ele pede o código de novo a cada vez.</AlertDescription>
+      </Alert>
+    );
+  }
   return (
     <Field label="Seu código do autenticador *" id={id} hint="Para confirmar que é você. Cada código vale uma vez.">
       <Input
@@ -513,7 +542,7 @@ function AddPersonDialog({ onClose, onDone }: { onClose: () => void; onDone: () 
   const [role, setRole] = useState<ScreenRole>("financeiro");
   const [code, setCode] = useState("");
   const [created, setCreated] = useState<{ name: string; temporaryPassword: string } | null>(null);
-  const needsCode = Boolean(user?.mfaEnabled);
+  const canConfirm = Boolean(user?.mfaEnabled);
 
   function save(event: FormEvent) {
     event.preventDefault();
@@ -522,7 +551,7 @@ function AddPersonDialog({ onClose, onDone }: { onClose: () => void; onDone: () 
         const answer = await addPerson({ name: name.trim(), email: email.trim(), role, code: code.trim() });
         setCreated({ name: answer.person.name, temporaryPassword: answer.temporaryPassword });
       } finally {
-        // o código vale uma vez, mesmo quando o cadastro é recusado depois dele
+        // o código vale uma vez: um código errado, ou um já usado, pede o próximo
         setCode("");
       }
     });
@@ -531,8 +560,8 @@ function AddPersonDialog({ onClose, onDone }: { onClose: () => void; onDone: () 
   const close = () => (created ? void onDone() : onClose());
 
   return (
-    <Dialog open onOpenChange={(open) => !open && !submitting && close()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-[520px]">
+    <Dialog open onOpenChange={(open) => !open && !submitting && !created && close()}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-[520px]" {...keepOpen(Boolean(created))}>
         <DialogHeader>
           <DialogTitle>Cadastrar pessoa</DialogTitle>
           <DialogDescription>
@@ -572,7 +601,7 @@ function AddPersonDialog({ onClose, onDone }: { onClose: () => void; onDone: () 
               />
             </Field>
             <RoleChoice id="pessoa-nivel" value={role} onChange={setRole} />
-            {needsCode && <CodeField id="pessoa-code" value={code} onChange={setCode} />}
+            <CodeField id="pessoa-code" value={code} onChange={setCode} canConfirm={canConfirm} />
             <FormError message={error} />
           </form>
         )}
@@ -592,7 +621,7 @@ function AddPersonDialog({ onClose, onDone }: { onClose: () => void; onDone: () 
               <Button
                 type="submit"
                 form="cadastrar-pessoa"
-                disabled={submitting || !name.trim() || !email.trim() || (needsCode && !code.trim())}
+                disabled={submitting || !name.trim() || !email.trim() || !code.trim()}
               >
                 {submitting ? "Cadastrando…" : "Cadastrar"}
               </Button>
@@ -619,7 +648,8 @@ function RoleDialog({
   const current: ScreenRole = person.role === "admin" ? "admin" : "financeiro";
   const [role, setRole] = useState<ScreenRole>(current);
   const [code, setCode] = useState("");
-  const needsCode = Boolean(user?.mfaEnabled);
+  const canConfirm = Boolean(user?.mfaEnabled);
+  const labelOf = (value: ScreenRole) => ROLE_CHOICES.find((choice) => choice.value === value)?.label ?? value;
 
   function save(event: FormEvent) {
     event.preventDefault();
@@ -641,20 +671,20 @@ function RoleDialog({
         <DialogHeader>
           <DialogTitle>Nível de {person.name}</DialogTitle>
           <DialogDescription>
-            Vale no próximo clique da pessoa. As telas e as empresas dela continuam como estão.
+            Hoje: {labelOf(current)}. Vale no próximo clique da pessoa. As telas e as empresas dela continuam como estão.
           </DialogDescription>
         </DialogHeader>
         <form id="nivel-pessoa" onSubmit={save} className="grid gap-4">
           <RoleChoice id="nivel" value={role} onChange={setRole} />
-          {needsCode && <CodeField id="nivel-code" value={code} onChange={setCode} />}
+          <CodeField id="nivel-code" value={code} onChange={setCode} canConfirm={canConfirm} />
           <FormError message={error} />
         </form>
         <DialogFooter>
           <Button type="button" variant="outline" disabled={submitting} onClick={onClose}>
             Cancelar
           </Button>
-          <Button type="submit" form="nivel-pessoa" disabled={submitting || role === current || (needsCode && !code.trim())}>
-            {submitting ? "Salvando…" : "Salvar nível"}
+          <Button type="submit" form="nivel-pessoa" disabled={submitting || role === current || !code.trim()}>
+            {submitting ? "Salvando…" : role === current ? "Salvar nível" : `Mudar para ${labelOf(role)}`}
           </Button>
         </DialogFooter>
       </DialogContent>

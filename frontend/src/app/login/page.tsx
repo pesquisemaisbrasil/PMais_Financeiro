@@ -29,7 +29,8 @@ import { MfaSetupStep, MfaVerifyStep, RecoveryCodesStep, WaitingStep } from "./M
 
 type Step =
   | { name: "credentials" }
-  | { name: "forgot" }
+  // o e-mail já digitado no login vem preenchido
+  | { name: "forgot"; email: string }
   // setupRequired: primeiro acesso (sem autenticador) ou senha redefinida (com autenticador)
   | { name: "password"; mfaToken: string; setupRequired: boolean }
   | { name: "verify"; mfaToken: string }
@@ -245,7 +246,13 @@ function CredentialsStep({
           {submitting ? "Entrando…" : "Entrar"}
         </Button>
         {!DEMO && (
-          <Button type="button" variant="link" className="h-auto p-0 text-sm" onClick={() => onStep({ name: "forgot" })}>
+          <Button
+            type="button"
+            variant="link"
+            className="h-auto p-0 text-sm"
+            disabled={submitting}
+            onClick={() => onStep({ name: "forgot", email: email.trim() })}
+          >
             Esqueci minha senha
           </Button>
         )}
@@ -258,9 +265,9 @@ function CredentialsStep({
  * "Esqueci minha senha" (06/12/2026, decisão do Bruno): o pedido vai aos administradores, que em Acessos geram uma
  * senha provisória e a passam em mãos ou por telefone. A resposta não diz se o e-mail existe.
  */
-function ForgotStep({ onBack }: { onBack: () => void }) {
+function ForgotStep({ initialEmail, onBack }: { initialEmail: string; onBack: () => void }) {
   const { error, submitting, run } = useFormAction();
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(initialEmail);
   const [sent, setSent] = useState(false);
 
   function handleSubmit(e: React.FormEvent) {
@@ -358,7 +365,7 @@ function LoginContent() {
         {step.name === "credentials" && (
           <CredentialsStep onStep={setStep} onSignedIn={loadUser} ssoError={ssoError} />
         )}
-        {step.name === "forgot" && <ForgotStep onBack={restart} />}
+        {step.name === "forgot" && <ForgotStep initialEmail={step.email} onBack={restart} />}
         {step.name === "password" && (
           <InitialPasswordStep
             mfaToken={step.mfaToken}

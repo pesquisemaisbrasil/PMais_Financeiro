@@ -6,6 +6,7 @@ from typing import Annotated, Any, TypeVar
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
+from api.reauth import check_code
 from core import xlsx
 from core.limiter import limiter
 from core.permissions import require_all_companies, require_finance, require_screen
@@ -30,7 +31,7 @@ from schemas.receipt import (
     ReceiptItem,
     ResolveDivergenceIn,
 )
-from services import batches, confirmation, connect_sync, mfa, payment_sheet
+from services import batches, confirmation, connect_sync, payment_sheet
 from services import payable as payable_service
 from services.auth import get_current_user
 from services.connect_gateway import (
@@ -294,25 +295,6 @@ def confirm_batch(
         )
 
     return _handle(db, action)
-
-
-def check_code(db: Session, user: User, code: str | None) -> None:
-    """Quem tem MFA digita o código de novo para pagar ou ver a chave completa. Quem entrou por
-    Google ou Microsoft e não tem TOTP segue sem etapa extra na baixa até a decisão da Q20. O
-    código errado responde 422, não 401: com 401 a tela renovava a sessão e mandava o mesmo
-    código de novo, e cada erro contava duas tentativas (revisão de 04/12)."""
-    if user.mfaEnabledAt is None:
-        return
-    try:
-        mfa.verify_code(db, user, code or "")
-    except mfa.MfaLocked as exc:
-        raise HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS, "Muitas tentativas — aguarde alguns minutos"
-        ) from exc
-    except mfa.InvalidMfaCode as exc:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_ENTITY, "Código de verificação inválido"
-        ) from exc
 
 
 @shared.post(

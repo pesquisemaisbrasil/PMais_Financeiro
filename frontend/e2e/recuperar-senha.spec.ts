@@ -16,15 +16,23 @@ test("recuperar a senha: o pedido no login e a senha provisória gerada em Acess
   baseURL,
 }, testInfo) => {
   test.setTimeout(120_000);
-  await page.goto("/login");
-  await page.getByRole("button", { name: "Esqueci minha senha" }).click();
-  await expect(page.getByRole("heading", { name: "Esqueci minha senha" })).toBeVisible();
-  await page.getByLabel("E-mail").fill("esqueceu@e2e.invalid");
-  await page.getByRole("button", { name: "Pedir senha nova" }).click();
-  // a resposta não diz se o e-mail existe
-  await expect(page.getByText(/Pedido enviado\. Se o e-mail estiver cadastrado/)).toBeVisible();
+  // a resposta não diz se o e-mail existe: a mesma para um e-mail sem conta e para o de quem esqueceu
+  for (const email of ["ninguem@e2e.invalid", "esqueceu@e2e.invalid"]) {
+    await page.goto("/login");
+    // o e-mail já digitado no login vem preenchido
+    await page.getByLabel("E-mail").fill(email);
+    await page.getByRole("button", { name: "Esqueci minha senha" }).click();
+    await expect(page.getByRole("heading", { name: "Esqueci minha senha" })).toBeVisible();
+    await expect(page.getByLabel("E-mail")).toHaveValue(email);
+    await page.getByRole("button", { name: "Pedir senha nova" }).click();
+    await expect(page.getByText(/Pedido enviado\. Se o e-mail estiver cadastrado/)).toBeVisible();
+  }
 
   await signIn(page, "senha-admin@e2e.invalid");
+  // o aviso chega ao admin, sem afirmar que foi a pessoa que pediu
+  await page.getByRole("button", { name: /^Avisos/ }).click();
+  await expect(page.getByText("Pedido de senha nova para esqueceu, feito na tela de login")).toBeVisible();
+  await page.keyboard.press("Escape");
   await page.getByRole("navigation", { name: "Menu principal" }).getByRole("link", { name: "Acessos" }).click();
   await page.getByRole("tab", { name: "Pessoas e telas" }).click();
   await page.getByRole("row", { name: /esqueceu@e2e\.invalid/ }).getByRole("button", { name: "Senha de esqueceu" }).click();
