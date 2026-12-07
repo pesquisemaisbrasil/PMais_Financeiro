@@ -28,15 +28,18 @@ test("o super admin cadastra uma pessoa, passa a senha provisória e muda o nív
   await dialog.getByLabel("Seu código do autenticador *").fill(await nextAuthenticatorCode());
   await dialog.getByRole("button", { name: "Cadastrar" }).click();
   await expect(dialog.getByText("Já existe uma pessoa com este e-mail")).toBeVisible();
-  // o código já foi usado: o campo volta vazio
+  // o campo volta vazio, mas a recusa veio antes do código: o mesmo código ainda vale
   await expect(dialog.getByLabel("Seu código do autenticador *")).toHaveValue("");
 
   await dialog.getByLabel("E-mail *").fill("pessoa-nova@e2e.invalid");
   await dialog.getByRole("radio", { name: /^Usuário/ }).check();
-  await dialog.getByLabel("Seu código do autenticador *").fill(await nextAuthenticatorCode());
+  await dialog.getByLabel("Seu código do autenticador *").fill(totp(TOTP_SECRET));
   await dialog.getByRole("button", { name: "Cadastrar" }).click();
   const temporary = await dialog.getByLabel("Senha provisória").inputValue();
   expect(temporary).toHaveLength(12);
+  // a senha só aparece agora: o Esc não fecha a janela, só o botão Fechar
+  await page.keyboard.press("Escape");
+  await expect(dialog.getByLabel("Senha provisória")).toBeVisible();
   await dialog.getByRole("button", { name: "Fechar", exact: true }).click();
 
   const row = page.getByRole("row", { name: /pessoa-nova@e2e\.invalid/ });
@@ -45,9 +48,10 @@ test("o super admin cadastra uma pessoa, passa a senha provisória e muda o nív
   // o nível muda pela tela: Usuário vira Admin
   await row.getByRole("button", { name: "Nível de Pessoa Nova" }).click();
   const level = page.getByRole("dialog", { name: "Nível de Pessoa Nova" });
+  await expect(level.getByText(/Hoje: Usuário./)).toBeVisible();
   await level.getByRole("radio", { name: /^Admin/ }).check();
   await level.getByLabel("Seu código do autenticador *").fill(await nextAuthenticatorCode());
-  await level.getByRole("button", { name: "Salvar nível" }).click();
+  await level.getByRole("button", { name: "Mudar para Admin" }).click();
   await expect(level).toBeHidden();
   await expect(row.getByText("Admin", { exact: true })).toBeVisible();
 
@@ -70,5 +74,6 @@ test("o admin vê as pessoas, mas não cadastra nem muda o nível", async ({ pag
   await page.getByRole("tab", { name: "Pessoas e telas" }).click();
   await expect(page.getByRole("row", { name: /ana@e2e\.invalid/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Cadastrar pessoa" })).toHaveCount(0);
+  await expect(page.getByText("Só o super admin cadastra pessoas e muda o nível.")).toBeVisible();
   await expect(page.getByRole("button", { name: /^Nível de / })).toHaveCount(0);
 });
