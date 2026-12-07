@@ -2,6 +2,7 @@
 e a planilha da contabilidade. Fechado, a trava de `services/period_lock.py` recusa baixa, estorno,
 recebimento e lançamento com data daquele mês."""
 
+import logging
 import re
 from datetime import date
 from typing import Any
@@ -32,6 +33,8 @@ SHEET_HEADERS = [
     "Lançamento no sistema",
     "Situação",
 ]
+
+logger = logging.getLogger(__name__)
 
 
 class NotAdmin(Exception):
@@ -165,6 +168,14 @@ def reopen(db: Session, company_id: int, month: str, reason: str, user: User) ->
     db.delete(closing)
     _event(db, company.id, month, user, f"Reabriu {month_name(month)}: {why}")
     db.commit()
+    # a baixa que o P+ Connect desfez com o mês fechado ganha agora o estorno (fase 4)
+    from services import reversals  # reversals depende das contas, que dependem daqui
+
+    try:
+        reversals.retry_closed_month(db)
+    except Exception:
+        logger.exception("Falha ao lançar os estornos que esperavam o mês reabrir")
+        db.rollback()
 
 
 def sheet(db: Session, company_id: int, month: str, user: User) -> tuple[bytes, str]:

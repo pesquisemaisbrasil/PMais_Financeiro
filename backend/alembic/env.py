@@ -48,6 +48,7 @@ from models.project_ref import ProjectRef  # noqa: E402,F401 (registers model on
 from models.receipt import (  # noqa: E402,F401 (registers model on Base.metadata)
     PaymentReceipt,
     PaymentRequest,
+    PaymentReversal,
     ReceiptAllocation,
     ReceiptBatch,
     ReceiptBatchPart,

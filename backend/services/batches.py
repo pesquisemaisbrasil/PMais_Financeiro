@@ -163,14 +163,19 @@ def _classify_all(
     return result
 
 
+# o ID de transação desses comprovantes não paga de novo: o pago e o devolvido pelo banco
+USED_RECEIPTS = ("pago", "devolvido")
+
+
 def _is_duplicate(db: Session, batch_id: int, e2e_id: str) -> bool:
-    """Repetido = o mesmo ID de transação já foi PAGO (em qualquer lote) ou aparece de novo no
-    próprio lote. Um lote anterior só conferido, sem baixa, não trava o comprovante."""
+    """Repetido = o mesmo ID de transação já foi PAGO (em qualquer lote), foi devolvido pelo banco
+    depois da baixa (fase 4) ou aparece de novo no próprio lote. Um lote anterior só conferido,
+    sem baixa, não trava o comprovante; a baixa desfeita por casar errado também não."""
     return (
         db.query(PaymentReceipt.id)
         .filter(
             PaymentReceipt.e2eId == e2e_id,
-            (PaymentReceipt.status == "pago") | (PaymentReceipt.batch_id == batch_id),
+            PaymentReceipt.status.in_(USED_RECEIPTS) | (PaymentReceipt.batch_id == batch_id),
         )
         .first()
         is not None
@@ -186,7 +191,7 @@ def _paid_elsewhere(db: Session, receipts: list[PaymentReceipt]) -> set[int]:
     paid = {
         row[0]
         for row in db.query(PaymentReceipt.e2eId)
-        .filter(PaymentReceipt.e2eId.in_(e2e_ids), PaymentReceipt.status == "pago")
+        .filter(PaymentReceipt.e2eId.in_(e2e_ids), PaymentReceipt.status.in_(USED_RECEIPTS))
         .all()
     }
     return {r.id for r in receipts if r.status == "pendente" and r.e2eId in paid}
@@ -325,8 +330,13 @@ def _queues(db: Session, project_id: int, interviewer_ids: set[int]) -> dict[int
             ConnectPayableItem.project_ref_id == project_id,
             ConnectPayableItem.connect_interviewer_id.in_(interviewer_ids),
             ConnectPayableItem.status == "a_pagar",
-            # já alocado a um Pix (a baixa espera o Connect): não entra em outra conta
-            ConnectPayableItem.id.notin_(db.query(ReceiptAllocation.payable_item_id)),
+            # já alocado a um Pix (a baixa espera o Connect): não entra em outra conta. A baixa
+            # desfeita no Connect (fase 4) solta o item
+            ConnectPayableItem.id.notin_(
+                db.query(ReceiptAllocation.payable_item_id).filter(
+                    ReceiptAllocation.reversedAt.is_(None)
+                )
+            ),
         )
         .order_by(
             ConnectPayableItem.launchedAt,

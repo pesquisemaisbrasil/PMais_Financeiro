@@ -3,8 +3,9 @@ no Connect (`CONNECT_PROJECTS_SYNC_SECONDS`, ADR 0031), seguida da folha do Conn
 pagar (`services/connect_payroll.py`), e a busca dos feriados.
 
 Liga com `PAYMENT_DISPATCH_SECONDS` maior que zero (padrão: desligado). A cada intervalo, envia
-os pedidos de baixa que ficaram em `pendente_envio` ou `enviada`. É seguro com mais de uma
-instância no ar: cada pedido leva o mesmo Idempotency-Key, então o Connect nunca paga duas vezes.
+os pedidos de baixa que ficaram em `pendente_envio` ou `enviada` e, na mesma rodada, os pedidos
+para desfazer baixa (fase 4, `services/reversals.py`). É seguro com mais de uma instância no ar:
+cada pedido leva o mesmo Idempotency-Key, então o Connect nunca paga nem desfaz duas vezes.
 shortcut: um laço dentro da API, sem fila; vira processo próprio se o volume crescer.
 
 A busca dos feriados (ADR 0024) liga com `HOLIDAYS_SYNC_HOURS` maior que zero: espera o feriados.dev
@@ -45,6 +46,7 @@ from services import (
     connect_sync,
     holidays,
     payments,
+    reversals,
 )
 from services.connect_gateway import ConnectGateway, ConnectUnavailable, get_connect
 
@@ -58,16 +60,29 @@ def run_once(
     session_factory: Callable[[], Session] = SessionLocal,
 ) -> int:
     """Uma rodada. Devolve quantas baixas o Connect aplicou. Nunca levanta: um erro aqui não
-    pode derrubar o laço."""
+    pode derrubar o laço. Os pedidos para desfazer baixa vão depois, com erro próprio: um não
+    trava o outro."""
     db = session_factory()
+    applied = 0
     try:
-        return payments.dispatch(db, connect or get_connect())
-    except Exception:
-        logger.exception("Falha na rodada de envio das baixas ao Connect")
-        db.rollback()
-        return 0
+        try:
+            gateway = connect or get_connect()
+        except Exception:
+            logger.exception("Falha ao preparar a conexão com o Connect")
+            return applied
+        try:
+            applied = payments.dispatch(db, gateway)
+        except Exception:
+            logger.exception("Falha na rodada de envio das baixas ao Connect")
+            db.rollback()
+        try:
+            reversals.dispatch(db, gateway)
+        except Exception:
+            logger.exception("Falha na rodada dos pedidos para desfazer baixa")
+            db.rollback()
     finally:
         db.close()
+    return applied
 
 
 async def dispatch_loop(interval: float) -> None:

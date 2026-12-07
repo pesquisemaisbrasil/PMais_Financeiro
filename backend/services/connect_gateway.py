@@ -149,12 +149,15 @@ class PaymentApplied:
     interview_ids: list[int]
     applied_at: datetime
     advance_ids: list[int] = field(default_factory=list)
+    # applied | reversed: o `GET /payments/{ref}` também diz se a baixa foi desfeita (fase 4)
+    status: str = "applied"
+    reversed_at: datetime | None = None
 
 
 @dataclass(frozen=True)
 class PaymentReversed:
-    """A baixa desfeita no Connect (`POST /payments/{ref}/reversal`). A Q4 foi decidida em 05/11;
-    a tela de desfazer baixa vem na fase 4 da integração. Hoje só o teste do dev usa."""
+    """A baixa desfeita no Connect (`POST /payments/{ref}/reversal`; Q4 decidida em 05/11, tela na
+    fase 4 da integração): os itens voltam a "a pagar" lá."""
 
     payment_ref: str
     interview_ids: list[int]
@@ -246,6 +249,21 @@ class ConnectGateway(Protocol):
         """`GET /payments/{ref}`: None se o Connect não conhece o pedido."""
         ...
 
+    def reverse_payment(
+        self,
+        payment_ref: str,
+        *,
+        idempotency_key: str,
+        reason: str,
+        reversed_on: date,
+        note: str,
+        confirmed_by_user_id: int,
+        approved_by_user_id: int | None = None,
+    ) -> PaymentReversed:
+        """`POST /payments/{ref}/reversal` (fase 4), com o `Idempotency-Key` do pedido de desfazer.
+        `ConnectRefused` (`not_reversible`, `not_found`...) e `ConnectTimeout` como na baixa."""
+        ...
+
     def payment_sheet_keys(
         self,
         connect_project_id: int,
@@ -302,6 +320,19 @@ class UnavailableConnect:
         raise ConnectUnavailable
 
     def get_payment(self, payment_ref: str) -> PaymentApplied | None:
+        raise ConnectUnavailable
+
+    def reverse_payment(
+        self,
+        payment_ref: str,
+        *,
+        idempotency_key: str,
+        reason: str,
+        reversed_on: date,
+        note: str,
+        confirmed_by_user_id: int,
+        approved_by_user_id: int | None = None,
+    ) -> PaymentReversed:
         raise ConnectUnavailable
 
     def payment_sheet_keys(
@@ -380,6 +411,20 @@ class SimulatedConnect:
 
     def get_payment(self, payment_ref: str) -> PaymentApplied | None:
         return None
+
+    def reverse_payment(
+        self,
+        payment_ref: str,
+        *,
+        idempotency_key: str,
+        reason: str,
+        reversed_on: date,
+        note: str,
+        confirmed_by_user_id: int,
+        approved_by_user_id: int | None = None,
+    ) -> PaymentReversed:
+        # desfaz toda baixa: os itens a pagar de novo vêm do que o Financeiro guardou
+        return PaymentReversed(payment_ref, [], datetime.now(UTC))
 
     def payment_sheet_keys(
         self,
