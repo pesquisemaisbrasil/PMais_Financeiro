@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
-import { ErrorBox, FormError, TD, TH, Tag } from "@/components/finance";
+import { ErrorBox, Field, FormError, TD, TH, Tag } from "@/components/finance";
 import { SortHead, useSort } from "@/components/RecordParts";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -14,11 +14,24 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ApiError, listPeople, setPersonCompanies, setPersonScreens, type PeopleList, type PersonRow } from "@/lib/api";
+import {
+  ApiError,
+  addPerson,
+  listPeople,
+  resetPersonPassword,
+  setPersonCompanies,
+  setPersonRole,
+  setPersonScreens,
+  type PeopleList,
+  type PersonRow,
+  type ScreenRole,
+} from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
 import { arrange } from "@/lib/sort";
 import { useFormAction } from "@/lib/use-form-action";
 
@@ -27,15 +40,29 @@ const ROLE_COLORS: Record<string, "roxo" | "azul" | "cinza"> = { superadmin: "ro
 /** Telas bloqueadas ordenam pela quantidade: primeiro quem não tem nenhuma. */
 type Column = "name" | "role" | "screens" | "companies";
 
+/** Os níveis que a tela dá (07/12/2026): o Super admin continua no comando do servidor. */
+const ROLE_CHOICES: { value: ScreenRole; label: string; hint: string }[] = [
+  { value: "financeiro", label: "Usuário", hint: "Usa as telas e as empresas liberadas para ele." },
+  {
+    value: "admin",
+    label: "Admin",
+    hint: "Também libera computadores, reabre mês fechado e muda as telas, as empresas e a senha dos usuários.",
+  },
+];
+
 /**
  * Aba "Pessoas e telas" do Acessos (Bruno, 19/11/2026): o nível de cada pessoa, as telas que ela não vê e as empresas
  * que ela vê (27/11/2026). Admin muda os usuários; o super admin, também os admins. As empresas, só quem vê todas muda.
+ * Cadastrar pessoa e mudar o nível (07/12/2026): só o super admin.
  */
 export function PeopleAdmin({ myRole }: { myRole: string }) {
   const [data, setData] = useState<PeopleList | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<PersonRow | null>(null);
   const [choosing, setChoosing] = useState<PersonRow | null>(null);
+  const [resetting, setResetting] = useState<PersonRow | null>(null);
+  const [leveling, setLeveling] = useState<PersonRow | null>(null);
+  const [adding, setAdding] = useState(false);
   const [sort, changeSort] = useSort<Column>();
 
   const load = useCallback(async () => {
@@ -81,10 +108,17 @@ export function PeopleAdmin({ myRole }: { myRole: string }) {
 
   return (
     <>
-      <p className="border-b border-border px-4 py-3 text-xs text-muted-foreground">
-        Tela bloqueada some do menu e não abre nem pelo endereço. O Início, a busca e o Abrir demanda ficam para todos.
-        Empresa não liberada some de todas as telas, dos relatórios, das planilhas e da busca.
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
+        <p className="max-w-3xl text-xs text-muted-foreground">
+          Tela bloqueada some do menu e não abre nem pelo endereço. O Início, a busca e o Abrir demanda ficam para todos.
+          Empresa não liberada some de todas as telas, dos relatórios, das planilhas e da busca.
+        </p>
+        {data.canAddPeople && (
+          <Button size="sm" onClick={() => setAdding(true)}>
+            Cadastrar pessoa
+          </Button>
+        )}
+      </div>
       <Table>
         <TableHeader>
           <TableRow>
@@ -112,8 +146,26 @@ export function PeopleAdmin({ myRole }: { myRole: string }) {
               <TableCell className={`${TD} text-right`}>
                 {row.canEdit ? (
                   <div className="flex flex-wrap justify-end gap-2">
+                    {row.canChangeRole && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        aria-label={`Nível de ${row.name}`}
+                        onClick={() => setLeveling(row)}
+                      >
+                        Nível
+                      </Button>
+                    )}
                     <Button variant="outline" size="sm" aria-label={`Telas de ${row.name}`} onClick={() => setEditing(row)}>
                       Telas
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      aria-label={`Senha de ${row.name}`}
+                      onClick={() => setResetting(row)}
+                    >
+                      Senha
                     </Button>
                     {row.canEditCompanies && (
                       <Button
@@ -141,6 +193,26 @@ export function PeopleAdmin({ myRole }: { myRole: string }) {
           onClose={() => setChoosing(null)}
           onDone={async () => {
             setChoosing(null);
+            await load();
+          }}
+        />
+      )}
+      {resetting && <PasswordDialog person={resetting} onClose={() => setResetting(null)} />}
+      {adding && (
+        <AddPersonDialog
+          onClose={() => setAdding(false)}
+          onDone={async () => {
+            setAdding(false);
+            await load();
+          }}
+        />
+      )}
+      {leveling && (
+        <RoleDialog
+          person={leveling}
+          onClose={() => setLeveling(null)}
+          onDone={async () => {
+            setLeveling(null);
             await load();
           }}
         />
@@ -291,6 +363,298 @@ function CompaniesDialog({
           </Button>
           <Button type="button" disabled={submitting || (some && !chosen.length)} onClick={() => void save()}>
             {submitting ? "Salvando…" : "Salvar empresas"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * Redefinir a senha de quem esqueceu (06/12/2026, decisão do Bruno): o sistema gera uma senha provisória, mostrada uma
+ * vez só, que o admin passa à pessoa em mãos ou por telefone. No próximo login ela cria a dela; o autenticador
+ * continua. Pede o código do autenticador de quem redefine, como o Confirmar baixa.
+ */
+function PasswordDialog({ person, onClose }: { person: PersonRow; onClose: () => void }) {
+  const { user } = useAuth();
+  const { error, submitting, run } = useFormAction();
+  const [code, setCode] = useState("");
+  const [temporary, setTemporary] = useState<string | null>(null);
+  const needsCode = Boolean(user?.mfaEnabled);
+
+  function generate(event: FormEvent) {
+    event.preventDefault();
+    run(async () => setTemporary((await resetPersonPassword(person.id, code.trim())).temporaryPassword));
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && !submitting && onClose()}>
+      <DialogContent className="sm:max-w-[480px]">
+        <DialogHeader>
+          <DialogTitle>Senha de {person.name}</DialogTitle>
+          <DialogDescription>
+            {temporary
+              ? "Esta é a senha provisória. Ela só aparece agora."
+              : "O sistema gera uma senha provisória para a pessoa entrar e criar a dela."}
+          </DialogDescription>
+        </DialogHeader>
+        {temporary ? (
+          <div className="grid gap-3">
+            <Input readOnly value={temporary} aria-label="Senha provisória" className="font-mono text-lg" />
+            <p className="text-sm text-muted-foreground">
+              Passe a senha em mãos ou por telefone, nunca por e-mail ou chat. No próximo login, a pessoa cria uma
+              senha só dela e depois digita o código do autenticador de sempre.
+            </p>
+          </div>
+        ) : (
+          <form id="senha-provisoria" onSubmit={generate} className="grid gap-3">
+            <p className="text-sm text-muted-foreground">
+              A senha atual de {person.name} deixa de valer na hora, e as sessões abertas dela são encerradas. O
+              autenticador e os computadores liberados continuam.
+            </p>
+            {needsCode && (
+              <Field label="Seu código do autenticador *" id="senha-code" hint="Para confirmar que é você.">
+                <Input
+                  id="senha-code"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  value={code}
+                  onChange={(event) => setCode(event.target.value)}
+                />
+              </Field>
+            )}
+            <FormError message={error} />
+          </form>
+        )}
+        <DialogFooter>
+          {temporary ? (
+            <>
+              <Button variant="outline" onClick={() => void copyTemporary(temporary)}>
+                Copiar senha
+              </Button>
+              <Button onClick={onClose}>Fechar</Button>
+            </>
+          ) : (
+            <>
+              <Button type="button" variant="outline" disabled={submitting} onClick={onClose}>
+                Voltar
+              </Button>
+              <Button type="submit" form="senha-provisoria" disabled={submitting || (needsCode && !code.trim())}>
+                {submitting ? "Gerando…" : "Gerar senha provisória"}
+              </Button>
+            </>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+async function copyTemporary(value: string) {
+  try {
+    await navigator.clipboard.writeText(value);
+    toast.success("Senha provisória copiada.");
+  } catch {
+    toast.error("Não foi possível copiar: selecione a senha e copie.");
+  }
+}
+
+/** Usuário ou Admin, com o que cada nível faz. */
+function RoleChoice({ id, value, onChange }: { id: string; value: ScreenRole; onChange: (role: ScreenRole) => void }) {
+  return (
+    <div className="grid gap-2">
+      <span id={`${id}-titulo`} className="text-[13px] font-semibold">
+        Nível *
+      </span>
+      <RadioGroup
+        aria-labelledby={`${id}-titulo`}
+        value={value}
+        onValueChange={(next) => onChange(next as ScreenRole)}
+        className="gap-3"
+      >
+        {ROLE_CHOICES.map((choice) => (
+          <div key={choice.value} className="flex items-start gap-2.5">
+            <RadioGroupItem value={choice.value} id={`${id}-${choice.value}`} className="mt-0.5" />
+            <Label htmlFor={`${id}-${choice.value}`} className="grid gap-0.5 font-normal">
+              <span className="font-semibold text-brand-cinza-escuro">{choice.label}</span>
+              <span className="text-xs text-muted-foreground">{choice.hint}</span>
+            </Label>
+          </div>
+        ))}
+      </RadioGroup>
+    </div>
+  );
+}
+
+/** O código do autenticador de quem cadastra ou muda o nível, como no Senha. */
+function CodeField({ id, value, onChange }: { id: string; value: string; onChange: (code: string) => void }) {
+  return (
+    <Field label="Seu código do autenticador *" id={id} hint="Para confirmar que é você. Cada código vale uma vez.">
+      <Input
+        id={id}
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </Field>
+  );
+}
+
+/**
+ * Cadastrar pessoa (07/12/2026, pedido do Bruno: só o super admin). O sistema gera uma senha provisória, mostrada uma
+ * vez só, que o super admin passa à pessoa; no primeiro login ela cria a dela e cadastra o autenticador.
+ */
+function AddPersonDialog({ onClose, onDone }: { onClose: () => void; onDone: () => Promise<void> }) {
+  const { user } = useAuth();
+  const { error, submitting, run } = useFormAction();
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState<ScreenRole>("financeiro");
+  const [code, setCode] = useState("");
+  const [created, setCreated] = useState<{ name: string; temporaryPassword: string } | null>(null);
+  const needsCode = Boolean(user?.mfaEnabled);
+
+  function save(event: FormEvent) {
+    event.preventDefault();
+    run(async () => {
+      try {
+        const answer = await addPerson({ name: name.trim(), email: email.trim(), role, code: code.trim() });
+        setCreated({ name: answer.person.name, temporaryPassword: answer.temporaryPassword });
+      } finally {
+        // o código vale uma vez, mesmo quando o cadastro é recusado depois dele
+        setCode("");
+      }
+    });
+  }
+
+  const close = () => (created ? void onDone() : onClose());
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && !submitting && close()}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-[520px]">
+        <DialogHeader>
+          <DialogTitle>Cadastrar pessoa</DialogTitle>
+          <DialogDescription>
+            {created
+              ? `Cadastro feito: ${created.name}. Esta é a senha provisória, que só aparece agora.`
+              : "O sistema gera uma senha provisória para a pessoa entrar pela primeira vez e criar a dela."}
+          </DialogDescription>
+        </DialogHeader>
+        {created ? (
+          <div className="grid gap-3">
+            <Input readOnly value={created.temporaryPassword} aria-label="Senha provisória" className="font-mono text-lg" />
+            <p className="text-sm text-muted-foreground">
+              Passe a senha em mãos ou por telefone, nunca por e-mail ou chat. No primeiro login, a pessoa cria uma
+              senha só dela e cadastra o autenticador no celular. Se ela não deve ver todas as telas ou empresas,
+              ajuste em Telas e Empresas antes de passar a senha.
+            </p>
+          </div>
+        ) : (
+          <form id="cadastrar-pessoa" onSubmit={save} className="grid gap-4">
+            <Field label="Nome *" id="pessoa-nome">
+              <Input
+                id="pessoa-nome"
+                maxLength={120}
+                autoComplete="off"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+              />
+            </Field>
+            <Field label="E-mail *" id="pessoa-email" hint="É com ele que a pessoa entra.">
+              <Input
+                id="pessoa-email"
+                type="email"
+                maxLength={254}
+                autoComplete="off"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+              />
+            </Field>
+            <RoleChoice id="pessoa-nivel" value={role} onChange={setRole} />
+            {needsCode && <CodeField id="pessoa-code" value={code} onChange={setCode} />}
+            <FormError message={error} />
+          </form>
+        )}
+        <DialogFooter>
+          {created ? (
+            <>
+              <Button variant="outline" onClick={() => void copyTemporary(created.temporaryPassword)}>
+                Copiar senha
+              </Button>
+              <Button onClick={close}>Fechar</Button>
+            </>
+          ) : (
+            <>
+              <Button type="button" variant="outline" disabled={submitting} onClick={onClose}>
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                form="cadastrar-pessoa"
+                disabled={submitting || !name.trim() || !email.trim() || (needsCode && !code.trim())}
+              >
+                {submitting ? "Cadastrando…" : "Cadastrar"}
+              </Button>
+            </>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Mudar o nível entre Usuário e Admin (07/12/2026): só o super admin, e não o próprio. */
+function RoleDialog({
+  person,
+  onClose,
+  onDone,
+}: {
+  person: PersonRow;
+  onClose: () => void;
+  onDone: () => Promise<void>;
+}) {
+  const { user } = useAuth();
+  const { error, submitting, run } = useFormAction();
+  const current: ScreenRole = person.role === "admin" ? "admin" : "financeiro";
+  const [role, setRole] = useState<ScreenRole>(current);
+  const [code, setCode] = useState("");
+  const needsCode = Boolean(user?.mfaEnabled);
+
+  function save(event: FormEvent) {
+    event.preventDefault();
+    run(async () => {
+      try {
+        await setPersonRole(person.id, role, code.trim());
+      } catch (err) {
+        setCode("");
+        throw err;
+      }
+      toast.success("Nível salvo. Já vale para a pessoa; o menu dela muda quando ela recarregar a página.");
+      await onDone();
+    });
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && !submitting && onClose()}>
+      <DialogContent className="sm:max-w-[480px]">
+        <DialogHeader>
+          <DialogTitle>Nível de {person.name}</DialogTitle>
+          <DialogDescription>
+            Vale no próximo clique da pessoa. As telas e as empresas dela continuam como estão.
+          </DialogDescription>
+        </DialogHeader>
+        <form id="nivel-pessoa" onSubmit={save} className="grid gap-4">
+          <RoleChoice id="nivel" value={role} onChange={setRole} />
+          {needsCode && <CodeField id="nivel-code" value={code} onChange={setCode} />}
+          <FormError message={error} />
+        </form>
+        <DialogFooter>
+          <Button type="button" variant="outline" disabled={submitting} onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button type="submit" form="nivel-pessoa" disabled={submitting || role === current || (needsCode && !code.trim())}>
+            {submitting ? "Salvando…" : "Salvar nível"}
           </Button>
         </DialogFooter>
       </DialogContent>

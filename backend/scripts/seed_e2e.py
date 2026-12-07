@@ -88,6 +88,12 @@ WITH_MFA = [
     "comprovantes@e2e.invalid",
     # a planilha de pagamento da conta Do Connect (planilha-de-pagamento.spec.ts, fase 3)
     "planilha@e2e.invalid",
+    # recuperar a senha (recuperar-senha.spec.ts, 06/12): quem esqueceu e o admin que redefine
+    "esqueceu@e2e.invalid",
+    "senha-admin@e2e.invalid",
+    # cadastrar pessoas e mudar o nível (cadastrar-pessoas.spec.ts, 07/12): só o super admin
+    "cadastro-super@e2e.invalid",
+    "cadastro-admin@e2e.invalid",
     "recorrencia@e2e.invalid",
     "receber@e2e.invalid",
     "receber2@e2e.invalid",
@@ -163,11 +169,13 @@ WITH_MFA = [
 # Só quem é administrador reabre um mês fechado e libera os navegadores.
 ADMINS = [
     "fechamento@e2e.invalid",
+    "senha-admin@e2e.invalid",
+    "cadastro-admin@e2e.invalid",
     "acessos-admin@e2e.invalid",
     "niveis-admin@e2e.invalid",
     "empresas-admin@e2e.invalid",
 ]
-SUPERADMINS = ["niveis-super@e2e.invalid"]
+SUPERADMINS = ["niveis-super@e2e.invalid", "cadastro-super@e2e.invalid"]
 
 
 def seed_receipts(db) -> None:  # type: ignore[no-untyped-def]

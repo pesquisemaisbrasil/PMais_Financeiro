@@ -22,6 +22,12 @@ class MfaChallenge(BaseModel):
     password_change_required: bool = False
 
 
+class ForgotPassword(BaseModel):
+    """O pedido de senha nova da tela de login: só o e-mail."""
+
+    email: str = Field(min_length=3, max_length=254)
+
+
 class InitialPassword(BaseModel):
     # a regra de força (schemas/user.validate_password_strength) é conferida na rota, para a
     # mensagem sair em uma frase só; aqui, só o teto, antes do hash

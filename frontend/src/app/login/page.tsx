@@ -15,6 +15,7 @@ import {
   listFeedback,
   login,
   type MfaChallenge,
+  requestPasswordReset,
   startMfaSetup,
   verifyMfa,
 } from "@/lib/api";
@@ -28,6 +29,7 @@ import { MfaSetupStep, MfaVerifyStep, RecoveryCodesStep, WaitingStep } from "./M
 
 type Step =
   | { name: "credentials" }
+  | { name: "forgot" }
   // setupRequired: primeiro acesso (sem autenticador) ou senha redefinida (com autenticador)
   | { name: "password"; mfaToken: string; setupRequired: boolean }
   | { name: "verify"; mfaToken: string }
@@ -44,6 +46,7 @@ function waitingFrom(error: BrowserApprovalError): Waiting {
 
 const TITLES: Record<Step["name"], string> = {
   credentials: "Entrar na sua conta",
+  forgot: "Esqueci minha senha",
   password: "Crie a sua senha",
   verify: "Verificação em duas etapas",
   setup: "Cadastre o segundo fator",
@@ -241,6 +244,81 @@ function CredentialsStep({
         <Button type="submit" disabled={submitting} className="w-full">
           {submitting ? "Entrando…" : "Entrar"}
         </Button>
+        {!DEMO && (
+          <Button type="button" variant="link" className="h-auto p-0 text-sm" onClick={() => onStep({ name: "forgot" })}>
+            Esqueci minha senha
+          </Button>
+        )}
+      </CardFooter>
+    </form>
+  );
+}
+
+/**
+ * "Esqueci minha senha" (06/12/2026, decisão do Bruno): o pedido vai aos administradores, que em Acessos geram uma
+ * senha provisória e a passam em mãos ou por telefone. A resposta não diz se o e-mail existe.
+ */
+function ForgotStep({ onBack }: { onBack: () => void }) {
+  const { error, submitting, run } = useFormAction();
+  const [email, setEmail] = useState("");
+  const [sent, setSent] = useState(false);
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    run(async () => {
+      await requestPasswordReset(email.trim());
+      setSent(true);
+    });
+  }
+
+  if (sent) {
+    return (
+      <>
+        <CardContent className="space-y-3 text-sm text-muted-foreground">
+          <p>
+            Pedido enviado. Se o e-mail estiver cadastrado, os administradores receberam um aviso e vão te passar uma
+            senha provisória, em mãos ou por telefone.
+          </p>
+          <p>Com ela, entre normalmente: o sistema pede uma senha nova, só sua, e depois o código do autenticador.</p>
+        </CardContent>
+        <CardFooter>
+          <Button type="button" className="w-full" onClick={onBack}>
+            Voltar ao login
+          </Button>
+        </CardFooter>
+      </>
+    );
+  }
+  return (
+    <form onSubmit={handleSubmit} className="flex flex-col gap-6">
+      <CardContent className="space-y-4">
+        <p className="text-sm text-muted-foreground">
+          Informe o seu e-mail. Os administradores recebem o pedido e geram uma senha provisória para você.
+        </p>
+        <div className="grid gap-2">
+          <Label htmlFor="forgot-email">E-mail</Label>
+          <Input
+            id="forgot-email"
+            type="email"
+            autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+          />
+        </div>
+        {error && (
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+      </CardContent>
+      <CardFooter className="flex-col gap-3">
+        <Button type="submit" disabled={submitting || !email.trim()} className="w-full">
+          {submitting ? "Enviando…" : "Pedir senha nova"}
+        </Button>
+        <Button type="button" variant="link" className="h-auto p-0 text-sm" onClick={onBack} disabled={submitting}>
+          Voltar ao login
+        </Button>
       </CardFooter>
     </form>
   );
@@ -280,6 +358,7 @@ function LoginContent() {
         {step.name === "credentials" && (
           <CredentialsStep onStep={setStep} onSignedIn={loadUser} ssoError={ssoError} />
         )}
+        {step.name === "forgot" && <ForgotStep onBack={restart} />}
         {step.name === "password" && (
           <InitialPasswordStep
             mfaToken={step.mfaToken}

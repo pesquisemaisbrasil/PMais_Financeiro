@@ -254,7 +254,7 @@ O dump leva **tudo**:
 - as contas de acesso, com as senhas e os autenticadores. As contas da equipe nascem com a senha inicial, que cada pessoa troca no primeiro acesso ([acesso-e-auditoria](docs/specs/acesso-e-auditoria.md));
 - os arquivos anexados.
 
-**Só antes de a equipe lançar no servidor:** o pacote **apaga** o banco do servidor. Depois disso, o servidor é o banco de verdade: não se leva outro dump para ele. Uma conta nova é criada lá mesmo, com `make conta`.
+**Só antes de a equipe lançar no servidor:** o pacote **apaga** o banco do servidor. Depois disso, o servidor é o banco de verdade: não se leva outro dump para ele. Uma conta nova é criada lá mesmo: pelo super admin, em Acessos → Pessoas e telas → **Cadastrar pessoa** (desde 07/12), ou com `make conta`.
 
 1. **Na máquina do desenvolvimento**, na raiz do repositório e com o `docker compose` no ar:
 
