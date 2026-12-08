@@ -166,8 +166,13 @@ WITH_MFA = [
     "busca@e2e.invalid",
     # carregar incentivos em lote (frontend/e2e/carregar-incentivos.spec.ts)
     "carregar-incentivos@e2e.invalid",
-    # impostos retidos calculados na conta nova (frontend/e2e/impostos-retidos.spec.ts)
+    # impostos retidos calculados na conta a receber nova (frontend/e2e/impostos-retidos.spec.ts)
     "impostos@e2e.invalid",
+    # pedidos da reunião de 04/12 (frontend/e2e/reuniao-04-12.spec.ts): o rateio por projeto e
+    # Todas; a empresa e a competência da conta a receber nova. Um por teste: o código do
+    # autenticador não se repete
+    "reuniao-04-12@e2e.invalid",
+    "reuniao-04-12-receber@e2e.invalid",
     # os três níveis de acesso e as demandas (frontend/e2e/niveis-de-acesso.spec.ts)
     "niveis-super@e2e.invalid",
     "niveis-admin@e2e.invalid",

@@ -22,7 +22,7 @@ async function choose(page: Page, label: string, option: string | RegExp) {
   await page.getByRole("option", { name: option }).click();
 }
 
-test("impostos retidos: os percentuais do cadastro já vêm calculados na conta nova e podem ser mudados", async ({
+test("impostos retidos: os percentuais do cadastro já vêm calculados na conta a receber nova (não mais na a pagar)", async ({
   page,
 }) => {
   await signIn(page, "impostos@e2e.invalid");
@@ -38,9 +38,18 @@ test("impostos retidos: os percentuais do cadastro já vêm calculados na conta 
       RATES.map(([, value]) => value)
     );
 
-    // A conta nova já traz os quatro calculados sobre o valor principal
+    // A conta a pagar nova não calcula mais (reunião de 04/12/2026): os impostos retidos vão na conta a receber
     await page.goto("/contas-a-pagar");
     await page.getByRole("button", { name: "Nova conta a pagar" }).click();
+    const payable = page.getByRole("dialog");
+    await payable.getByLabel("Valor principal (R$) *").fill("1.000,00");
+    await expect(payable.getByLabel("Valor líquido")).toHaveValue(/1\.000,00/);
+    await expect(payable.getByText(/Impostos retidos já calculados/)).toHaveCount(0);
+    await payable.getByRole("button", { name: "Cancelar" }).click();
+
+    // A conta a receber nova já traz os quatro calculados sobre o valor principal
+    await page.goto("/contas-a-receber");
+    await page.getByRole("button", { name: "Nova conta a receber" }).click();
     const form = page.getByRole("dialog");
     await expect(form.getByText(/PIS 0,65%, COFINS 3%, CSLL 1% e IR 1,5%/)).toBeVisible();
     // Sem o valor principal, a janela mostra os percentuais e avisa que o cálculo é sobre ele
@@ -74,19 +83,17 @@ test("impostos retidos: os percentuais do cadastro já vêm calculados na conta 
     await expect(form.getByLabel("Valor líquido")).toHaveValue(/2\.907,00/);
 
     await form.getByLabel("Vencimento *").fill("2027-04-15");
-    await choose(page, "Fornecedor *", /Exata/);
-    await choose(page, "Plano de contas *", /Serviços de terceiros/);
-    await form.getByLabel("Descrição *").fill("Conta com impostos retidos");
-    await choose(page, "Projeto *", /PRJ-1804/);
-    await choose(page, "Unidade *", /Consumo SP · PPlus/);
+    await choose(page, "Cliente *", /Beta/);
+    await choose(page, "Conta de receita *", /Receita de pesquisa/);
+    await form.getByLabel("Descrição *").fill("Receita com impostos retidos");
+    await choose(page, "Empresa *", "PPlus");
     await choose(page, "Centro de custo *", "Administrativo");
-    await choose(page, "Forma de pagamento *", "Pix");
     await form.getByRole("button", { name: "Lançar conta" }).click();
 
     await page.getByRole("combobox", { name: "Visão por período" }).click();
     await page.getByRole("option", { name: "Tudo" }).click();
-    await page.getByLabel("Buscar conta, fornecedor, NF, projeto ou valor").fill("Conta com impostos retidos");
-    await expect(page.getByRole("row", { name: /Conta com impostos retidos/ })).toContainText(/R\$\s2\.907,00/);
+    await page.getByLabel("Buscar título, cliente ou contrato").fill("Receita com impostos retidos");
+    await expect(page.getByRole("row", { name: /Receita com impostos retidos/ })).toContainText(/R\$\s2\.907,00/);
   } finally {
     await setRates(page, ["0", "0", "0", "0"]);
   }

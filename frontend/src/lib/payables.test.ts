@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   addDays,
   brl,
+  competenceOf,
+  shownAllocations,
+  wholePayableNotice,
   connectPaymentLabel,
   reversibleHere,
   dateFromIso,
@@ -655,5 +658,29 @@ describe("reversibleHere (fase 4)", () => {
     expect(reversibleHere({ ...payment, connectStatus: "desfeita" }, true)).toBe(false);
     expect(reversibleHere({ ...payment, connectStatus: "recusada" }, true)).toBe(true);
     expect(reversibleHere({ ...payment, connectStatus: null }, true)).toBe(true);
+  });
+});
+
+describe("reunião de 04/12/2026", () => {
+  it("a competência da conta nova é o mês do vencimento", () => {
+    expect(competenceOf("2027-01-03")).toBe("2027-01");
+    expect(competenceOf("2027-01")).toBeNull();
+    expect(competenceOf("")).toBeNull();
+  });
+
+  it("a conta com rateio procurada por projeto mostra só a parte dele", () => {
+    const allocations = [
+      { projectId: 1, code: "1771", amount: "5000.00" },
+      { projectId: 2, code: "1647", amount: "3000.00" },
+      { projectId: 3, code: "1734", amount: "2000.00" },
+    ];
+    expect(shownAllocations({ allocations, projectPart: null }).map((a) => a.code)).toEqual(["1771", "1647", "1734"]);
+    const part = { projectIds: [2], amount: "3000.00", paid: "0", pending: "3000.00" };
+    expect(shownAllocations({ allocations, projectPart: part }).map((a) => a.code)).toEqual(["1647"]);
+    // a baixa é da conta inteira: a janela de baixa avisa
+    expect(wholePayableNotice({ allocations, projectPart: null, pending: "10000.00" })).toBeNull();
+    expect(wholePayableNotice({ allocations, projectPart: part, pending: "10000.00" })?.replace(/\s/g, " ")).toBe(
+      "Conta com rateio entre 3 projetos: a baixa é da conta inteira (R$ 10.000,00 pendente), não só da parte do PRJ-1647 (R$ 3.000,00)."
+    );
   });
 });
