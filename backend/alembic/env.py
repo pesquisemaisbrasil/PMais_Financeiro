@@ -29,6 +29,9 @@ from models.connect_reconciliation import (  # noqa: E402,F401 (registers model 
     ConnectReconciliationDiff,
 )
 from models.demand import Demand  # noqa: E402,F401 (registers model on Base.metadata)
+from models.integration_call_log import (  # noqa: E402,F401 (registers model on Base.metadata)
+    IntegrationCallLog,
+)
 from models.login_event import LoginEvent  # noqa: E402,F401 (registers model on Base.metadata)
 from models.mfa_recovery_code import (  # noqa: E402,F401 (registers model on Base.metadata)
     MfaRecoveryCode,
