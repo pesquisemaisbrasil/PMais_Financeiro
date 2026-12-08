@@ -168,8 +168,11 @@ def list_receivables(
     _: FinanceUser,
     params: Params,
     page: Annotated[int, Query(ge=1)] = 1,
+    pageSize: Annotated[
+        int, Query(ge=0, le=100, description="Contas por página; 0 = todas")
+    ] = receivable_service.PAGE_SIZE,
 ) -> dict[str, Any]:
-    return receivable_service.list_receivables(db, **params.values, page=page)
+    return receivable_service.list_receivables(db, **params.values, page=page, page_size=pageSize)
 
 
 @router.get(

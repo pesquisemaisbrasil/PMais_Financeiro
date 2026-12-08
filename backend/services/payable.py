@@ -58,8 +58,11 @@ from schemas.payable import (
 )
 from services import adjustments as adj
 
+# Quantas contas cada página mostra; a pessoa escolhe 12, 50, 100 ou todas (`page_size=0`,
+# reunião de 04/12/2026: "eu coloco para mostrar tudo").
 PAGE_SIZE = 12
 ZERO = Decimal("0")
+CENT = Decimal("0.01")
 OVERDUE_SITUATIONS = ("vencido", "devolvido")
 BADGE_SITUATIONS = ("vencido", "hoje", "devolvido")
 CONNECT_PAYMENT_DETAIL = (
@@ -221,12 +224,97 @@ def _indicator_predicate(indicator: str, filters: dict[str, Any]) -> Predicate:
     return INDICATORS[indicator]
 
 
-def _indicator_value(key: str, payables: list[Payable]) -> Decimal:
+def allocation_shares(total: Decimal, payable: Payable) -> dict[int, Decimal]:
+    """Reparte `total` (líquido, pago ou pendente da conta) entre os projetos, pela parte de cada
+    um no valor da conta. A diferença de centavos fica com o último: a soma dos projetos dá o
+    total da conta. O relatório do projeto e a lista filtrada por projeto usam a mesma conta."""
+    allocations = sorted(payable.allocations, key=lambda a: a.id)
+    shares: dict[int, Decimal] = {}
+    given = ZERO
+    for index, allocation in enumerate(allocations):
+        if index == len(allocations) - 1:
+            share = total - given
+        else:
+            share = (total * allocation.amount / payable.amount).quantize(CENT)
+        shares[allocation.project_id] = shares.get(allocation.project_id, ZERO) + share
+        given += share
+    return shares
+
+
+# Focus: os projetos de uma conta com rateio que a lista está olhando. Sem focus, vale a conta
+# inteira.
+Focus = dict[int, frozenset[int]]
+
+
+def searched_project_code(search: str | None) -> str | None:
+    """A busca que é só o número de um projeto ("1771" ou "PRJ-1771"), em minúsculas."""
+    words = (search or "").strip().casefold().removeprefix("prj").lstrip("- ").split()
+    return words[0] if len(words) == 1 else None
+
+
+def _focus(payables: list[Payable], filters: dict[str, Any], search: str | None) -> Focus:
+    """Reunião de 04/12/2026: a conta com rateio é um pagamento só, mas quem procura um projeto
+    (pelo filtro Projeto ou pela busca com o número dele) vê só a parte desse projeto. Contas
+    lançadas separadas nunca se juntam: isto vale só para as partes de uma mesma conta."""
+    chosen = set(as_list(filters.get("project")))
+    code = None if chosen else searched_project_code(search)
+    if not chosen and not code:
+        return {}
+    focus: Focus = {}
+    for payable in payables:
+        projects = {a.project_id for a in payable.allocations}
+        if len(projects) < 2:
+            continue
+        seen = (
+            projects & chosen
+            if chosen
+            else {a.project_id for a in payable.allocations if a.project.code.casefold() == code}
+        )
+        if seen and seen != projects:
+            focus[payable.id] = frozenset(seen)
+    return focus
+
+
+def project_part(total: Decimal, payable: Payable, projects: frozenset[int] | None) -> Decimal:
+    """A parte dos projetos procurados em `total`; sem focus, o total da conta."""
+    if projects is None:
+        return total
+    shares = allocation_shares(total, payable)
+    return sum((shares.get(project_id, ZERO) for project_id in projects), ZERO)
+
+
+def part_amounts(
+    payable: Payable, projects: frozenset[int] | None
+) -> tuple[Decimal, Decimal, Decimal]:
+    """O líquido, o pago e o pendente dos projetos procurados na conta (sem focus, da conta
+    inteira). O pendente da parte é a conta do pendente feita com as partes (líquido + juros e
+    multa - desconto das baixas - pago): pago + pendente fecha o valor na linha, e a soma dos
+    projetos continua dando o pendente da conta. A lista, a exportação e o relatório do projeto
+    usam esta conta."""
+    net, paid, pending = net_amount(payable), paid_amount(payable), pending_amount(payable)
+    if projects is None:
+        return net, paid, pending
+    net_part = project_part(net, payable, projects)
+    paid_part = project_part(paid, payable, projects)
+    if payable.canceledAt is not None or payable.replaced_by_id is not None:
+        return net_part, paid_part, ZERO
+    # o que as baixas somaram ou tiraram além do valor: juros e multa - desconto
+    settled = project_part(pending - net + paid, payable, projects)
+    return net_part, paid_part, net_part + settled - paid_part
+
+
+# qual dos três valores de `part_amounts`
+NET, PAID, PENDING = 0, 1, 2
+
+
+def _indicator_value(key: str, payables: list[Payable], focus: Focus) -> Decimal:
     if key == "pagos":
-        return sum((paid_amount(p) for p in payables), ZERO)
-    if key in ("total", "provisoes", "cancelados"):
-        return sum((net_amount(p) for p in payables), ZERO)
-    return sum((pending_amount(p) for p in payables), ZERO)
+        which = PAID
+    elif key in ("total", "provisoes", "cancelados"):
+        which = NET
+    else:
+        which = PENDING
+    return sum((part_amounts(p, focus.get(p.id))[which] for p in payables), ZERO)
 
 
 def period_range(mode: str, ref: date) -> tuple[date | None, date | None]:
@@ -287,25 +375,34 @@ def _attachment_counts(db: Session, ids: Iterable[int]) -> dict[int, int]:
     return {payable_id: count for payable_id, count in rows}
 
 
-def _sort_key(column: str, on: date) -> Callable[[Payable], Any]:
+def _sort_key(column: str, on: date, focus: Focus | None = None) -> Callable[[Payable], Any]:
+    parts = focus or {}
+
+    def part(which: int) -> Callable[[Payable], Decimal]:
+        return lambda p: part_amounts(p, parts.get(p.id))[which]
+
+    def first_project(p: Payable) -> tuple[int, int, str]:
+        # o primeiro projeto mostrado na linha (na lista procurada por projeto, o procurado), na
+        # ordem dos códigos (999 antes de 1804); sem projeto, no fim
+        projects = parts.get(p.id)
+        shown = [a for a in p.allocations if projects is None or a.project_id in projects]
+        if not shown:
+            return (1, 0, "")
+        return (0, len(shown[0].project.code), shown[0].project.code)
+
     keys: dict[str, Callable[[Payable], Any]] = {
         "vencimento": lambda p: p.dueDate,
         "fornecedor": lambda p: payee_name(p).casefold(),
         "documento": lambda p: (p.documentNumber or "").casefold(),
-        # o primeiro projeto da conta, na ordem dos códigos (999 antes de 1804); sem projeto, no fim
-        "projeto": lambda p: (
-            (0, len(p.allocations[0].project.code), p.allocations[0].project.code)
-            if p.allocations
-            else (1, 0, "")
-        ),
+        "projeto": first_project,
         "categoria": lambda p: p.category.name.casefold(),
         "centro": lambda p: p.cost_center.path.casefold(),
         "forma": lambda p: p.payment_method.name.casefold(),
         "empresa": lambda p: p.company.label.casefold(),
         "situacao": lambda p: situation(p, on),
-        "valor": net_amount,
-        "pago": paid_amount,
-        "pendente": pending_amount,
+        "valor": part(NET),
+        "pago": part(PAID),
+        "pendente": part(PENDING),
     }
     return keys[column]
 
@@ -321,7 +418,36 @@ def sheet_outdated(payable: Payable) -> bool:
     )
 
 
-def row(payable: Payable, on: date, item_count: int, attachment_count: int = 0) -> dict[str, Any]:
+def _project_part_out(payable: Payable, projects: frozenset[int] | None) -> dict[str, Any] | None:
+    """Na lista procurada por projeto, a parte dele na conta com rateio (reunião de 04/12)."""
+    if projects is None:
+        return None
+    amount, paid, pending = part_amounts(payable, projects)
+    return {"projectIds": sorted(projects), "amount": amount, "paid": paid, "pending": pending}
+
+
+def _allocations_out(payable: Payable) -> list[dict[str, Any]]:
+    """Os projetos da conta, com o valor de cada um no rateio (principal) e a parte dele no
+    líquido, a que a lista e o relatório do projeto mostram."""
+    shares = allocation_shares(net_amount(payable), payable)
+    return [
+        {
+            "projectId": a.project_id,
+            "code": a.project.code,
+            "amount": a.amount,
+            "share": shares.get(a.project_id, ZERO),
+        }
+        for a in payable.allocations
+    ]
+
+
+def row(
+    payable: Payable,
+    on: date,
+    item_count: int,
+    attachment_count: int = 0,
+    projects: frozenset[int] | None = None,
+) -> dict[str, Any]:
     return {
         "id": payable.id,
         "type": payable.type,
@@ -332,10 +458,7 @@ def row(payable: Payable, on: date, item_count: int, attachment_count: int = 0) 
         "description": payable.description,
         "documentType": payable.documentType,
         "documentNumber": payable.documentNumber,
-        "allocations": [
-            {"projectId": a.project_id, "code": a.project.code, "amount": a.amount}
-            for a in payable.allocations
-        ],
+        "allocations": _allocations_out(payable),
         "categoryName": payable.category.name,
         "costCenterName": payable.cost_center.path,
         "paymentMethodName": payable.payment_method.name,
@@ -344,6 +467,7 @@ def row(payable: Payable, on: date, item_count: int, attachment_count: int = 0) 
         "grossAmount": payable.amount,
         "paid": paid_amount(payable),
         "pending": pending_amount(payable),
+        "projectPart": _project_part_out(payable, projects),
         "docsLate": docs_late(payable),
         "barcode": payable.barcode,
         "itemCount": item_count,
@@ -477,7 +601,9 @@ def list_payables(
     sort: str,
     descending: bool,
     page: int,
+    page_size: int = PAGE_SIZE,
 ) -> dict[str, Any]:
+    """`page_size=0` mostra todas as contas numa página só."""
     on, start, end, payables = _filtered(
         db,
         mode=mode,
@@ -488,32 +614,40 @@ def list_payables(
         search=search,
     )
     counts = _item_counts(db, [p.id for p in payables])
+    focus = _focus(payables, filters, search)
 
     wanted = _indicator_predicate(indicator, filters)
     by_tab = [p for p in payables if TABS[tab](p, counts)]
     by_indicator = [p for p in payables if wanted(p, on)]
     selected = [p for p in by_tab if wanted(p, on)]
-    selected.sort(key=_sort_key(sort, on), reverse=descending)
+    selected.sort(key=_sort_key(sort, on, focus), reverse=descending)
 
     indicators = {}
     for key, predicate in INDICATORS.items():
         matching = [p for p in by_tab if predicate(p, on)]
-        indicators[key] = {"value": _indicator_value(key, matching), "count": len(matching)}
+        indicators[key] = {"value": _indicator_value(key, matching, focus), "count": len(matching)}
 
-    first = (page - 1) * PAGE_SIZE
-    shown = selected[first : first + PAGE_SIZE]
+    size = page_size or max(len(selected), 1)
+    first = (page - 1) * size
+    shown = selected[first : first + size]
     documents = _attachment_counts(db, [p.id for p in shown])
+
+    def total(which: int) -> Decimal:
+        return sum((part_amounts(p, focus.get(p.id))[which] for p in selected), ZERO)
+
     return {
         "today": on,
         "rangeStart": start,
         "rangeEnd": end,
-        "items": [row(p, on, counts.get(p.id, 0), documents.get(p.id, 0)) for p in shown],
+        "items": [
+            row(p, on, counts.get(p.id, 0), documents.get(p.id, 0), focus.get(p.id)) for p in shown
+        ],
         "total": len(selected),
         "page": page,
-        "pageSize": PAGE_SIZE,
-        "filteredAmount": sum((net_amount(p) for p in selected), ZERO),
-        "filteredPaid": sum((paid_amount(p) for p in selected), ZERO),
-        "filteredPending": sum((pending_amount(p) for p in selected), ZERO),
+        "pageSize": size,
+        "filteredAmount": total(NET),
+        "filteredPaid": total(PAID),
+        "filteredPending": total(PENDING),
         "indicators": indicators,
         "tabs": {
             key: sum(1 for p in by_indicator if predicate(p, counts))
@@ -572,6 +706,23 @@ def _filter_names(db: Session, filters: dict[str, Any]) -> list[str]:
     return names
 
 
+def _export_amounts(payable: Payable, projects: frozenset[int] | None) -> list[Decimal]:
+    """Principal, acréscimos, descontos, impostos, líquido, pago e pendente da linha exportada.
+    Na parte de um projeto, o líquido, o pago e o pendente são os da lista (`part_amounts`), e o
+    principal sai deles: principal + acréscimos - descontos - impostos fecha o líquido na linha,
+    e a soma dos projetos continua dando o principal da conta."""
+    additions = adj.total(payable.adjustments, "acrescimo")
+    discounts = adj.total(payable.adjustments, "desconto")
+    taxes = adj.total(payable.adjustments, "imposto")
+    net, paid, pending = part_amounts(payable, projects)
+    if projects is None:
+        return [payable.amount, additions, discounts, taxes, net, paid, pending]
+    additions = project_part(additions, payable, projects)
+    discounts = project_part(discounts, payable, projects)
+    taxes = project_part(taxes, payable, projects)
+    return [net - additions + discounts + taxes, additions, discounts, taxes, net, paid, pending]
+
+
 def _export_table(
     db: Session,
     *,
@@ -598,9 +749,10 @@ def _export_table(
         search=search,
     )
     counts = _item_counts(db, [p.id for p in payables])
+    focus = _focus(payables, filters, search)
     wanted = _indicator_predicate(indicator, filters)
     selected = [p for p in payables if TABS[tab](p, counts) and wanted(p, on)]
-    selected.sort(key=_sort_key(sort, on), reverse=descending)
+    selected.sort(key=_sort_key(sort, on, focus), reverse=descending)
 
     period = (
         f"{format_date_br(start)} a {format_date_br(end)}" if start and end else "todo o período"
@@ -612,6 +764,8 @@ def _export_table(
     ]
     if (search or "").strip():
         header.append(f"busca: {search}")
+    if any(p.id in focus for p in selected):
+        header.append("conta com rateio: só a parte do projeto procurado")
 
     headers = [
         "Vencimento",
@@ -637,25 +791,24 @@ def _export_table(
     for p in selected:
         # só o número, como na lista: o do sistema antigo já vem como "NF 68" (Bruno, 27/11/2026)
         document = p.documentNumber or ""
+        projects = focus.get(p.id)
+        shown = [a for a in p.allocations if projects is None or a.project_id in projects]
+        project_text = " ".join(f"PRJ-{a.project.code}" for a in shown)
+        if projects is not None:
+            project_text += f" (rateio entre {len({a.project_id for a in p.allocations})} projetos)"
         rows.append(
             [
                 p.dueDate,
                 payee_name(p),
                 p.description,
                 document,
-                " ".join(f"PRJ-{a.project.code}" for a in p.allocations),
+                project_text,
                 p.category.name,
                 p.cost_center.path,
                 p.payment_method.name,
                 p.company.label,
                 SITUATION_LABELS[situation(p, on)],
-                p.amount,
-                adj.total(p.adjustments, "acrescimo"),
-                adj.total(p.adjustments, "desconto"),
-                adj.total(p.adjustments, "imposto"),
-                net_amount(p),
-                paid_amount(p),
-                pending_amount(p),
+                *_export_amounts(p, projects),
                 p.id,
             ]
         )

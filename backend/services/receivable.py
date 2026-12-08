@@ -301,7 +301,9 @@ def list_receivables(
     sort: str,
     descending: bool,
     page: int,
+    page_size: int = PAGE_SIZE,
 ) -> dict[str, Any]:
+    """`page_size=0` mostra todos os títulos numa página só (reunião de 04/12/2026)."""
     on, start, end, receivables = _filtered(
         db,
         mode=mode,
@@ -319,15 +321,16 @@ def list_receivables(
         matching = [r for r in receivables if predicate(r, on)]
         indicators[key] = {"value": _indicator_value(key, matching), "count": len(matching)}
 
-    first = (page - 1) * PAGE_SIZE
+    size = page_size or max(len(selected), 1)
+    first = (page - 1) * size
     return {
         "today": on,
         "rangeStart": start,
         "rangeEnd": end,
-        "items": [row(r, on) for r in selected[first : first + PAGE_SIZE]],
+        "items": [row(r, on) for r in selected[first : first + size]],
         "total": len(selected),
         "page": page,
-        "pageSize": PAGE_SIZE,
+        "pageSize": size,
         "filteredNet": sum((net_amount(r) for r in selected), ZERO),
         "filteredReceived": sum((received_amount(r) for r in selected), ZERO),
         "filteredPending": sum((pending_amount(r) for r in selected), ZERO),
