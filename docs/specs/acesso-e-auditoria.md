@@ -84,7 +84,8 @@ Contrato de login, sessão, MFA, papéis, permissões finas e trilha de auditori
 | `export_logs` | cada planilha ou CSV com dado pessoal |
 | `role_change_logs` | troca de papel ou permissão |
 | `service_client_logs` | conta de serviço criada, girada ou desativada (sem o segredo) |
-| `integration_call_logs` | cada chamada de integração, sem corpo |
+
+O `integration_call_logs` (cada chamada da integração com o Connect, sem corpo) **não** é desta lista: é registro operacional, apagado em até 90 dias (Ajuste de 07/12).
 
 8. Nenhum dado pessoal no log técnico: chave Pix, nome lido do comprovante e texto do PDF nunca entram.
 9. Rate limit (Redis):
@@ -186,6 +187,7 @@ Contrato de login, sessão, MFA, papéis, permissões finas e trilha de auditori
 
 ## Ajustes
 
+- 2026-12-07 (**`integration_call_logs` sai da auditoria append-only**, fase 5 da integração com o Connect): a tabela estava na lista da regra 7, mas o que ela guarda (direção, rota sem ids, HTTP, duração e `requestId` de cada chamada ao Connect) serve para acompanhar a integração, não para provar quem fez o quê. Ela não tem autor nem dado pessoal. A aplicação apaga as linhas antigas (as leituras que deram certo em 7 dias, o resto em 90), como o inventário de dados promete, então a role da app **não** recebe o `REVOKE UPDATE, DELETE` nela. Quem fez cada baixa continua em `finance_audit_events`, e cada chave Pix entregue, em `pii_access_logs`. Spec dono: [integracao-com-o-connect](integracao-com-o-connect.md), Ajuste da fase 5.
 - 2026-12-07 (**cadastrar pessoas e definir o nível pela tela**, pedido do Bruno: "eu quero fazer um jeito para cadastrar novos usuários e que eu possa definir os níveis de usuário deles" e "só super admins podem cadastrar novos usuários"). Muda o que estava no Ajuste de 19/11 ("não há tela para trocar nível"). Detalhes resolvidos do jeito mais seguro:
   - a tela dá só **Usuário** e **Admin**, como o `make conta` (que só aceita esses dois); o super admin é provisório e continua só pelo `make definir-nivel`;
   - a conta nasce com **senha provisória gerada pelo sistema**, como na redefinição de 06/12, e não com uma senha digitada pelo super admin: ninguém escolhe a senha de outra pessoa, e ela aparece uma vez só;

@@ -294,7 +294,7 @@ O dump leva **tudo**:
 
 Em produção, a integração do Connect **só existe na rede Docker interna do servidor**: pelo endereço público, `/oauth/token` e `/integrations/v1` respondem 404 ([ADR 0031](docs/architecture/adr/0031-integracao-com-o-connect-contrato-copiado-e-trava-de-escrita.md)). A rede `pmais-integracao-prod` é criada pelo `deploy.sh` do Connect: **suba o Connect primeiro**.
 
-1. O João cria a conta de serviço `financeiro-prod` no container da API do Connect (`create_service_client.py create`) **só com os escopos de leitura**, `projects:read,payables:read,interviewers:read,events:read`, e põe o segredo, que aparece uma vez, **direto** no `deploy/.env` daqui. Nunca em chat, Jira ou git. Os de escrita (`payments:write`, `interviewers:pix:read`, `pix:match`, `payables:return`) entram na virada, com `create_service_client.py scopes`: assim nem um engano pagaria pela API antes da hora.
+1. O João cria a conta de serviço `financeiro-prod` no container da API do Connect (`create_service_client.py create`) **só com os escopos de leitura**, `projects:read,payables:read,interviewers:read,events:read`, e põe o segredo, que aparece uma vez, **direto** no `deploy/.env` daqui. Nunca em chat, Jira ou git. Os de escrita (`payments:write`, `interviewers:pix:read`, `pix:match`) entram na virada, com `create_service_client.py scopes`: assim nem um engano pagaria pela API antes da hora. O `scopes` troca a lista inteira, então o comando leva os sete ([roteiro da virada](docs/operations/virada-do-connect.md), passo 1). O `payables:return` só entra com a devolução de lançamento (fase 6).
 2. Confira a rede: `docker network ls | grep pmais-integracao-prod`.
 3. No `deploy/.env`:
 
@@ -309,7 +309,7 @@ Em produção, a integração do Connect **só existe na rede Docker interna do 
 
    `http://` só vale para `connect-prod-api` e `connect-dev-api` (a rede é `--internal`, o tráfego não sai da máquina); qualquer outro endereço exige `https`. O `CONNECT_ALIAS` é o nome pelo qual o Connect chama o webhook do Financeiro e precisa bater com o `INTEGRATION_WEBHOOK_ALLOWED_HOSTS` do Connect.
 4. `make subir` e depois **`make conferir-connect`**. Ele pede um token só com escopos de leitura e lê projetos, itens a pagar, adiantamentos, saldo, orçamento, situação fiscal e o feed de eventos, conferindo cada resposta pelo contrato. Não grava nada (nem no Connect, nem aqui) e só mostra contagens e somas por projeto, sem nome nem chave.
-5. **A escrita fica travada até a virada** (`CONNECT_WRITES_ENABLED=false`): **Confirmar baixa** de PDF do Connect responde que a baixa ainda não está ligada, e nada é pago só do lado de cá. Na virada: o João dá à conta os escopos de escrita e liga o `FINANCE_EXTERNAL_ENABLED` no Connect; aqui, `CONNECT_WRITES_ENABLED=true` e `make subir`.
+5. **A escrita fica travada até a virada** (`CONNECT_WRITES_ENABLED=false`): **Confirmar baixa** de PDF do Connect responde que a baixa ainda não está ligada, e nada é pago só do lado de cá. O roteiro da virada (o que conferir antes, a ordem de ligar, a primeira baixa real, como acompanhar e como voltar atrás) está em [docs/operations/virada-do-connect.md](docs/operations/virada-do-connect.md).
 
 **Projetos do Connect em Cadastros:** depois do `make conferir-connect`, ponha `CONNECT_PROJECTS_SYNC_SECONDS=60` no `deploy/.env` (`make subir`). Daí em diante, o projeto criado ou editado no Connect entra sozinho em Cadastros → Projetos, **sem empresa** (04/12): a empresa é a da unidade que o financeiro escolhe ao completar o cadastro. Na primeira leitura entram todos os projetos do Connect (cerca de 1.400 em produção). Projeto daqui com o mesmo número e sem ligação não é tocado.
 
@@ -348,6 +348,7 @@ Se a rede não existir, todo comando do `make` avisa "a rede ... do P+ Connect n
 | `make definir-nivel EMAIL=... NIVEL=...` | Troca o nível de uma conta: `financeiro` (usuário), `admin` ou `superadmin` |
 | `make liberar-navegador EMAIL=...` | Libera o computador que a pessoa pediu por último, quando não há outro administrador para liberar na tela Acessos |
 | `make conferir-connect` | Lê o P+ Connect do `deploy/.env`, só leitura e sem dado pessoal, e confere o contrato (seção 11) |
+| `make chamadas-connect` (ou `HORAS=1`) | Resume as chamadas entre o Financeiro e o Connect das últimas horas: rota, resposta, quantas e tempos, sem dado pessoal ([virada do Connect](docs/operations/virada-do-connect.md)) |
 | `make redefinir-senha EMAIL=...` | Para quem esqueceu a senha: pede no terminal uma senha provisória (passe à pessoa por um canal seguro). No próximo login, ela cria uma senha só dela antes do código do autenticador, que continua o mesmo. As sessões abertas caem. Ver a senha de alguém não dá: o banco só guarda o hash |
 
 Os containers voltam sozinhos quando o servidor reinicia (`restart: unless-stopped`), desde que o Docker suba com a máquina. Os logs têm tamanho limitado (5 arquivos de 10 MB por parte), então não enchem o disco.

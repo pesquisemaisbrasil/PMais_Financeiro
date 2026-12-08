@@ -8,6 +8,8 @@ Enquanto isso, o passo a passo para rodar localmente está na seção "Como roda
 
 Versão de demonstração (as telas reais com dados fictícios, backend no navegador) no mesmo site do protótipo, em `teste/`: como gerar, publicar e o que conferir no Netlify: [publicar-a-versao-de-teste.md](publicar-a-versao-de-teste.md).
 
+**Virada do P+ Connect** (o dia em que a baixa passa a sair do Financeiro: o que conferir antes, a ordem de ligar, como acompanhar com `make chamadas-connect` e como voltar atrás): [virada-do-connect.md](virada-do-connect.md).
+
 Testar a integração com o Connect de dev (conta de serviço, `backend/.env.connect` e o comando `scripts/connect_dev_check.py`): [testar-com-o-connect-dev.md](testar-com-o-connect-dev.md). O guia do João com os endereços e as rotas está em [connect-dev-integracao-financeiro.md](../connect-dev-integracao-financeiro.md).
 
 ## Cofre de arquivos (anexos das contas)

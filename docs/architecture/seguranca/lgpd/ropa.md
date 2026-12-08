@@ -25,7 +25,7 @@ Controlador: Pesquise+. Operadores: os provedores de login (Google e Microsoft),
 
 ## Medidas de segurança
 
-Senha só em hash; chave do autenticador cifrada (AES-256-GCM); IP mascarado; e-mail das tentativas só em HMAC; MFA obrigatório no login por senha; limite de tentativas; sem CPF; nada disso em log. Detalhes em [handoff/06](../../../handoff/06-seguranca-e-lgpd.md).
+Senha só em hash; chave do autenticador cifrada (AES-256-GCM); IP mascarado; e-mail das tentativas só em HMAC; MFA obrigatório no login por senha; limite de tentativas; sem CPF; nada disso em log. As chamadas da integração com o P+ Connect ficam registradas sem corpo, parâmetros nem dado pessoal (`integration_call_logs`, fase 5, 07/12/2026), por até 90 dias (as leituras que deram certo, 7 dias). Detalhes em [handoff/06](../../../handoff/06-seguranca-e-lgpd.md).
 
 ## Pendências
 
