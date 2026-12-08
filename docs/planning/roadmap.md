@@ -94,7 +94,7 @@ Pedido do Bruno ([spec](../specs/contas-a-pagar.md), Ajustes de 18/11): o botão
 
 ## Impostos retidos (19/11/2026)
 
-Pedido do Bruno ([spec](../specs/contas-a-pagar.md), Ajustes de 19/11): toda **Nova conta a pagar** já traz PIS (0,65%), COFINS (3%), CSLL (1%) e IR (1,5%) calculados sobre o valor principal. Cada valor pode ser mudado ou zerado na janela de impostos. Os percentuais ficam na nova aba **Cadastros › Impostos retidos**, valem para todos e só nas contas novas. No mesmo dia, o link **Feriados** saiu do menu; a tela fica só pelo endereço até os feriados virem sozinhos (Q60).
+Pedido do Bruno ([spec](../specs/contas-a-pagar.md), Ajustes de 19/11). *Desde 08/12, o cálculo é na Nova conta a receber, e não mais na a pagar (entrada de 08/12).* Toda **Nova conta a pagar** já trazia PIS (0,65%), COFINS (3%), CSLL (1%) e IR (1,5%) calculados sobre o valor principal. Cada valor pode ser mudado ou zerado na janela de impostos. Os percentuais ficam na nova aba **Cadastros › Impostos retidos**, valem para todos e só nas contas novas. No mesmo dia, o link **Feriados** saiu do menu; a tela fica só pelo endereço até os feriados virem sozinhos (Q60).
 
 ## Feriados das capitais pelo feriados.dev (19/11/2026)
 
@@ -521,6 +521,32 @@ Q4 decidida pelo PO em 01/12; quem pode desfazer é a Q71 (Vivi), com regra prov
 4. Escolha o motivo (nenhum vem marcado). Com uma observação limpa e o código: "Baixa desfeita no P+ Connect: as entrevistas voltaram a ficar a pagar". A aba mostra a baixa riscada, "Baixa desfeita no Connect" e o estorno de hoje.
 5. Testes: `pytest tests/test_undo_payment.py` e `npx playwright test e2e/desfazer-baixa.spec.ts`.
 
+## Pedidos da reunião de 04/12: rateio, Todas por página e impostos no a receber (08/12/2026)
+
+Pedidos da Bruna e da Camila na reunião de 04/12 ([registro](../transcricoes/2026-12-04-revisao-e-testes-do-financeiro.md)), a partir da fala sobre a tela de aprovação do Connect. A Conferência do Connect (R1) vem na próxima entrega.
+- **Rateio numa linha só** (R10): a conta com rateio tem a seta **Mostrar o rateio**, que abre a parte de cada projeto no valor líquido. Procurando um projeto (filtro Projeto ou busca pelo número), a linha mostra só a parte dele, com "de R$ X" embaixo, e os totais, os indicadores, a exportação e a impressão somam as partes. A baixa continua da conta inteira, e a janela de baixa avisa. O total do projeto é o do filtro Projeto (a busca também acha pelo valor e pelo texto). Contas lançadas separadas nunca se juntam ([contas-a-pagar](../specs/contas-a-pagar.md), Ajustes de 08/12);
+- **a parte do projeto fecha na linha:** pago + pendente = valor da parte, e o Relatório do projeto usa a mesma conta ([relatorios-e-analises](../specs/relatorios-e-analises.md), Ajuste de 08/12);
+- **12, 50, 100 ou Todas por página** em Contas a pagar e a receber (R8), lembrado no navegador para cada pessoa;
+- **impostos retidos calculados na Nova conta a receber**, e não mais na Nova conta a pagar (R2; [contas-a-receber](../specs/contas-a-receber.md), Ajustes de 08/12);
+- **competência segue o vencimento** na conta nova, a pagar e a receber, até a pessoa mudar à mão (R11);
+- **empresa preferencial** (R12): a conta a receber nova vem com a empresa do filtro da tela e, sem filtro, com a Pesquise+; na conta a pagar, as unidades dessa empresa aparecem primeiro;
+- no **parcelado** do a receber, a tela avisa que os impostos calculados não entram e vão em cada parcela;
+- **aviso de dia não útil sem "Manter"** (R6): só Antecipar e Postergar, também na repetição;
+- perguntas novas: IBS e CBS (Q85), unidade e centro de custo por parte do rateio (Q86), emissão travada no a receber (Q87), ocultar linhas no DRE (Q88) e o fluxo de caixa da semana (Q89).
+
+Sem tabela nova nem migration. Na API, `GET /payables` e `GET /receivables` aceitam `pageSize` (0 = todas, até 100), e a linha da conta a pagar traz `projectPart` e, em cada projeto, `share`.
+
+**Como testar:**
+
+1. Em Contas a pagar, **Nova conta** → **Dividir entre projetos** → **Colar várias linhas da planilha**: dois projetos, R$ 600 e R$ 400. Salve: a lista mostra **uma** linha de R$ 1.000,00, e a seta **Mostrar o rateio** abre os dois projetos com o valor de cada um.
+2. Filtre pelo segundo projeto (ou busque o número dele): a linha mostra R$ 400,00 com "de R$ 1.000,00" embaixo, e a seta mostra os dois projetos, com o procurado em destaque. Com o filtro, o Total soma R$ 400,00. Exporte: o cabeçalho avisa "conta com rateio: só a parte do projeto procurado".
+3. Na mesma linha, clique **Dar baixa**: a janela avisa que a baixa é da conta inteira (R$ 1.000,00), não só da parte do projeto (R$ 400,00). Feche sem baixar.
+4. No alto da lista, troque **12 por página** para **Todas**: a paginação some. Aperte F5: continua em Todas. O mesmo em Contas a receber, onde a opção se chama **Todos**.
+5. Na **Nova conta a pagar**, digite o valor principal: os impostos ficam zerados, sem o aviso dos percentuais. Na **Nova conta a receber**, digite R$ 1.000,00: vêm PIS, COFINS, CSLL e IR, R$ 61,50 no total com os percentuais padrão, e o líquido fica R$ 938,50.
+6. Na Nova conta a receber, troque o vencimento para 10/03/2031: a competência vira 03/2031. Escolha 01/03/2031 (sábado) e clique **Antecipar**: o vencimento vai para 28/02 e a competência, para 02/2031. Não há botão **Manter**. Mude a competência à mão para 05/2031 e troque o vencimento de novo: a competência fica 05/2031.
+7. Escolha uma empresa no alto de Contas a receber e abra a Nova conta: a empresa já vem escolhida. Sem filtro, vem a Pesquise+.
+8. Testes: `pytest tests/test_reuniao_04_12.py tests/test_project_report.py`, `npx vitest run src/lib/page-size.test.ts src/lib/preferred-company.test.ts src/lib/payables.test.ts` e `npx playwright test e2e/reuniao-04-12.spec.ts e2e/impostos-retidos.spec.ts e2e/dia-nao-util.spec.ts`.
+
 ## Como testar
 
 Cada módulo, ao ser entregue, ganha aqui o roteiro manual de teste (como no roadmap do Connect).
@@ -531,7 +557,7 @@ Cada módulo, ao ser entregue, ganha aqui o roteiro manual de teste (como no roa
 2. Em Financeiro → Notas e RPA (como no protótipo: os três números no alto, a Lista de RPA e a NF pendente lado a lado e a conferência embaixo), só a pessoa NF sem número aparece na NF pendente, com o lançamento (o link abre a conta), o projeto e o valor. A tela não tem baixa nem importação.
 3. Registrar NF sem o número: "Informe o número e a data de emissão da nota.". Com o número e a data, a pessoa sai da lista, e o histórico do lançamento diz quem registrou.
 4. Dê baixa no lançamento inteiro. Na Lista de RPA, a pessoa RPA aparece no mês de hoje, com bruto de R$ 1.000,00, INSS de R$ 110,00 e líquido de R$ 890,00. Exportar Excel baixa a lista com o total. O mês anterior fica vazio.
-5. Em Cadastros → Impostos retidos, mude o INSS do RPA para 10% e importe outra folha: a pessoa RPA de R$ 1.000 fica com R$ 900. Uma conta a pagar nova continua com PIS, COFINS, CSLL e IR, sem INSS.
+5. Em Cadastros → Impostos retidos, mude o INSS do RPA para 10% e importe outra folha: a pessoa RPA de R$ 1.000 fica com R$ 900. Uma conta a receber nova continua com PIS, COFINS, CSLL e IR, sem INSS (até 08/12, era a conta a pagar nova).
 6. Os testes:
    - em `backend/`: `pytest tests/test_notas_e_rpa.py tests/test_impostos_retidos.py`;
    - em `frontend/`: `npx playwright test e2e/notas-e-rpa.spec.ts`.
@@ -655,6 +681,8 @@ Com dois administradores (por exemplo os dois do banco local) e o sistema rodand
 7. Os testes: `pytest tests/test_niveis_de_acesso.py` em `backend/`, `npx vitest run src/lib/access.test.ts` e `npx playwright test e2e/niveis-de-acesso.spec.ts` em `frontend/`.
 
 ### Impostos retidos (19/11)
+
+*Desde 08/12, os passos 2 a 5 valem para a **Nova conta a receber** (entrada de 08/12): a Nova conta a pagar não calcula mais.*
 
 1. Em **Cadastros › Impostos retidos**, confira PIS 0,65, COFINS 3, CSLL 1 e IR 1,5. Escreva 150 no IR e salve: aparece "Informe o percentual de IR entre 0 e 100, como 1,5.". Volte para 1,5 e salve.
 2. Em **Contas a pagar**, **Nova conta a pagar**: embaixo dos valores aparece "Impostos retidos já calculados sobre o valor principal: PIS 0,65%, COFINS 3%, CSLL 1% e IR 1,5%".
