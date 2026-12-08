@@ -1,0 +1,40 @@
+# 2026-12-04: Revisão e testes com o financeiro
+
+- **Data:** 04/12/2026, 15h35, 49 min, online (transcrição automática do Teams). A transcrição bruta é o `Revisão e testes financeiro.docx`, convertido em `2026-12-04-revisao-e-testes-financeiro-bruta.md`. Nenhum dos dois é versionado (`.gitignore`), por isso este registro.
+- **Quem:** Bruna Palagano e Camila Fernochi, do financeiro; Bruno Conrado, do desenvolvimento; João Paulo (PO).
+- **O que é:** a Camila compartilhou a tela e lançou contas a pagar e a receber no servidor local:
+  - repetição e rateio;
+  - aviso de dia não útil;
+  - impostos;
+  - o DRE.
+
+  O Bruno contou da Conferência do Connect, e o João falou da integração com o Itaú e de um treinamento em IA.
+- **Como ler:**
+  - é um **resumo** com o minuto (`mm:ss` da transcrição);
+  - ficaram fora valores, números de projeto e nomes de terceiros;
+  - a transcrição tem muito ruído (frases soltas em inglês, palavras trocadas), e os trechos duvidosos estão marcados *(a confirmar)*.
+- **Escopo do trabalho de 08/12:** o Bruno pediu as demandas a partir da fala sobre a tela de aprovação das contas do Connect (6:14). Antes disso, a reunião foi o DRE e o login.
+
+## Pedidos e decisões
+
+| # | Pedido / decisão | O que foi feito | Minuto |
+|---|---|---|---|
+| R1 | **Conferência do Connect:** uma tela de aprovação das contas que vêm do Connect antes de elas entrarem em Contas a pagar. O Bruno: "o pessoal vai lançar a folha, antes de ela vir para o contas a pagar de vocês, passa para uma tela de conferência". Ele começa na semana de 07/12, junto com o fim da integração | Próxima entrega, com as regras do [registro de 03/12](2026-12-03-reuniao-conferencia-do-connect.md) (Q66) | 6:14–6:48, 27:33–28:04 |
+| R2 | **Impostos retidos só no Contas a receber.** A conta a pagar lançada pela Camila já veio com o imposto descontado. Bruna: "teria que ser no contas a receber, e a gente jogaria ali as porcentagens… não a pagar". Bruno: "eu passo para contas a receber" | Feito em 08/12: a **Nova conta a receber** traz PIS, COFINS, CSLL e IR calculados, e a **Nova conta a pagar** não calcula mais. Specs [contas-a-receber](../specs/contas-a-receber.md) e [contas-a-pagar](../specs/contas-a-pagar.md), Ajustes de 08/12 | 7:03–7:44, 17:55–18:04 |
+| R3 | **"PRJ" na frente do número do projeto.** Bruna: "a gente não tem esse PRJ no início… não faz diferença nenhuma, é só uma pergunta". Bruno: "posso tirar se for o caso" | Nada muda | 7:45–8:34 |
+| R4 | **Ordem do plano de contas:** a lista segue a ordem numérica do código, e não a alfabética como no sistema antigo. Ficou assim | Nada muda | 8:34–9:19 |
+| R5 | **Número da nota na repetição e no rateio.** Na repetição mensal, a nota não repete, e a Bruna confirmou que está certo ("todo mês muda a nota fiscal"). No rateio, a nota é a mesma em todos os projetos | Já é assim: o rateio é uma conta só, com uma nota só | 10:15–10:49, 14:14–14:45 |
+| R6 | **Aviso de dia não útil sem "Manter".** Bruna: "essa opção aí de manter nem precisa colocar. Ou ele antecipa ou ele posterga" | Feito em 08/12 (o Bruno decidiu tirar): o aviso oferece só **Antecipar** e **Postergar**. Na repetição, a linha que o sistema levou para o próximo dia útil oferece só **Antecipar**, e a trocada à mão, os dois. Continua sem travar o lançamento | 11:07–12:21 |
+| R7 | **Competência em cada lançamento da repetição:** "o que venceu em dezembro é dezembro, o que venceu em janeiro é janeiro". Ao abrir um, a Bruna disse "perfeito" | Já era assim da segunda em diante. A primeira segue o campo Competência, que agora acompanha o vencimento (R11) | 12:36–13:22 |
+| R8 | **Mostrar todas as contas numa página.** Bruna: "eu coloco para mostrar tudo, para a gente chegar numa página só". No sistema antigo, o limite é 100 e dá para escolher "todos". Bruno: "posso colocar para mostrar tudo… no topo" | Feito em 08/12: **12, 50, 100 ou Todas** no alto de Contas a pagar e a receber, lembrado no navegador para cada pessoa | 13:59–15:20, 22:28–22:40 |
+| R9 | **Rateio sem projeto principal e com a unidade de cada projeto.** No sistema antigo, a Bruna escolhe "qualquer projeto" só para preencher o campo obrigatório. A ideia é que cada parte assuma a unidade e o centro de custo do projeto dela | O campo Projeto já deixa de ser obrigatório quando há rateio. A unidade e o centro de custo continuam um por conta: virou a **Q86** | 16:07–17:55 |
+| R10 | **Rateio é um lançamento só.** Bruna: "quando eu buscar o projeto, ele vai aparecer um lançamento só?". Ela precisa somar o que já foi pago num projeto ("puxa o ano inteiro e joga o relatório"). Bruno: "abrir tipo uma janelinha que daí aparece os valores separados nos três projetos… quando você pesquisa 1771, ele mostra a linha só do 1771". Bruna: "Perfeito… a gente não fica com essa poluição visual". Contas lançadas separadas para a mesma pessoa **nunca** se juntam: isso vale só para o rateio | Feito em 08/12: a conta com rateio tem uma seta que abre a parte de cada projeto. Procurando um projeto (filtro Projeto ou busca pelo número), a linha mostra só a parte dele, e os totais, a exportação e a impressão somam essas partes. A baixa continua da conta inteira, e a janela de baixa avisa. O total do projeto é o do filtro Projeto: a busca também acha contas pelo valor e pelo texto. Spec [contas-a-pagar](../specs/contas-a-pagar.md), Ajustes de 08/12 | 18:04–26:11 |
+| R11 | **Contas a receber: competência pelo vencimento.** "o vencimento 3 de janeiro, então automaticamente a competência deveria estar para janeiro… a minha competência está sempre atrelada ao meu vencimento". Camila: hoje ela segue a emissão. A emissão é o dia do lançamento, e a Bruna disse que "não precisaria nem ser editável" | Feito em 08/12: na conta nova, a receber e a pagar, a competência segue o mês do vencimento até a pessoa mudar à mão. A emissão continua editável: virou a **Q87** | 28:33–30:01 |
+| R12 | **Empresa preferencial na conta nova**, a pagar e a receber: "ele tem que deixar sempre preferencial a que a gente está mexendo". Camila: "o preferencial é sempre Pesquise+?". Bruna: "sempre" | Feito em 08/12 (regra escolhida pelo Bruno): a conta a receber nova vem com a empresa do filtro da tela e, sem filtro, com a Pesquise+ (com várias no filtro, a Pesquise+ se for uma delas). Na conta a pagar, a empresa vem da unidade, e as unidades dessa empresa aparecem primeiro | 30:03–31:17 |
+| R13 | **IBS e CBS (reforma tributária):** "a gente vai ter que incluir o CBS e o IBS… o COFINS e o CSLL vão sair, mas como a gente tem coisas antigas lançadas, não pode excluir". A Bruna manda os percentuais; o João manda a calculadora da Receita Federal para 2027. Bruno: "tem que ver como vai fazer essa tratativa ainda" | Pergunta aberta: **Q85** | 31:23–32:34 |
+| R14 | **Emissão da nota no Contas a receber** costuma ser o dia da emissão do título: "preencher isso daí é o de menos" | Nada muda | 32:59–33:14 |
+| R15 | **DRE:** a Bruna conferiu por empresa e com "Todas" ("perfeito") e a consulta por projeto. A Camila perguntou se dá para **ocultar linhas**; o Bruno perguntou se é para colocar, e ficou sem resposta *(a confirmar)* | Pergunta aberta: **Q88** | 33:35–36:47 |
+| R16 | **Fluxo de caixa:** a Bruna faz à mão toda semana e quer "que ele me dê pronto" quando alguém pedir | Pergunta aberta: **Q89**. O Fluxo de caixa já existe (PF-74), mas ainda aparece como "Em breve" no menu e só abre pelo endereço | 36:53–37:21 |
+| R17 | **Itaú e Santander:** o pagamento pelo banco só serve se o comprovante identificar o projeto (o Itaú tem o campo; o Santander não). João: testar em produção em janeiro, com muito cuidado ("pagou tipo 700 pessoas ao mesmo tempo") | Nada agora | 40:40–43:24 |
+| R18 | **Virada:** o financeiro trabalha até 21/12 e volta em 04/01/2027, "talvez já utilizando o sistema novo". Até lá, a Bruna não anexa nada no sistema de teste, para não perder | Sem mudança de código (Q68) | 46:51–48:03 |
+| R19 | **Acesso da Bruna:** "não esquece da minha senha". Bruno: até segunda ela entra | Operação: cadastrar a pessoa em Acessos | 49:13–49:17 |

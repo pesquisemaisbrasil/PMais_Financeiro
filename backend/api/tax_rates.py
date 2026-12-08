@@ -20,7 +20,7 @@ WRITE_LIMIT = "60/minute"
 @router.get(
     "/tax-rates",
     response_model=list[TaxRateOut],
-    description="Os percentuais dos impostos retidos que toda conta a pagar nova já traz, "
+    description="Os percentuais dos impostos retidos que toda conta a receber nova já traz, "
     "calculados sobre o valor principal",
 )
 @limiter.limit(READ_LIMIT)

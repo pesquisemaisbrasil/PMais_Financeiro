@@ -41,6 +41,7 @@ import {
   openForLaunch,
   addDays,
   brl,
+  competenceOf,
   formatDate,
   formatDateTime,
   invalidOccurrence,
@@ -87,8 +88,13 @@ import {
   draftsFrom,
   netText,
   parseDrafts,
+  ratesText,
+  taxesUntouched,
+  withTaxes,
   type AdjustmentDraft,
 } from "@/lib/adjustments";
+import { useAuth } from "@/lib/auth-context";
+import { defaultCompanyId } from "@/lib/preferred-company";
 import { missingFieldsMessage } from "@/lib/forms";
 import { useFormAction } from "@/lib/use-form-action";
 import { cn } from "@/lib/utils";
@@ -116,37 +122,65 @@ export function SituationBadge({ situation }: { situation: ReceivableSituation }
 export function NewReceivableDialog({
   reference,
   today,
+  company = "",
   onClose,
   onDone,
 }: {
   reference: Reference;
   today: string;
+  /** A empresa do filtro da tela, que a conta já traz; sem ela, a Pesquise+ (reunião de 04/12/2026). */
+  company?: string;
   onClose: () => void;
   onDone: (receivable: ReceivableDetail, seriesCount?: number) => void;
 }) {
+  const { user } = useAuth();
   const { error, submitting, run } = useFormAction();
   const [localError, setLocalError] = useState<string | null>(null);
   const [recurrence, setRecurrence] = useState<RecurrenceState>(NO_RECURRENCE);
   const [adjustments, setAdjustments] = useState<AdjustmentDraft[]>([]);
-  const [form, setForm] = useState({
+  // A competência segue o vencimento até a pessoa mudá-la à mão (reunião de 04/12/2026: "a minha competência está
+  // sempre atrelada ao meu vencimento, porque é a receita que entra").
+  const [competenceByHand, setCompetenceByHand] = useState(false);
+  const [form, setForm] = useState(() => ({
     customerId: "",
     projectId: "",
     categoryId: "",
     description: "",
     contract: "",
-    companyId: "",
+    companyId: defaultCompanyId(reference.companies, company, user?.companyIds),
     unitId: "",
     costCenterId: "",
     issueDate: today,
     dueDate: addDays(today, 30),
-    competence: today.slice(0, 7),
+    competence: addDays(today, 30).slice(0, 7),
     amount: "",
     documentType: "Sem documento",
     documentNumber: "",
     documentDate: "",
     notes: "",
-  });
+  }));
   const set = (key: keyof typeof form) => (value: string) => setForm((current) => ({ ...current, [key]: value }));
+  function changeDue(value: string) {
+    setForm((current) => ({
+      ...current,
+      dueDate: value,
+      competence: competenceByHand ? current.competence : (competenceOf(value) ?? current.competence),
+    }));
+  }
+  function changeCompetence(value: string) {
+    setCompetenceByHand(true);
+    set("competence")(value);
+  }
+
+  // Impostos retidos (Bruno, 19/11/2026; na conta a receber desde a reunião de 04/12/2026, Bruna: "tem que ser no
+  // contas a receber, a gente jogaria ali as porcentagens"): a conta nova já traz calculados sobre o valor principal.
+  // Se a pessoa mudou algum na janela de impostos, trocar o valor principal não mexe mais neles.
+  const rates = reference.taxRates;
+  const taxNote = ratesText(rates);
+  function changeAmount(value: string) {
+    if (taxesUntouched(adjustments, form.amount, rates)) setAdjustments(withTaxes(adjustments, value, rates));
+    set("amount")(value);
+  }
   const input = (key: keyof typeof form) => ({
     value: form[key],
     onChange: (event: { target: { value: string } }) => set(key)(event.target.value),
@@ -166,10 +200,13 @@ export function NewReceivableDialog({
     event.preventDefault();
     setLocalError(null);
     if (!gross || Number(gross) === 0) return setLocalError("Informe um valor maior que zero.");
-    const adjusted = parseDrafts(adjustments);
+    const parceled = recurrence.repeat && recurrence.kind === "parcelado";
+    // No parcelado os impostos vão em cada parcela depois: os calculados sozinhos saem, os mudados à mão barram.
+    const lines = parceled && taxesUntouched(adjustments, form.amount, rates) ? withTaxes(adjustments, "", rates) : adjustments;
+    const adjusted = parseDrafts(lines);
     if (adjusted.error) return setLocalError(adjusted.error);
-    if (Number(netText(form.amount, adjustments)) <= 0) return setLocalError(NET_ZERO_MESSAGE);
-    if (recurrence.repeat && recurrence.kind === "parcelado" && adjusted.lines.length) {
+    if (Number(netText(form.amount, lines)) <= 0) return setLocalError(NET_ZERO_MESSAGE);
+    if (parceled && adjusted.lines.length) {
       return setLocalError("Em título parcelado, lance acréscimos, descontos e impostos em cada parcela depois.");
     }
     const missing = missingFieldsMessage([
@@ -272,13 +309,17 @@ export function NewReceivableDialog({
                 <DateInput id="r-emi" {...input("issueDate")} />
               </Field>
               <Field label="Vencimento *" id="r-venc">
-                <DateInput id="r-venc" {...input("dueDate")} />
+                <DateInput id="r-venc" value={form.dueDate} onChange={(event) => changeDue(event.target.value)} />
               </Field>
-              <Field label="Competência" id="r-comp">
-                <MonthInput id="r-comp" {...input("competence")} />
+              <Field label="Competência" id="r-comp" hint="Segue o mês do vencimento até você mudar aqui.">
+                <MonthInput
+                  id="r-comp"
+                  value={form.competence}
+                  onChange={(event) => changeCompetence(event.target.value)}
+                />
               </Field>
             </div>
-            <BusinessDayNotice date={form.dueDate} onPick={set("dueDate")} />
+            <BusinessDayNotice date={form.dueDate} onPick={changeDue} />
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Conta de receita *" id="r-cat">
                 <Choice
@@ -327,10 +368,23 @@ export function NewReceivableDialog({
               grossId="r-valor"
               grossLabel="Valor principal (R$) *"
               gross={form.amount}
-              onGrossChange={set("amount")}
+              onGrossChange={changeAmount}
               drafts={adjustments}
               onChange={setAdjustments}
+              taxRates={rates}
             />
+            {taxNote &&
+              (recurrence.repeat && recurrence.kind === "parcelado" ? (
+                // os calculados saem ao lançar (submit): a tela diz isso antes
+                <p className="text-xs text-muted-foreground">
+                  No parcelado, os impostos retidos calculados não entram neste lançamento: lance os impostos em cada
+                  parcela depois.
+                </p>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  Impostos retidos já calculados sobre o valor principal: {taxNote}. Conta sem retenção: zere em Impostos.
+                </p>
+              ))}
             <Field label="Descrição *" id="r-desc">
               <Textarea
                 id="r-desc"

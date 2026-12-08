@@ -22,6 +22,7 @@ const base: ReceivableQuery = {
   sort: "vencimento",
   descending: false,
   page: 1,
+  pageSize: 12,
 };
 
 describe("faixas de atraso", () => {

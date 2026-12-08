@@ -23,7 +23,6 @@ from models.reference import Project
 from services import payable as payables
 
 ZERO = Decimal("0")
-CENT = Decimal("0.01")
 
 
 class ProjectNotFound(Exception):
@@ -32,23 +31,6 @@ class ProjectNotFound(Exception):
 
 def _counts(payable: Payable) -> bool:
     return payable.canceledAt is None and payable.replaced_by_id is None
-
-
-def _shares(total: Decimal, payable: Payable) -> dict[int, Decimal]:
-    """Reparte `total` (líquido, pago ou pendente da conta) entre os projetos, pela parte de cada
-    um no valor da conta. A diferença de centavos fica com o último: a soma dos projetos dá o
-    total da conta."""
-    allocations = sorted(payable.allocations, key=lambda a: a.id)
-    shares: dict[int, Decimal] = {}
-    given = ZERO
-    for index, allocation in enumerate(allocations):
-        if index == len(allocations) - 1:
-            share = total - given
-        else:
-            share = (total * allocation.amount / payable.amount).quantize(CENT)
-        shares[allocation.project_id] = shares.get(allocation.project_id, ZERO) + share
-        given += share
-    return shares
 
 
 def _payables(db: Session, project_id: int | None = None) -> list[Payable]:
@@ -77,12 +59,9 @@ def _payables(db: Session, project_id: int | None = None) -> list[Payable]:
 
 
 def _project_shares(payable: Payable, project_id: int) -> tuple[Decimal, Decimal, Decimal]:
-    """A parte do projeto no líquido, no pago e no pendente da conta."""
-    return (
-        _shares(payables.net_amount(payable), payable).get(project_id, ZERO),
-        _shares(payables.paid_amount(payable), payable).get(project_id, ZERO),
-        _shares(payables.pending_amount(payable), payable).get(project_id, ZERO),
-    )
+    """A parte do projeto no líquido, no pago e no pendente da conta, a mesma da lista de Contas
+    a pagar filtrada pelo projeto."""
+    return payables.part_amounts(payable, frozenset({project_id}))
 
 
 def list_projects(db: Session) -> list[dict[str, Any]]:
@@ -92,16 +71,14 @@ def list_projects(db: Session) -> list[dict[str, Any]]:
     for payable in _payables(db):
         if payable.type != "real":
             continue
-        net = _shares(payables.net_amount(payable), payable)
-        paid = _shares(payables.paid_amount(payable), payable)
-        pending = _shares(payables.pending_amount(payable), payable)
-        for project_id, share in net.items():
+        for project_id in sorted({a.project_id for a in payable.allocations}):
+            launched, paid, pending = _project_shares(payable, project_id)
             entry = totals.setdefault(
                 project_id, {"launched": ZERO, "paid": ZERO, "pending": ZERO, "payableCount": 0}
             )
-            entry["launched"] += share
-            entry["paid"] += paid.get(project_id, ZERO)
-            entry["pending"] += pending.get(project_id, ZERO)
+            entry["launched"] += launched
+            entry["paid"] += paid
+            entry["pending"] += pending
             entry["payableCount"] += 1
     empty = {"launched": ZERO, "paid": ZERO, "pending": ZERO, "payableCount": 0}
     return [

@@ -145,6 +145,8 @@ export interface ReceivableQuery {
   sort: ReceivableSort;
   descending: boolean;
   page: number;
+  /** Títulos por página; 0 = todos (reunião de 04/12/2026). */
+  pageSize: number;
 }
 
 // ---- Textos ----
@@ -213,7 +215,9 @@ export function receivableParams(query: ReceivableQuery): URLSearchParams {
 }
 
 export function listReceivables(query: ReceivableQuery): Promise<ReceivableList> {
-  return request<ReceivableList>(`/receivables?${receivableParams(query)}`);
+  const params = receivableParams(query);
+  params.set("pageSize", String(query.pageSize));
+  return request<ReceivableList>(`/receivables?${params}`);
 }
 
 /** Tudo o que os filtros trazem, sem paginar, em Excel ou CSV. */

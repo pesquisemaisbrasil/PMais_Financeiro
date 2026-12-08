@@ -31,11 +31,11 @@ test("lançar num dia não útil avisa na hora e sugere antecipar ou postergar, 
   await form.getByRole("button", { name: "Antecipar para qui 14/11" }).click();
   await expect(venc).toHaveValue("14/11/2030");
 
-  // Manter a data some com o aviso, sem mudar nada
+  // Sem "Manter" (reunião de 04/12/2026: "ou ele antecipa ou ele posterga"); o aviso não trava o lançamento
   await venc.fill("2030-03-10");
   await expect(form.getByText("10/03/2030 é domingo")).toBeVisible();
-  await form.getByRole("button", { name: "Manter 10/03" }).click();
-  await expect(form.getByText(/é domingo/)).toHaveCount(0);
+  await expect(form.getByRole("button", { name: "Postergar para seg 11/03" })).toBeVisible();
+  await expect(form.getByRole("button", { name: /^Manter/ })).toHaveCount(0);
   await expect(venc).toHaveValue("10/03/2030");
   await form.getByRole("button", { name: "Cancelar" }).click();
 

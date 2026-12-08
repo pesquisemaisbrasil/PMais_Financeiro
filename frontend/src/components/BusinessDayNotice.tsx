@@ -10,10 +10,11 @@ import { cn } from "@/lib/utils";
 
 /**
  * Avisa na hora, embaixo do campo, quando a data escolhida cai em fim de semana ou feriado, e deixa
- * antecipar (dia útil anterior), postergar (próximo dia útil) ou manter. Não trava o lançamento.
+ * antecipar (dia útil anterior) ou postergar (próximo dia útil). Não trava o lançamento. Sem "Manter"
+ * desde a reunião de 04/12/2026 (Bruna: "ou ele antecipa ou ele posterga").
  * `unlessDate` é a data que a conta já tinha: na edição, só avisa se a pessoa mudou para outra.
  * `movedTo`: o sistema já levou `date` para o próximo dia útil (a repetição); o aviso diz isso e deixa
- * antecipar ou manter a data de antes.
+ * antecipar.
  */
 export function BusinessDayNotice({
   date,
@@ -30,7 +31,6 @@ export function BusinessDayNotice({
   className?: string;
 }) {
   const [check, setCheck] = useState<BusinessDayCheck | null>(null);
-  const [kept, setKept] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isCheckable(date)) return;
@@ -48,7 +48,7 @@ export function BusinessDayNotice({
     };
   }, [date]);
 
-  if (!check || check.date !== date || check.isBusinessDay || kept === date || date === unlessDate) return null;
+  if (!check || check.date !== date || check.isBusinessDay || date === unlessDate) return null;
   if (movedTo) {
     return (
       <Alert className={cn("border-[#fcd34d] bg-[#fffbeb] text-[#92400e]", className)}>
@@ -61,17 +61,6 @@ export function BusinessDayNotice({
           <div className="mt-2 flex flex-wrap gap-2">
             <Button type="button" size="sm" variant="outline" onClick={() => onPick(check.previous)}>
               Antecipar para {shortDay(check.previous)}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                setKept(date);
-                onPick(date);
-              }}
-            >
-              Manter {formatDate(date).slice(0, 5)}
             </Button>
           </div>
         </AlertDescription>
@@ -92,9 +81,6 @@ export function BusinessDayNotice({
           </Button>
           <Button type="button" size="sm" variant="outline" onClick={() => onPick(check.next)}>
             Postergar para {shortDay(check.next)}
-          </Button>
-          <Button type="button" size="sm" variant="ghost" onClick={() => setKept(date)}>
-            Manter {formatDate(date).slice(0, 5)}
           </Button>
         </div>
       </AlertDescription>

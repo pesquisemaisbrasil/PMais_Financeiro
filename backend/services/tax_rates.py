@@ -1,4 +1,5 @@
-"""Os percentuais dos impostos retidos que toda conta a pagar nova já traz (Bruno, 19/11/2026).
+"""Os percentuais dos impostos retidos que toda conta a receber nova já traz (Bruno, 19/11/2026;
+até a reunião de 04/12/2026, era a conta a pagar nova).
 
 A tela calcula cada imposto sobre o valor principal, e a pessoa pode mudar o valor na conta. Sem
 linha na tabela, vale o padrão abaixo; trocar em Cadastros grava a linha e o histórico, e vale para

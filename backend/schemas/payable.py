@@ -206,6 +206,18 @@ class AllocationOut(BaseModel):
     projectId: int
     code: str
     amount: Decimal
+    # a parte do projeto no líquido da conta (reunião de 04/12/2026); vazio fora da lista
+    share: Decimal | None = None
+
+
+class ProjectPart(BaseModel):
+    """Conta com rateio na lista procurada por projeto: a parte dos projetos procurados
+    (reunião de 04/12/2026). Os outros campos da linha continuam com a conta inteira."""
+
+    projectIds: list[int]
+    amount: Decimal
+    paid: Decimal
+    pending: Decimal
 
 
 class SeriesInfo(BaseModel):
@@ -236,6 +248,7 @@ class PayableRow(BaseModel):
     grossAmount: Decimal
     paid: Decimal
     pending: Decimal
+    projectPart: ProjectPart | None = None
     docsLate: bool
     barcode: str | None
     itemCount: int
@@ -454,7 +467,7 @@ class Reference(BaseModel):
     suppliers: list[SupplierOut]
     customers: list[SupplierOut]
     projects: list[ProjectOut]
-    # os percentuais que a conta a pagar nova já traz calculados (19/11)
+    # os percentuais que a conta a receber nova já traz calculados (até 08/12/2026, a conta a pagar)
     taxRates: list[TaxRateOut]
 
 

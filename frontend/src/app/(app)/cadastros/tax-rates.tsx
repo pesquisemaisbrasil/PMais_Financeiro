@@ -16,8 +16,9 @@ import { useFormAction } from "@/lib/use-form-action";
 const fieldsOf = (rates: TaxRate[]) => Object.fromEntries(rates.map((rate) => [rate.code, percentField(rate.rate)]));
 
 /**
- * A aba "Impostos retidos" do Cadastros (Bruno, 19/11/2026): os percentuais que toda conta a pagar nova
- * já traz calculados sobre o valor principal. Trocar aqui vale para todos, só nas contas novas.
+ * A aba "Impostos retidos" do Cadastros (Bruno, 19/11/2026): os percentuais que toda conta a receber nova
+ * já traz calculados sobre o valor principal (até 04/12/2026 era a conta a pagar; a reunião com o financeiro levou
+ * para a conta a receber). Trocar aqui vale para todos, só nas contas novas.
  */
 export function TaxRatesTab() {
   const [rates, setRates] = useState<TaxRate[] | null>(null);
@@ -26,21 +27,29 @@ export function TaxRatesTab() {
   const [localError, setLocalError] = useState<string | null>(null);
   const { error, submitting, run } = useFormAction();
 
-  const load = useCallback(async () => {
+  // `isCurrent`: a resposta de uma busca já descartada (a tela fechou, ou o efeito rodou de novo) não apaga o
+  // que a pessoa digitou depois da primeira resposta.
+  const load = useCallback(async (isCurrent: () => boolean = () => true) => {
     setLoadError(null);
     try {
       const list = await getTaxRates();
+      if (!isCurrent()) return;
       setRates(list);
       setValues(fieldsOf(list));
     } catch (err) {
+      if (!isCurrent()) return;
       setRates(null);
       setLoadError(err instanceof ApiError ? err.message : "Não foi possível carregar os impostos retidos");
     }
   }, []);
 
   useEffect(() => {
+    let current = true;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- busca da tela ao abrir
-    void load();
+    void load(() => current);
+    return () => {
+      current = false;
+    };
   }, [load]);
 
   async function submit(event: FormEvent) {
@@ -57,7 +66,7 @@ export function TaxRatesTab() {
       const list = await saveTaxRates(body);
       setRates(list);
       setValues(fieldsOf(list));
-      toast.success("Percentuais salvos. Valem para as contas a pagar novas daqui para frente.");
+      toast.success("Percentuais salvos. Valem para as contas a receber novas daqui para frente.");
     });
   }
 
@@ -66,12 +75,12 @@ export function TaxRatesTab() {
       <PageHeader
         {...place("/cadastros?aba=taxRates")}
         icon={BookUser}
-        subtitle="Os percentuais que toda conta a pagar nova já traz, calculados sobre o valor principal. Na conta, o valor de cada imposto pode ser mudado ou zerado. O INSS do RPA não entra na conta: é o desconto de quem recebe por RPA nas folhas de campo importadas daqui para frente."
+        subtitle="Os percentuais que toda conta a receber nova já traz, calculados sobre o valor principal. Na conta, o valor de cada imposto pode ser mudado ou zerado. O INSS do RPA não entra na conta: é o desconto de quem recebe por RPA nas folhas de campo importadas daqui para frente."
       />
 
       {loadError && (
         <div className="mb-4">
-          <ErrorBox message={loadError} onRetry={load} />
+          <ErrorBox message={loadError} onRetry={() => void load()} />
         </div>
       )}
 
