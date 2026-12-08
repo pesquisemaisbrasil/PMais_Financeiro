@@ -47,7 +47,7 @@ Enquanto os dois estão ligados, o mesmo Pix não paga duas vezes:
    python scripts/create_service_client.py list
    ```
 
-   Pronto quando o `list` mostra os sete na linha `financeiro-prod`. O `payables:return` (devolver lançamento) só entra quando a devolução estiver no servidor (fase 6).
+   Pronto quando o `list` mostra os sete na linha `financeiro-prod`. O `payables:return` (devolver lançamento) não entra: não há devolução ao Connect (Q66, decisão de 04/12).
 2. **Bruno, no `deploy/.env`:**
 
    ```

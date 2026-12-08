@@ -488,7 +488,7 @@ Operação da integração ([spec](../specs/integracao-com-o-connect.md), regra 
   - a ordem de ligar: os sete escopos num comando só (o `scopes` do Connect troca a lista inteira), o Financeiro primeiro, a primeira baixa real, os envios abertos do Connect fechados, e só depois o `FINANCE_EXTERNAL_ENABLED`;
   - como acompanhar;
   - como voltar atrás, incluindo as baixas que ainda esperavam o Connect.
-- o `payables:return` fica fora da conta de serviço até a devolução (fase 6) estar no servidor;
+- o `payables:return` fica fora da conta de serviço: não há devolução ao Connect (Q66, decisão de 04/12);
 - o `integration_call_logs` sai da lista de auditoria append-only: é registro operacional, apagado em até 90 dias ([acesso-e-auditoria](../specs/acesso-e-auditoria.md), Ajuste de 07/12).
 
 Sem tela nova. O contrato com o Connect não muda.
