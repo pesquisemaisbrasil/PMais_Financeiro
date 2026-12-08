@@ -462,6 +462,7 @@ def _http_connect() -> ConnectGateway:
     """Um cliente só para a API toda: ele guarda o token até perto de vencer."""
     global _http
     if _http is None:
+        from services import integration_calls
         from services.connect_http import HttpConnect
 
         _http = HttpConnect(
@@ -470,5 +471,8 @@ def _http_connect() -> ConnectGateway:
             CONNECT_CLIENT_SECRET,
             production=ENVIRONMENT == "production",
             writes_enabled=CONNECT_WRITES_ENABLED,
+            # cada chamada vira uma linha em integration_call_logs (fase 5), pela fila: a chamada
+            # não espera o banco nem segura a trava do token
+            on_call=integration_calls.enqueue,
         )
     return _http

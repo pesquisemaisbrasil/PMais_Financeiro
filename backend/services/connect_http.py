@@ -14,13 +14,15 @@ nunca em log. Só leitura (e a consulta por POST) repete sozinha, e só em 429, 
 (respeitando `Retry-After`). **Escrita nunca repete sozinha**: se a resposta não voltou
 (`ConnectTimeout`), o pedido pode ter sido aplicado, e quem chama confere em `GET /payments/{ref}`.
 Com `writes_enabled=False` (o padrão: só a API liga, na virada), baixa, cancelamento e chave
-completa nem saem daqui.
+completa nem saem daqui. Com `on_call`, cada tentativa vira uma linha em `integration_call_logs`
+(fase 5, `services/integration_calls.py`): rota sem ids, HTTP, duração e `X-Request-Id`.
 """
 
 import logging
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from datetime import UTC, date, datetime
 from datetime import time as day_start
 from decimal import Decimal
@@ -70,6 +72,7 @@ from services.connect_gateway import (
     PaymentReversed,
     SheetPerson,
 )
+from services.integration_calls import OUT, Call, elapsed_ms, failure_of, route_template
 
 logger = logging.getLogger(__name__)
 
@@ -220,6 +223,7 @@ class HttpConnect:
         session: Any = None,
         scope: str | None = None,
         writes_enabled: bool = False,
+        on_call: Callable[[Call], None] | None = None,
     ) -> None:
         if not allowed_base_url(base_url, production=production):
             raise ValueError(
@@ -238,20 +242,58 @@ class HttpConnect:
         self._token_lock = threading.Lock()
         # Antes da virada: baixa, cancelamento e chave completa ficam travados (ADR 0031)
         self.writes_enabled = writes_enabled
+        # o registro das chamadas (fase 5): a API passa `integration_calls.enqueue`, que só põe
+        # na fila (roda até com a trava do token presa)
+        self._on_call = on_call
 
     # ---- Token e pedido ----
 
-    def _fetch_token(self) -> None:
+    def _request(
+        self, method: str, path: str, request_id: str | None, attempt: int, **kwargs: Any
+    ) -> Any:
+        """Uma tentativa ao Connect. Com `on_call`, anota a rota sem ids, o HTTP (ou o tipo da
+        falha), a duração e o `X-Request-Id`; nunca o corpo, os parâmetros ou os cabeçalhos."""
+        started = time.monotonic()
+        status: int | None = None
+        failure: str | None = None
         try:
             response = self._session.request(
+                method, f"{self.base_url}{path}", timeout=TIMEOUT_SECONDS, **kwargs
+            )
+            status = response.status_code
+            return response
+        except requests.RequestException as exc:
+            failure = failure_of(exc)
+            raise
+        finally:
+            if self._on_call is not None:
+                call = Call(
+                    OUT,
+                    method,
+                    route_template(path),
+                    status,
+                    failure,
+                    elapsed_ms(started),
+                    request_id,
+                    attempt,
+                )
+                try:
+                    self._on_call(call)
+                except Exception as exc:  # o registro nunca derruba a chamada
+                    logger.warning("Registro da chamada ao Connect falhou: %s", type(exc).__name__)
+
+    def _fetch_token(self) -> None:
+        try:
+            response = self._request(
                 "POST",
-                f"{self.base_url}/oauth/token",
+                "/oauth/token",
+                None,
+                1,
                 auth=self._credentials,
                 data={
                     "grant_type": "client_credentials",
                     **({"scope": self._scope} if self._scope else {}),
                 },
-                timeout=TIMEOUT_SECONDS,
             )
         except requests.RequestException as exc:
             raise ConnectUnavailable from exc
@@ -285,12 +327,13 @@ class HttpConnect:
         request_id = new_request_id()
         for attempt in range(1, ATTEMPTS + 1):
             try:
-                response = self._session.request(
+                response = self._request(
                     "GET",
-                    f"{self.base_url}/integrations/v1{path}",
+                    f"/integrations/v1{path}",
+                    request_id,
+                    attempt,
                     headers={"Authorization": self._bearer(), "X-Request-Id": request_id},
                     params=params,
-                    timeout=TIMEOUT_SECONDS,
                 )
             except requests.RequestException as exc:
                 if attempt == ATTEMPTS:
@@ -334,16 +377,19 @@ class HttpConnect:
         attempts = ATTEMPTS if replayable else 1
         refreshed = False
         attempt = 0
+        sent = 0  # tentativas que saíram, contando a repetida depois do 401 (vai no registro)
         while attempt < attempts:
             attempt += 1
+            sent += 1
             headers = {"Authorization": self._bearer(), "X-Request-Id": request_id, **extra}
             try:
-                response = self._session.request(
+                response = self._request(
                     "POST",
-                    f"{self.base_url}/integrations/v1{path}",
+                    f"/integrations/v1{path}",
+                    request_id,
+                    sent,
                     headers=headers,
                     json=body,
-                    timeout=TIMEOUT_SECONDS,
                 )
             except requests.ConnectTimeout as exc:
                 raise ConnectUnavailable from exc  # nem chegou a conectar: nada foi aplicado

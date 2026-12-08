@@ -38,7 +38,7 @@ ENDERECO_VARS = IP="$(IP)" PORTA_TELAS="$(PORTA_TELAS)" PORTA_API="$(PORTA_API)"
 .PHONY: ajuda verificar configurar banco infra backend frontend proxy subir conferir parar status logs \
 	atualizar voltar backup restaurar-banco restaurar-arquivos restaurar-local conferir-pacote subir-projeto \
 	agendar desagendar admin conta \
-	definir-nivel liberar-navegador redefinir-senha certificado nginx trocar-endereco conferir-connect
+	definir-nivel liberar-navegador redefinir-senha certificado nginx trocar-endereco conferir-connect chamadas-connect
 
 ajuda: ## Lista os comandos
 	@echo "Financeiro no servidor local (branch $(BRANCH)). Guia: DEPLOY.md"
@@ -358,6 +358,9 @@ liberar-navegador: $(ENV_FILE) ## Libera o computador que a pessoa pediu por úl
 
 conferir-connect: $(ENV_FILE) ## Lê o P+ Connect do deploy/.env, só leitura e sem dado pessoal, e confere o contrato (token, projetos, itens a pagar, eventos)
 	$(COMPOSE) exec -T api python scripts/connect_prod_check.py
+
+chamadas-connect: $(ENV_FILE) ## Resume as chamadas da integração com o P+ Connect das últimas horas (HORAS=24): rota, resposta, quantas e tempos
+	$(COMPOSE) exec -T api python scripts/connect_calls.py --horas $(or $(HORAS),24)
 
 redefinir-senha: $(ENV_FILE) ## Esqueceu a senha: pede uma senha provisória no terminal, que a pessoa troca no próximo login (EMAIL=...)
 	@test -n "$(EMAIL)" || { echo 'Use: make redefinir-senha EMAIL=pessoa@pesquisemais.com.br'; exit 1; }

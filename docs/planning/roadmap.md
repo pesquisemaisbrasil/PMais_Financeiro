@@ -477,6 +477,31 @@ Pedido do Bruno ("a fase 3 começando pela planilha do banco, que é o que mais 
 6. Abra a planilha de novo na mesma conta: a janela avisa quando a anterior foi baixada.
 7. Testes: `pytest tests/test_payment_sheet.py tests/test_contract_v1.py tests/test_connect_http.py tests/test_connect_events.py tests/test_project_report.py` e `npx playwright test e2e/planilha-de-pagamento.spec.ts`.
 
+## Fase 5 da integração: registro das chamadas e roteiro da virada (07/12/2026)
+
+Operação da integração ([spec](../specs/integracao-com-o-connect.md), regra 3 e Ajuste de 07/12):
+- cada chamada do Financeiro ao Connect (cada tentativa, inclusive o token) e cada aviso do webhook viram uma linha em `integration_call_logs`: direção, rota sem ids, resposta, duração e `requestId`. Sem corpo, parâmetros nem dado pessoal. As leituras que deram certo ficam 7 dias (a folha relê cada projeto a cada minuto), e o resto, 90;
+- o registro nunca derruba a chamada: a tentativa vai para uma fila, e uma thread grava em lote, sem segurar conexão nem a trava do token;
+- **`make chamadas-connect`** (ou `HORAS=1`) resume as últimas horas: por rota e resposta, quantas chamadas, o tempo médio e a mais lenta, o total com erro e as 10 últimas falhas com o Id, para achar a mesma chamada no log do Connect;
+- o roteiro do dia da virada ficou em [operations/virada-do-connect.md](../operations/virada-do-connect.md):
+  - o que conferir antes;
+  - a ordem de ligar: os sete escopos num comando só (o `scopes` do Connect troca a lista inteira), o Financeiro primeiro, a primeira baixa real, os envios abertos do Connect fechados, e só depois o `FINANCE_EXTERNAL_ENABLED`;
+  - como acompanhar;
+  - como voltar atrás, incluindo as baixas que ainda esperavam o Connect.
+- o `payables:return` fica fora da conta de serviço: não há devolução ao Connect (Q66, decisão de 04/12);
+- o `integration_call_logs` sai da lista de auditoria append-only: é registro operacional, apagado em até 90 dias ([acesso-e-auditoria](../specs/acesso-e-auditoria.md), Ajuste de 07/12).
+
+Sem tela nova. O contrato com o Connect não muda.
+
+**Como testar:**
+
+1. No `backend/.env`, aponte para o Connect local ou de dev (`CONNECT_BASE_URL`, `CONNECT_CLIENT_ID`, `CONNECT_CLIENT_SECRET`; o modo simulado não passa pelo cliente HTTP) e suba a API.
+2. Em Cadastros → Projetos, clique em **Atualizar do Connect**.
+3. Rode `python scripts/connect_calls.py --horas 1` em `backend/` (no servidor, `make chamadas-connect HORAS=1`): aparecem `POST /oauth/token 200` e `GET /integrations/v1/projects 200`, sem número de projeto na rota.
+4. Com o webhook do Connect apontado para cá, um aviso aparece como `entrada  POST  /integrations/v1/connect-events  204`; com o segredo errado, `401`.
+5. Pare o Connect local e clique de novo em **Atualizar do Connect**: o resumo ganha `sem_conexao`, e a lista "Últimas falhas" mostra a tentativa com a hora (o pedido do token não leva Id; os pedidos da API levam).
+6. Testes: `pytest tests/test_integration_calls.py`.
+
 ## Fase 4 da integração: desfazer baixa pelo Connect (07/12/2026)
 
 Q4 decidida pelo PO em 01/12; quem pode desfazer é a Q71 (Vivi), com regra provisória ([spec](../specs/integracao-com-o-connect.md), Ajuste de 07/12):

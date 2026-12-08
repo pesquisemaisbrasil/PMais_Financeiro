@@ -66,9 +66,17 @@ from models.receipt import ReceiptBatch  # noqa: E402,F401
 from models.receivable import Receivable  # noqa: E402,F401
 from models.refresh_token import RefreshToken  # noqa: E402,F401
 from models.user import User  # noqa: E402
+from services import integration_calls  # noqa: E402
 
 PASSWORD = "Str0ng!Pass"
 TOTP_SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+
+
+@pytest.fixture(autouse=True)
+def no_call_log_thread(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A thread que grava `integration_call_logs` usaria o banco global dos testes (SQLite em
+    memória, uma conexão só) junto com o teste: nenhum teste a sobe de verdade."""
+    monkeypatch.setattr(integration_calls, "_start_writer", lambda: None)
 
 
 @pytest.fixture

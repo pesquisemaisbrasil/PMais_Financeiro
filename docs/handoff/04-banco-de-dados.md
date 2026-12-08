@@ -44,8 +44,10 @@ REVOKE CONNECT ON DATABASE entrevistadores_connect FROM PUBLIC;
 Auditoria append-only, numa migration logo depois de criar a tabela (role da app vem de variável, não fixa no código):
 
 ```sql
-REVOKE UPDATE, DELETE ON pii_access_logs, export_logs, integration_call_logs FROM financeiro_app;
+REVOKE UPDATE, DELETE ON pii_access_logs, export_logs FROM financeiro_app;
 ```
+
+O `integration_call_logs` fica de fora: é registro operacional, e a aplicação apaga as linhas antigas (Ajuste de 07/12 em [acesso-e-auditoria](../specs/acesso-e-auditoria.md)).
 
 O mesmo vale para as baixas e o histórico das contas: `payable_payments`, `payable_events` (migration `9947141b77e5`), `receivable_payments` e `receivable_events` (migration `f6c8e0a2b4d6`), `record_events` (`e63f9c4a2b31`) e as tabelas de anexos. O CI confere, com a role da app, que apagar ou alterar essas linhas é recusado. Desde 03/12/2026 (migration `c2e4a6b8d0f1`), `payable_events.user_id` pode ser nulo: é o que a folha do Connect faz sozinha (lançou, mudou, cancelou), e a tela mostra "P+ Connect" como autor. O downgrade falha se já houver linha sem usuário, de propósito: inventar um autor seria falso.
 
@@ -419,6 +421,26 @@ Nenhuma delas é dado pessoal.
 
 O resto do `data` não é guardado. A linha tratada há mais de 35 dias é apagada na leitura do feed e na rodada dos avisos (o Connect guarda 30 dias e reenvia por até ~17 h).
 
+**`integration_call_logs`** (migration `a8c0e2f4b6d9`, fase 5, 07/12): uma linha por chamada da integração com o Connect. Cada tentativa do Financeiro ao Connect é uma linha (`services/connect_http.py`, com `on_call`), e cada aviso no webhook também (`api/connect_events.py`). Lida pelo `make chamadas-connect` ([virada do Connect](../operations/virada-do-connect.md)).
+
+| Coluna | Tipo | Motivo |
+|---|---|---|
+| `direction` | String(10) | `saida` (Financeiro → Connect) ou `entrada` (webhook) |
+| `method` | String(10) | `GET` ou `POST` |
+| `route` | String(120) | a rota no modelo, sem ids nem query (`/integrations/v1/payments/{id}/reversal`): todo trecho fora da lista conhecida vira `{id}` |
+| `status` | Integer, nullable | o HTTP da resposta; nulo quando ela não veio |
+| `failure` | String(20), nullable | só sem resposta: `sem_conexao` (nem conectou: o pedido não saiu), `tempo_esgotado` (conectou e a resposta não veio) ou `erro_de_rede` (a conexão caiu no meio). Nos dois últimos, um POST pode ter sido aplicado. Nunca a mensagem do erro, que traz o endereço |
+| `durationMs` | Integer | quanto a tentativa levou |
+| `requestId` | String(64), nullable | na saída, o `X-Request-Id` (o Connect grava o mesmo no log dele); na entrada, o `eventId` do corpo conferido (nulo no aviso recusado) |
+| `attempt` | Integer | a tentativa da mesma chamada (1, 2, 3; a repetida depois do 401 conta) |
+| `createdAt` | DateTime(tz), index | |
+
+Corpo, parâmetros, token e cabeçalhos nunca entram. O registro nunca derruba a chamada: se falhar, só um aviso vai para o log.
+
+- **Como grava:** a tentativa da API vai para uma fila em memória, e uma thread só grava em lote, com uma conexão por vez. A chamada não espera o banco, não usa conexão do pool das requisições e não segura a trava do token. Com o banco fora do ar, o lote que a thread já tirou da fila se perde, com um aviso no log (com o banco parado, a API inteira está parada); fila cheia (10 mil, a thread presa num banco que não responde) também perde a tentativa. A limpeza roda numa transação à parte: se ela falhar, as linhas novas ficam. O webhook grava na sessão da própria requisição.
+- **Quanto tempo:** a mesma thread apaga, de hora em hora, as **leituras que deram certo** (`GET` abaixo de 400) de mais de **7 dias** e o resto de mais de **90 dias**. Ela acorda sozinha mesmo sem chamada; só não roda depois de uma subida da API sem nenhuma chamada ao Connect. Por isso a tabela não leva o `REVOKE` da auditoria.
+- **Volume:** a folha relê cada projeto pronto a cada minuto, cerca de 1.440 × (projetos + 1) leituras por dia. Com 50 projetos, ~73 mil linhas por dia e ~520 mil nos 7 dias, mais as escritas, falhas e avisos dos 90 dias. O aviso recusado antes da rota (413 por tamanho, 429 por excesso) não vira linha. O `make conferir-connect` não grava aqui (só lê).
+
 **`payables.sheetGeneratedAt` e `payables.sheetStaleAt`** (migration `d5f7a9b1c3e6`, fase 3, DateTime(tz), nullable): na conta Do Connect, quando a planilha de pagamento foi baixada pela última vez (gravada antes de pedir as chaves) e quando a conta mudou depois dela (chave Pix trocada no Connect, valor, pessoas ou conta cancelada: `services/sheet_marks.py`). Baixar a planilha de novo limpa a marca anterior a ela.
 
 **`connect_feed_cursor`** (mesma migration): uma linha (`id = 1`) com o `seq` até onde o feed foi lido e `readAt`. Fica separado de `inbound_events`: o aviso que chegou pelo webhook não prova que o feed leu os anteriores.
@@ -468,7 +490,6 @@ As credenciais do Financeiro **no Connect** ficam no `.env` (`CONNECT_CLIENT_ID`
 | `pii_access_logs` | `connect_user_id` Integer (pessoa cujo dado saiu), `accessed_by_user_id` FK `RESTRICT`, `fields` JSON (`["pixKey"]`), `purpose` String(60) (`payment_sheet`), `accessedAt` | cada chave Pix buscada no Connect e entregue a alguém |
 | `export_logs` | `user_id` FK `RESTRICT`, `exportType` String(60), `filters` JSON, `rowCount` Integer | cada planilha/CSV com dado pessoal |
 | `file_access_logs` | `stored_file_id` FK `RESTRICT`, `user_id` FK `RESTRICT`, `action` String(20) (`upload`, `download`, `delete`) | cada acesso a arquivo |
-| `integration_call_logs` | `direction` String(10) (`saida`/`entrada`), `route` String(255), `statusCode` Integer, `durationMs` Integer, `service_client_id` nullable | toda chamada de integração (sem corpo) |
 | `batch_status_logs` | `batch_id` FK `RESTRICT`, `changed_by_user_id` FK `SET NULL`, `previousStatus`, `newStatus` | confirmar, cancelar, descartar comprovante |
 
 ## Checklist
