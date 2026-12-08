@@ -343,6 +343,8 @@ export interface PayableQuery {
   sort: SortColumn;
   descending: boolean;
   page: number;
+  /** Contas por página; 0 = todas (reunião de 04/12/2026). */
+  pageSize: number;
 }
 
 function payableParams(query: PayableQuery): URLSearchParams {
@@ -369,6 +371,7 @@ function payableParams(query: PayableQuery): URLSearchParams {
 export function listPayables(query: PayableQuery): Promise<PayableList> {
   const params = payableParams(query);
   params.set("page", String(query.page));
+  params.set("pageSize", String(query.pageSize));
   return request<PayableList>(`/payables?${params}`);
 }
 

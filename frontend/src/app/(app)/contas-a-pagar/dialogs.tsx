@@ -95,6 +95,8 @@ import {
 import {
   openForLaunch,
   addDays,
+  competenceOf,
+  wholePayableNotice,
   brl,
   expenseCategories,
   formatDate,
@@ -128,9 +130,6 @@ import {
   draftsFrom,
   netText,
   parseDrafts,
-  ratesText,
-  taxesUntouched,
-  withTaxes,
   type AdjustmentDraft,
 } from "@/lib/adjustments";
 import {
@@ -147,6 +146,7 @@ import { cn } from "@/lib/utils";
 import { bankAccountLabel } from "@/lib/bank";
 import { isAdmin, seesEveryCompany } from "@/lib/access";
 import { useAuth } from "@/lib/auth-context";
+import { defaultCompanyId, unitsOfCompanyFirst } from "@/lib/preferred-company";
 import { BatchEditForm } from "./batch-edit";
 import { DetailFields } from "./detail-fields";
 
@@ -159,20 +159,26 @@ const NO_ACCOUNT_HINT = "Esta empresa não tem conta bancária cadastrada.";
 export function NewPayableDialog({
   reference,
   today,
+  company = "",
   onClose,
   onDone,
 }: {
   reference: Reference;
   today: string;
+  /** A empresa do filtro da tela: as unidades dela vêm primeiro (reunião de 04/12/2026). */
+  company?: string;
   onClose: () => void;
   onDone: (payable: PayableDetail, seriesCount?: number) => void;
 }) {
+  const { user } = useAuth();
   const { error, submitting, run } = useFormAction();
   const [localError, setLocalError] = useState<string | null>(null);
   const [recurrence, setRecurrence] = useState<RecurrenceState>(NO_RECURRENCE);
   // A divisão do valor entre projetos, linha a linha. Vazia = vale o campo Projeto.
   const [split, setSplit] = useState<AllocationRow[]>([]);
   const [adjustments, setAdjustments] = useState<AdjustmentDraft[]>([]);
+  // A competência segue o vencimento até a pessoa mudá-la à mão (reunião de 04/12/2026).
+  const [competenceByHand, setCompetenceByHand] = useState(false);
   const [form, setForm] = useState({
     issueDate: today,
     dueDate: addDays(today, 7),
@@ -189,7 +195,7 @@ export function NewPayableDialog({
     documentNumber: "",
     documentDate: "",
     barcode: "",
-    competence: today.slice(0, 7),
+    competence: addDays(today, 7).slice(0, 7),
     docsReceivedOn: "",
     isTransfer: false,
     notes: "",
@@ -218,14 +224,20 @@ export function NewPayableDialog({
   }
   const companyName = (companyId: number) => reference.companies.find((c) => c.id === companyId)?.name ?? "";
 
-  // Impostos retidos (Bruno, 19/11/2026): toda conta nova já traz calculados sobre o valor principal. Se a
-  // pessoa mudou algum na janela de impostos, trocar o valor principal não mexe mais neles.
-  const rates = reference.taxRates;
-  const taxNote = ratesText(rates);
-  function changeAmount(value: string) {
-    if (taxesUntouched(adjustments, form.amount, rates)) setAdjustments(withTaxes(adjustments, value, rates));
-    set("amount")(value);
+  function changeDue(value: string) {
+    setForm((current) => ({
+      ...current,
+      dueDate: value,
+      competence: competenceByHand ? current.competence : (competenceOf(value) ?? current.competence),
+    }));
   }
+  function changeCompetence(value: string) {
+    setCompetenceByHand(true);
+    set("competence")(value);
+  }
+  // Desde a reunião de 04/12/2026 os impostos retidos calculados sozinhos vão na conta a receber, não aqui: na
+  // conta a pagar a pessoa lança na janela de impostos só o que a nota traz.
+  const preferredCompany = defaultCompanyId(reference.companies, company, user?.companyIds);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -233,11 +245,9 @@ export function NewPayableDialog({
     const amount = parseMoney(form.amount);
     if (!amount || Number(amount) === 0) return setLocalError("Informe um valor maior que zero.");
     const parceled = recurrence.repeat && recurrence.kind === "parcelado";
-    // Na parcelada os impostos vão em cada parcela depois: os calculados sozinhos saem, os mudados à mão barram.
-    const lines = parceled && taxesUntouched(adjustments, form.amount, rates) ? withTaxes(adjustments, "", rates) : adjustments;
-    const adjusted = parseDrafts(lines);
+    const adjusted = parseDrafts(adjustments);
     if (adjusted.error) return setLocalError(adjusted.error);
-    if (Number(netText(form.amount, lines)) <= 0) return setLocalError(NET_ZERO_MESSAGE);
+    if (Number(netText(form.amount, adjustments)) <= 0) return setLocalError(NET_ZERO_MESSAGE);
     if (parceled && adjusted.lines.length) {
       return setLocalError("Em conta parcelada, lance acréscimos, descontos e impostos em cada parcela depois.");
     }
@@ -340,9 +350,14 @@ export function NewPayableDialog({
               />
             </Field>
             <Field inline label="Vencimento *" id="p-venc">
-              <DateInput id="p-venc" className="sm:max-w-48" {...input("dueDate")} />
+              <DateInput
+                id="p-venc"
+                className="sm:max-w-48"
+                value={form.dueDate}
+                onChange={(event) => changeDue(event.target.value)}
+              />
             </Field>
-            <BusinessDayNotice date={form.dueDate} onPick={set("dueDate")} className={INLINE_OFFSET} />
+            <BusinessDayNotice date={form.dueDate} onPick={changeDue} className={INLINE_OFFSET} />
             <Field inline label="Programação *" id="p-data">
               <DateInput id="p-data" className="sm:max-w-48" {...input("issueDate")} />
             </Field>
@@ -361,16 +376,10 @@ export function NewPayableDialog({
               grossId="p-valor"
               grossLabel="Valor principal (R$) *"
               gross={form.amount}
-              onGrossChange={changeAmount}
+              onGrossChange={set("amount")}
               drafts={adjustments}
               onChange={setAdjustments}
-              taxRates={rates}
             />
-            {taxNote && (
-              <p className={cn("text-xs text-muted-foreground", INLINE_OFFSET)}>
-                Impostos retidos já calculados sobre o valor principal: {taxNote}. Conta sem retenção: zere em Impostos.
-              </p>
-            )}
             <Field inline label="Forma de pagamento *" id="p-forma">
               <Choice
                 id="p-forma"
@@ -416,8 +425,12 @@ export function NewPayableDialog({
                 searchable
                 value={form.unitId}
                 onChange={set("unitId")}
-                // o nome da empresa distingue unidades de mesmo nome (a empresa vem da unidade)
-                options={reference.units.map((u) => ({ id: u.id, label: `${u.name} · ${companyName(u.companyId)}` }))}
+                // o nome da empresa distingue unidades de mesmo nome (a empresa vem da unidade); as da empresa
+                // preferida vêm primeiro (reunião de 04/12/2026)
+                options={unitsOfCompanyFirst(reference.units, preferredCompany).map((u) => ({
+                  id: u.id,
+                  label: `${u.name} · ${companyName(u.companyId)}`,
+                }))}
               />
             </Field>
             <Field inline label="Centro de custo *" id="p-cc">
@@ -478,8 +491,12 @@ export function NewPayableDialog({
                   <Input id="p-barras" className="font-mono text-xs" {...input("barcode")} />
                 </Field>
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <Field label="Competência" id="p-comp">
-                    <MonthInput id="p-comp" {...input("competence")} />
+                  <Field label="Competência" id="p-comp" hint="Segue o mês do vencimento até você mudar aqui.">
+                    <MonthInput
+                      id="p-comp"
+                      value={form.competence}
+                      onChange={(event) => changeCompetence(event.target.value)}
+                    />
                   </Field>
                   <Field
                     label="Documentação recebida em"
@@ -596,6 +613,11 @@ export function PaymentDialog({
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-3.5 py-4">
+            {wholePayableNotice(row) && (
+              <Alert>
+                <AlertDescription>{wholePayableNotice(row)}</AlertDescription>
+              </Alert>
+            )}
             <p className="text-sm">
               Pendente: <strong>{brl(row.pending)}</strong> de {brl(row.amount)}.
               {due !== row.pending && (
@@ -692,6 +714,8 @@ export function BatchPaymentDialog({
   const [fileError, setFileError] = useState<string | null>(null);
   const skipped = rows.length - payable.length;
   const total = payable.reduce((sum, row) => sum + Number(row.pending), 0);
+  // a lista procurada por projeto mostra só a parte dele nessas contas; a baixa é da conta inteira (04/12/2026)
+  const parts = payable.filter((row) => row.projectPart).length;
   const companyNames = [...new Set(payable.map((row) => row.companyName))];
   const accounts = reference.bankAccounts.filter(
     (account) => reference.companies.find((c) => c.id === account.companyId)?.name === companyNames[0]
@@ -755,6 +779,14 @@ export function BatchPaymentDialog({
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-3.5 py-4">
+            {parts > 0 && !blocker && (
+              <Alert>
+                <AlertDescription>
+                  {parts === 1 ? "Uma conta tem" : `${parts} contas têm`} rateio entre projetos: a lista mostra só a parte do
+                  projeto procurado, mas a baixa é da conta inteira, pelo pendente dela.
+                </AlertDescription>
+              </Alert>
+            )}
             {skipped > 0 && !blocker && (
               <Alert>
                 <AlertDescription>{plural(skipped, "conta fica", "contas ficam")} de fora: provisão, Connect ou já paga.</AlertDescription>

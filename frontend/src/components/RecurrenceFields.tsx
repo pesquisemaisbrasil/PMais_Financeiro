@@ -117,7 +117,7 @@ export function RecurrenceFields({
     });
   }
 
-  // a data da linha não é mais a que o servidor simulou (a pessoa trocou, ou antecipou ou manteve)
+  // a data da linha não é mais a que o servidor simulou (a pessoa trocou ou antecipou)
   const changedByHand = (row: Occurrence) =>
     value.simulated?.find((simulated) => simulated.index === row.index)?.dueDate !== row.dueDate;
 
@@ -214,7 +214,7 @@ export function RecurrenceFields({
                         onChange={(event) => edit(row.index, { dueDate: event.target.value })}
                       />
                       {/* Como no campo Vencimento: a linha que caiu em fim de semana ou feriado avisa. A que o
-                          sistema já levou para o próximo dia útil diz isso e deixa antecipar ou manter; a que
+                          sistema já levou para o próximo dia útil diz isso e deixa antecipar; a que
                           a pessoa trocou à mão é conferida de novo. */}
                       {(row.movedFrom || changedByHand(row)) && (
                         <BusinessDayNotice
@@ -242,7 +242,7 @@ export function RecurrenceFields({
               {rows.length} {noun === "conta" ? "contas" : "títulos"}, de {formatDate(rows[0].dueDate)} a{" "}
               {formatDate(rows[rows.length - 1].dueDate)}, no total de{" "}
               {brl(occurrencesTotal(rows))}. Vencimento em fim de semana
-              ou feriado vai para o próximo dia útil; em cada linha dá para antecipar ou manter.
+              ou feriado vai para o próximo dia útil; em cada linha dá para antecipar.
             </p>
           )}
         </div>

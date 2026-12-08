@@ -23,10 +23,12 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { CompanyPicker } from "@/components/CompanyPicker";
+import { PageSizePicker } from "@/components/PageSizePicker";
 import { useScreenSearchParams, useTabMemoryKey } from "@/components/ScreenTabs";
 import { keepAllowedCompanies } from "@/lib/access";
 import { useAuth } from "@/lib/auth-context";
 import { readPreferredCompany } from "@/lib/preferred-company";
+import { readPageSize, savePageSize, type PageSize } from "@/lib/page-size";
 import { readTabMemory, remembered, rememberedDay, rememberedFilters, writeTabMemory } from "@/lib/tabs";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -307,6 +309,7 @@ function ReceivablesContent({
     () => rememberedSort(memory?.sort) ?? { column: "vencimento", descending: false }
   );
   const [page, setPage] = useState(typeof memory?.page === "number" && memory.page >= 1 ? memory.page : 1);
+  const [pageSize, setPageSize] = useState<PageSize>(() => readPageSize("contas-a-receber", user?.id));
 
   useEffect(() => {
     writeTabMemory(memoryKey, {
@@ -360,8 +363,9 @@ function ReceivablesContent({
       sort: sort.column,
       descending: sort.descending,
       page,
+      pageSize,
     }),
-    [mode, ref, rangeStart, rangeEnd, dateField, indicator, filters, search, sort, page],
+    [mode, ref, rangeStart, rangeEnd, dateField, indicator, filters, search, sort, page, pageSize],
   );
 
   const load = useCallback(async () => {
@@ -410,6 +414,11 @@ function ReceivablesContent({
   function resetPageAnd(action: () => void) {
     action();
     setPage(1);
+  }
+
+  function changePageSize(next: PageSize) {
+    savePageSize("contas-a-receber", user?.id, next);
+    resetPageAnd(() => setPageSize(next));
   }
 
   function changeMode(next: PeriodMode) {
@@ -584,6 +593,7 @@ function ReceivablesContent({
               </DropdownMenuContent>
             </DropdownMenu>
             <PrintButton load={() => printReceivables(query)} />
+            <PageSizePicker value={pageSize} onChange={changePageSize} noun="Títulos" all="Todos" />
             <SavedFilters
               screen="contas-a-receber"
               className="h-9 gap-2 bg-card font-normal"
@@ -776,6 +786,7 @@ function ReceivablesContent({
         <NewReceivableDialog
           reference={reference}
           today={data.today}
+          company={filters.company ?? ""}
           onClose={() => setCreating(false)}
           onDone={(receivable: ReceivableDetail, seriesCount?: number) => {
             setCreating(false);

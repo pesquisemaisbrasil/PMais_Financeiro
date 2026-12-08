@@ -41,7 +41,10 @@ export interface ValueCount {
 export interface Allocation {
   projectId: number;
   code: string;
+  // o valor do projeto no rateio (sobre o valor principal)
   amount: string;
+  // na lista: a parte do projeto no líquido, a que a linha e o relatório do projeto mostram (04/12/2026)
+  share?: string | null;
 }
 
 export type RecurrenceKind = "mensal" | "semanal" | "parcelado";
@@ -144,6 +147,42 @@ export function seriesLabel(series: SeriesInfo): string {
   return `${series.index}/${series.count}${series.estimated ? " · estimada" : ""}`;
 }
 
+export interface ProjectPart {
+  projectIds: number[];
+  amount: string;
+  paid: string;
+  pending: string;
+}
+
+/** As partes do rateio que a linha mostra: só as dos projetos procurados, quando a lista procura um projeto. */
+export function shownAllocations(row: Pick<PayableRow, "allocations" | "projectPart">): Allocation[] {
+  const focus = row.projectPart?.projectIds;
+  return focus ? row.allocations.filter((allocation) => focus.includes(allocation.projectId)) : row.allocations;
+}
+
+/**
+ * Na lista procurada por projeto, a linha da conta com rateio mostra só a parte do projeto, mas a baixa é da conta
+ * inteira (reunião de 04/12/2026): o aviso da janela de baixa. Null quando a linha mostra a conta inteira.
+ */
+export function wholePayableNotice(row: Pick<PayableRow, "allocations" | "projectPart" | "pending">): string | null {
+  if (!row.projectPart) return null;
+  const codes = shownAllocations(row)
+    .map((allocation) => `PRJ-${allocation.code}`)
+    .join(", ");
+  return (
+    `Conta com rateio entre ${row.allocations.length} projetos: a baixa é da conta inteira (${brl(row.pending)} pendente), ` +
+    `não só da parte do ${codes} (${brl(row.projectPart.pending)}).`
+  );
+}
+
+/**
+ * O mês da competência de uma conta nova pelo vencimento (reunião de 04/12/2026, Bruna: "a minha competência está
+ * sempre atrelada ao meu vencimento"). Null enquanto a data não está completa.
+ */
+export function competenceOf(dueDate: string): string | null {
+  return /^\d{4}-\d{2}-\d{2}$/.test(dueDate) ? dueDate.slice(0, 7) : null;
+}
+
 export interface PayableRow {
   id: number;
   type: string;
@@ -164,6 +203,11 @@ export interface PayableRow {
   grossAmount: string;
   paid: string;
   pending: string;
+  /**
+   * Conta com rateio na lista procurada por projeto (filtro Projeto ou busca com o número dele): a parte dos projetos
+   * procurados (reunião de 04/12/2026). Os outros valores da linha continuam os da conta inteira.
+   */
+  projectPart?: ProjectPart | null;
   docsLate: boolean;
   barcode: string | null;
   itemCount: number;
@@ -458,7 +502,7 @@ export interface Reference {
   taxRates: TaxRate[];
 }
 
-/** Percentual de um imposto retido que a conta a pagar nova já traz (19/11): "0.65" = 0,65%. */
+/** Percentual de um imposto retido que a conta a receber nova já traz (desde 08/12/2026): "0.65" = 0,65%. */
 export interface TaxRate {
   code: string;
   name: string;

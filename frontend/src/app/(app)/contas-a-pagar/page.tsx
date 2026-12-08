@@ -41,16 +41,19 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { CompanyPicker } from "@/components/CompanyPicker";
+import { PageSizePicker } from "@/components/PageSizePicker";
 import { useScreenSearchParams, useTabMemoryKey } from "@/components/ScreenTabs";
 import { keepAllowedCompanies, seesEveryCompany } from "@/lib/access";
 import { useAuth } from "@/lib/auth-context";
 import { readPreferredCompany } from "@/lib/preferred-company";
+import { readPageSize, savePageSize, type PageSize } from "@/lib/page-size";
 import { readTabMemory, remembered, rememberedDay, rememberedFilters, writeTabMemory } from "@/lib/tabs";
 import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   CARD,
   ErrorBox,
+  MONEY_COL,
   NUM,
   OriginTag,
   PageHeader,
@@ -64,6 +67,7 @@ import { IndicatorCard, type IndicatorTone } from "@/components/IndicatorCard";
 import { ItemsPanel } from "@/components/ItemsPanel";
 import { PeriodPicker } from "@/components/PeriodPicker";
 import { PrintButton } from "@/components/PrintButton";
+import { SortHead, useSort } from "@/components/RecordParts";
 import { SavedFilters } from "@/components/SavedFilters";
 import { MultiSearchSelect } from "@/components/MultiSearchSelect";
 import { SearchSelect } from "@/components/SearchSelect";
@@ -105,7 +109,9 @@ import {
   expenseCategories,
   seriesLabel,
   shiftRef,
+  shownAllocations,
   SHIFT_LABELS,
+  type Allocation,
   type DateField,
   type Indicator,
   type PayableDetail,
@@ -116,6 +122,7 @@ import {
   type SortColumn,
   type Tab,
 } from "@/lib/payables";
+import { arrange } from "@/lib/sort";
 import { cn } from "@/lib/utils";
 import {
   attachedMessage,
@@ -321,14 +328,16 @@ function PayeeCell({
       </span>
     </>
   );
-  // A seta fica na margem da célula: com ou sem ela, o texto começa no mesmo ponto da coluna.
+  // A seta fica na margem da célula: com ou sem ela, o texto começa no mesmo ponto da coluna. Ela abre os itens ou,
+  // na conta com rateio, a parte de cada projeto (reunião de 04/12/2026).
+  const what = row.itemCount > 0 ? "os itens" : isSplit(row) ? "o rateio" : null;
   return (
     <div className="min-w-[160px]">
-      {row.itemCount > 0 && (
+      {what && (
         <span className="absolute left-2 top-2">
           <IconButton
             icon={open ? ChevronDown : ChevronRight}
-            label={open ? "Esconder os itens" : "Mostrar os itens"}
+            label={open ? `Esconder ${what}` : `Mostrar ${what}`}
             expanded={open}
             onClick={onToggle}
           />
@@ -339,19 +348,32 @@ function PayeeCell({
   );
 }
 
+/** Conta com rateio: o valor dividido entre projetos, num pagamento só. A seta da linha abre a parte de cada um. */
+function isSplit(row: PayableRow): boolean {
+  return row.allocations.length > 1;
+}
+
 function ProjectCell({ row }: { row: PayableRow }) {
   if (!row.allocations.length) return <span className="text-muted-foreground">—</span>;
-  if (row.allocations.length > 3) {
+  // Lista procurada por projeto: a conta com rateio mostra só o projeto procurado (reunião de 04/12/2026).
+  const shown = shownAllocations(row);
+  const note = row.projectPart ? (
+    <span className="block text-xs font-normal text-muted-foreground">
+      rateio entre {row.allocations.length} projetos
+    </span>
+  ) : null;
+  if (shown.length > 3) {
     return (
-      <span title={row.allocations.map((a) => `PRJ-${a.code}: ${brl(a.amount)}`).join(", ")}>
-        {row.allocations.length} projetos
+      <span title={shown.map((a) => `PRJ-${a.code}: ${brl(a.amount)}`).join(", ")}>
+        {shown.length} projetos
+        {note}
       </span>
     );
   }
   // Cada código é uma peça só: a linha pode quebrar entre dois projetos, nunca no meio de "PRJ-1804".
   return (
     <span className="font-semibold text-brand-azul-deep">
-      {row.allocations.map((a, index) => (
+      {shown.map((a, index) => (
         <Fragment key={a.projectId}>
           {index > 0 && ", "}
           <Link
@@ -364,7 +386,60 @@ function ProjectCell({ row }: { row: PayableRow }) {
           </Link>
         </Fragment>
       ))}
+      {note}
     </span>
+  );
+}
+
+type SplitColumn = "projeto" | "valor";
+
+/**
+ * A parte de cada projeto da conta com rateio, embaixo da linha (reunião de 04/12/2026). Mostra todos os projetos,
+ * com o procurado em destaque, e o valor de cada um no líquido, o mesmo da linha e do relatório do projeto.
+ */
+function SplitPanel({ row, reference }: { row: PayableRow; reference: Reference | null }) {
+  const [sort, changeSort] = useSort<SplitColumn>();
+  const searched = new Set(row.projectPart?.projectIds ?? []);
+  const title = (projectId: number) => reference?.projects.find((project) => project.id === projectId)?.title;
+  const share = (allocation: Allocation) => Number(allocation.share ?? allocation.amount);
+  const value = (allocation: Allocation, column: SplitColumn) =>
+    column === "valor" ? share(allocation) : allocation.code.padStart(12, "0");
+  return (
+    <div className="flex flex-col gap-2 text-[13px]">
+      <p className="text-xs text-muted-foreground">
+        {row.projectPart
+          ? `A conta inteira é de ${brl(row.amount)}, rateada entre ${row.allocations.length} projetos, e é paga de uma vez: a baixa é da conta inteira. Em destaque, o projeto procurado.`
+          : `Um pagamento só de ${brl(row.amount)}, rateado entre ${row.allocations.length} projetos.`}
+      </p>
+      <div className="max-w-xl rounded-xl border border-border bg-card">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <SortHead label="Projeto" column="projeto" sort={sort} onSort={changeSort} />
+              <SortHead label="Parte no valor" column="valor" sort={sort} onSort={changeSort} numeric className={MONEY_COL} />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {arrange(row.allocations, sort, value).map((allocation) => (
+              <TableRow key={allocation.projectId} className={cn(searched.has(allocation.projectId) && "bg-brand-azul-deep/5")}>
+                <TableCell className={cn(TD, "font-medium text-brand-cinza-escuro")}>
+                  <Link href={projectReportHref(allocation.code)} className="hover:underline" title="Abrir o relatório do projeto">
+                    PRJ-{allocation.code}
+                  </Link>
+                  {title(allocation.projectId) && <span className="text-muted-foreground"> · {title(allocation.projectId)}</span>}
+                  {searched.has(allocation.projectId) && (
+                    <span className="ml-2">
+                      <Tag color="azul">procurado</Tag>
+                    </span>
+                  )}
+                </TableCell>
+                <TableCell className={cn(TD, NUM)}>{brl(share(allocation))}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+    </div>
   );
 }
 
@@ -375,6 +450,8 @@ function DocumentCell({ row }: { row: PayableRow }) {
 
 function Cell({ row, column, open, onToggle }: { row: PayableRow; column: string; open: boolean; onToggle: () => void }) {
   const numeric = cn(TD, NUM);
+  // a conta com rateio na lista procurada por projeto mostra a parte dele (a baixa continua sendo da conta inteira)
+  const part = row.projectPart ?? row;
   switch (column) {
     case "vencimento":
       return <TableCell className={TD}>{formatDate(row.dueDate)}</TableCell>;
@@ -414,12 +491,33 @@ function Cell({ row, column, open, onToggle }: { row: PayableRow; column: string
         </TableCell>
       );
     case "valor":
-      return <TableCell className={numeric}>{brl(row.amount)}</TableCell>;
+      return (
+        <TableCell className={numeric}>
+          {brl(part.amount)}
+          <OfWhole row={row} whole={row.amount} />
+        </TableCell>
+      );
     case "pago":
-      return <TableCell className={cn(numeric, "text-[#047857]")}>{Number(row.paid) ? brl(row.paid) : "—"}</TableCell>;
+      return (
+        <TableCell className={cn(numeric, "text-[#047857]")}>
+          {Number(part.paid) ? brl(part.paid) : "—"}
+          <OfWhole row={row} whole={row.paid} />
+        </TableCell>
+      );
     default:
-      return <TableCell className={cn(numeric, "font-bold")}>{Number(row.pending) ? brl(row.pending) : "—"}</TableCell>;
+      return (
+        <TableCell className={cn(numeric, "font-bold")}>
+          {Number(part.pending) ? brl(part.pending) : "—"}
+          <OfWhole row={row} whole={row.pending} />
+        </TableCell>
+      );
   }
+}
+
+/** Embaixo da parte do projeto procurado, o valor da conta inteira: a baixa é dela, não só da parte. */
+function OfWhole({ row, whole }: { row: PayableRow; whole: string }) {
+  if (!row.projectPart) return null;
+  return <span className="block text-xs font-normal text-muted-foreground">de {brl(whole)}</span>;
 }
 
 /** A ordem lembrada, se a coluna ainda ordenar. */
@@ -471,10 +569,13 @@ function PayablesContent({ linkedSearch }: { linkedSearch: string }) {
     () => rememberedSort(memory?.sort) ?? { column: "vencimento", descending: false }
   );
   const [page, setPage] = useState(typeof memory?.page === "number" && memory.page >= 1 ? memory.page : 1);
+  const [pageSize, setPageSize] = useState<PageSize>(() => readPageSize("contas-a-pagar", user?.id));
   const [columns, setColumns] = useState(DEFAULT_COLUMNS);
   const [density, setDensity] = useState<Density>("comfortable");
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [opened, setOpened] = useState<Record<number, PayableDetail>>({});
+  // contas com rateio abertas: a parte de cada projeto embaixo da linha
+  const [splitOpen, setSplitOpen] = useState<Set<number>>(new Set());
 
   const [data, setData] = useState<PayableList | null>(null);
   const [reference, setReference] = useState<Reference | null>(null);
@@ -528,8 +629,9 @@ function PayablesContent({ linkedSearch }: { linkedSearch: string }) {
       sort: sort.column,
       descending: sort.descending,
       page,
+      pageSize,
     }),
-    [mode, ref, rangeStart, rangeEnd, dateField, indicator, tab, filters, search, sort, page]
+    [mode, ref, rangeStart, rangeEnd, dateField, indicator, tab, filters, search, sort, page, pageSize]
   );
 
   useEffect(() => {
@@ -666,6 +768,14 @@ function PayablesContent({ linkedSearch }: { linkedSearch: string }) {
   }
 
   async function toggleItems(row: PayableRow) {
+    if (!row.itemCount && isSplit(row)) {
+      setSplitOpen((current) => {
+        const next = new Set(current);
+        if (!next.delete(row.id)) next.add(row.id);
+        return next;
+      });
+      return;
+    }
     if (opened[row.id]) {
       setOpened((current) => {
         const next = { ...current };
@@ -685,6 +795,11 @@ function PayablesContent({ linkedSearch }: { linkedSearch: string }) {
   function changePage(next: number) {
     setPage(next);
     setSelected(new Set());
+  }
+
+  function changePageSize(next: PageSize) {
+    savePageSize("contas-a-pagar", user?.id, next);
+    resetPageAnd(() => setPageSize(next));
   }
 
   function changeSort(column: SortColumn) {
@@ -878,6 +993,7 @@ function PayablesContent({ linkedSearch }: { linkedSearch: string }) {
               <Columns3 size={16} />
               Colunas
             </Button>
+            <PageSizePicker value={pageSize} onChange={changePageSize} />
             <SavedFilters
               screen="contas-a-pagar"
               className="h-9 gap-2 bg-card font-normal"
@@ -1077,7 +1193,7 @@ function PayablesContent({ linkedSearch }: { linkedSearch: string }) {
                             key={column.id}
                             row={row}
                             column={column.id}
-                            open={Boolean(detail)}
+                            open={Boolean(detail) || splitOpen.has(row.id)}
                             onToggle={() => toggleItems(row)}
                           />
                         ))}
@@ -1151,6 +1267,13 @@ function PayablesContent({ linkedSearch }: { linkedSearch: string }) {
                           </TableCell>
                         </TableRow>
                       )}
+                      {!detail && splitOpen.has(row.id) && isSplit(row) && (
+                        <TableRow className="hover:bg-transparent">
+                          <TableCell colSpan={visibleColumns.length + 2} className="bg-muted/60 p-4 whitespace-normal">
+                            <SplitPanel row={row} reference={reference} />
+                          </TableCell>
+                        </TableRow>
+                      )}
                     </Fragment>
                   );
                 })}
@@ -1204,6 +1327,7 @@ function PayablesContent({ linkedSearch }: { linkedSearch: string }) {
         <NewPayableDialog
           reference={reference}
           today={data.today}
+          company={filters.company ?? ""}
           onClose={() => setCreating(false)}
           onDone={(payable, seriesCount) => {
             setCreating(false);
