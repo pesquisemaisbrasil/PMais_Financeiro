@@ -356,3 +356,28 @@ def request_password_reset(db: Session, email: str) -> None:
     )
     # sem e-mail nem IP: não conta como tentativa errada de login
     record_login_event(db, user_id=user.id, success=False, reason=RESET_REQUEST)
+
+
+# o bastante para todos os passeios das telas, com folga
+MAX_TOURS_SEEN = 50
+
+
+class TooManyTours(Exception):
+    """A lista de passeios vistos da pessoa já está cheia."""
+
+
+def mark_tour_seen(db: Session, user: User, tour: str) -> User:
+    """Passeio visto (09/12/2026): ele não abre mais sozinho para a pessoa, em nenhum computador.
+    Quem já viu todos ("*") e o passeio já marcado não mudam nada."""
+    db.refresh(user, with_for_update=True)
+    seen = user.toursSeen
+    if "*" in seen or tour in seen:
+        db.rollback()
+        return user
+    if len(seen) >= MAX_TOURS_SEEN:
+        db.rollback()
+        raise TooManyTours
+    user.toursSeenText = ",".join([*seen, tour])
+    db.commit()
+    db.refresh(user)
+    return user

@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Column, DateTime, Integer, String, false, func
+from sqlalchemy import Boolean, Column, DateTime, Integer, String, Text, false, func
 
 from db.connection import Base
 
@@ -22,6 +22,9 @@ class User(Base):
     )
     # as empresas que a pessoa vê, separadas por vírgula; nulo = todas (core/company_scope)
     companyAccessText = Column("companyAccess", String(1000), nullable=True)
+    # os passeios já vistos (ProductTour), separados por vírgula: "geral" e o endereço da tela;
+    # "*" é todos (quem já usava o sistema em 09/12/2026). Quem é cadastrado começa sem nenhum.
+    toursSeenText = Column("toursSeen", Text, nullable=False, default="", server_default="")
     # active | inactive
     status = Column(String(20), nullable=False, default="active", index=True)
     # AES-256-GCM (core/crypto.py), nunca em claro. Já existe durante o cadastro, mas o
@@ -52,3 +55,7 @@ class User(Base):
     @property
     def blockedScreens(self) -> list[str]:
         return [screen for screen in (self.blockedScreensText or "").split(",") if screen]
+
+    @property
+    def toursSeen(self) -> list[str]:
+        return [tour for tour in (self.toursSeenText or "").split(",") if tour]
