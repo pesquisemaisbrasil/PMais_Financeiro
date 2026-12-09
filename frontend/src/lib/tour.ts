@@ -1,7 +1,13 @@
-/** Passeios do sistema: os passos, o texto e o "já vi" guardado no navegador. */
+/** Passeios do sistema: os passos, o texto e o "já vi" de cada pessoa, que vem do servidor. */
 
-/** Guarda que este navegador já viu (ou fechou) o passeio geral: ele só abre sozinho uma vez. */
-export const TOUR_SEEN_KEY = "financeiro:passeio-visto";
+/**
+ * Navegador em que nenhum passeio abre sozinho; o botão continua mostrando. Os testes E2E nascem com ela,
+ * senão o passeio cobriria a tela de todo teste.
+ */
+export const TOUR_AUTO_OFF_KEY = "financeiro:passeio-sem-abrir-sozinho";
+
+/** O passeio geral, do menu, no "já vi". */
+export const GENERAL_TOUR = "geral";
 
 export interface TourStep {
   /** O `data-tour` do elemento destacado; sem ele, o balão fica no meio da tela. */
@@ -10,7 +16,7 @@ export interface TourStep {
   text: string;
 }
 
-/** O passeio geral: o menu e o que cada parte faz. Abre sozinho na primeira visita ao Início. */
+/** O passeio geral: o menu e o que cada parte faz. Abre sozinho no primeiro acesso de cada pessoa. */
 export const TOUR_STEPS: TourStep[] = [
   {
     target: null,
@@ -50,15 +56,73 @@ export const TOUR_STEPS: TourStep[] = [
   {
     target: "passeio",
     title: "Ver o passeio de novo",
-    text: "Quando quiser rever, é só clicar aqui. Em cada tela, este botão mostra o passeio daquela tela.",
+    text: "Com uma tela aberta, clique aqui para ver o passeio dela. No Início, este botão mostra este passeio de novo.",
   },
 ];
 
 /**
  * O passeio de cada tela, pelo endereço dela. O primeiro passo é sempre o cabeçalho (`tela`), e os
- * demais destacam o que a pessoa vê e usa ali. Tela sem passeio próprio mostra o geral.
+ * demais destacam o que a pessoa vê e usa ali. Abre sozinho na primeira vez que cada pessoa abre a tela.
  */
 export const SCREEN_TOURS: Record<string, TourStep[]> = {
+  "/incentivos": [
+    {
+      target: "tela",
+      title: "Incentivos",
+      text: "Cada data de pagamento dos incentivos, com as pessoas e a situação. Carregar incentivos traz os incentivos de um projeto de uma vez. Quem paga e dá a baixa continua sendo o Contas a pagar.",
+    },
+    {
+      target: "indicadores",
+      title: "Cartões de resumo",
+      text: "Vencidos, vencem hoje, a vencer e pagos. Clique num cartão para ver só aquelas datas; clique de novo para ver todas.",
+    },
+    {
+      target: "barra",
+      title: "O período",
+      text: "Escolha o período por dia, semana, mês ou ano, ande com as setas ou clique na data para marcar o início e o fim.",
+    },
+    {
+      target: "lista",
+      title: "As datas de pagamento",
+      text: "Cada linha é uma data de pagamento de um projeto, com o total e a situação. Abra a linha para ver as pessoas daquela data.",
+    },
+  ],
+  "/acessos": [
+    {
+      target: "tela",
+      title: "Acessos",
+      text: "O Financeiro só abre nos computadores liberados. O primeiro computador de cada pessoa é liberado sozinho; os outros chegam aqui como pedido, e ninguém libera o próprio computador.",
+    },
+    {
+      target: "lista",
+      title: "Computadores e pessoas",
+      text: "Pedidos, Liberados e Recusados e revogados mostram os computadores, com Liberar, Recusar e Revogar. Em Pessoas e telas ficam o nível de cada pessoa, as telas bloqueadas, as empresas que ela vê, a senha provisória; o super admin também cadastra pessoas.",
+    },
+  ],
+  "/demandas": [
+    {
+      target: "tela",
+      title: "Demandas",
+      text: "Os pedidos de mudança que a equipe abriu pelo menu, em Abrir demanda. Só o super admin vê esta tela.",
+    },
+    {
+      target: "lista",
+      title: "A lista de demandas",
+      text: "Cada linha diz quando a demanda foi aberta, o tipo, o que foi pedido, a tela e quem abriu. Baixar traz o anexo, e Concluir marca a demanda como feita.",
+    },
+  ],
+  "/solicitacoes": [
+    {
+      target: "tela",
+      title: "Solicitações",
+      text: "O que a equipe mandou pelo botão Enviar solicitação, da mais nova para a mais antiga. A tela pede a chave de acesso do desenvolvimento.",
+    },
+    {
+      target: "lista",
+      title: "A lista de solicitações",
+      text: "Cada linha traz quando chegou, o tipo, a descrição, a tela e quem mandou. Ver imagem mostra o print que veio junto.",
+    },
+  ],
   "/contas-a-pagar": [
     {
       target: "tela",
@@ -300,10 +364,20 @@ export const SCREEN_TOURS: Record<string, TourStep[]> = {
   ],
 };
 
-/** O passeio da tela em que a pessoa está. O endereço pode vir com barra no fim (site exportado). */
+/** O endereço sem a barra do fim (site exportado). */
+function cleanPath(pathname: string | null | undefined): string {
+  return pathname && pathname.length > 1 ? pathname.replace(/\/+$/, "") : "/";
+}
+
+/** O passeio da tela em que a pessoa está. Tela sem passeio próprio (e o Início) mostra o geral. */
 export function tourFor(pathname: string | null | undefined): TourStep[] {
-  const path = pathname && pathname.length > 1 ? pathname.replace(/\/+$/, "") : "/";
-  return SCREEN_TOURS[path] ?? TOUR_STEPS;
+  return SCREEN_TOURS[cleanPath(pathname)] ?? TOUR_STEPS;
+}
+
+/** O nome do passeio no "já vi": o endereço da tela, ou o geral. */
+export function tourKey(pathname: string | null | undefined): string {
+  const path = cleanPath(pathname);
+  return path in SCREEN_TOURS ? path : GENERAL_TOUR;
 }
 
 /** O endereço do elemento destacado na tela. */
@@ -316,19 +390,27 @@ export function availableSteps(exists: (selector: string) => boolean, steps: Tou
   return steps.filter((step) => step.target === null || exists(tourSelector(step.target)));
 }
 
-/** Sem armazenamento (navegação privada), o passeio não abre sozinho: só pelo botão. */
-export function tourSeen(): boolean {
-  try {
-    return localStorage.getItem(TOUR_SEEN_KEY) === "1";
-  } catch {
-    return true;
-  }
+/**
+ * Sozinho, o passeio só abre com algo além do cabeçalho: "Tela não liberada", o pedido de chave e a lista
+ * ainda carregando mostram só o cabeçalho, e o passeio fica para a próxima visita.
+ */
+export function worthAutoOpening(steps: TourStep[]): boolean {
+  return steps.some((step) => step.target !== null && step.target !== "tela");
 }
 
-export function markTourSeen(): void {
+/**
+ * O "já vi" fica no servidor, junto da pessoa (09/12): vale em qualquer computador. "*" é todos, o de quem
+ * já usava o sistema antes do passeio abrir sozinho. Sem a lista (servidor antigo), nada abre sozinho.
+ */
+export function tourSeen(seen: readonly string[] | undefined, key: string): boolean {
+  return !seen || seen.includes("*") || seen.includes(key);
+}
+
+/** Este navegador não abre passeio sozinho (sem armazenamento, também não). */
+export function autoTourOff(): boolean {
   try {
-    localStorage.setItem(TOUR_SEEN_KEY, "1");
+    return localStorage.getItem(TOUR_AUTO_OFF_KEY) === "1";
   } catch {
-    // sem armazenamento, o passeio só não lembra que já foi visto
+    return true;
   }
 }
