@@ -31,3 +31,16 @@ O Bruno pediu que o botão **Conhecer o sistema** valha também para cada tela. 
 - **Só o passeio geral abre sozinho e marca "já visto".** O de cada tela só abre pelo botão: abrir sozinho em toda tela atrapalharia quem usa o sistema todo dia.
 - **Telas com passeio:** Contas a pagar, Contas a receber, Conferência bancária, Divergências, Cadastros, Relatório do projeto e Incentivos. Tela nova entra em `SCREEN_TOURS` com o seu `data-tour`; o Vitest confere que todo passeio começa pelo cabeçalho e não repete elemento, e o E2E abre o de cada tela e anda até o fim.
 - O último passo do passeio geral diz que, em cada tela, o botão mostra o passeio daquela tela.
+
+## Ajuste de 09/12/2026: abre sozinho só para quem é novo, e o "já vi" fica no servidor
+
+O Bruno pediu que o Conhecer o sistema abra no primeiro acesso de cada usuário e se estenda a cada tela, conforme a pessoa abre as telas. Em seguida, corrigiu: **só no primeiro acesso de usuários novos**. O que ficou decidido:
+
+- **Quem é novo vê o passeio geral no primeiro acesso, e o de cada tela na primeira vez que abre a tela.** Se as duas estão por ver, o geral vem antes e o da tela logo depois. Isto substitui o "só o geral abre sozinho" de 13/11.
+- **O "já vi" fica no usuário, no servidor** (`users.toursSeen`, migration `f2a4c6e8b0d3`), e não mais no navegador. Assim vale uma vez por pessoa em qualquer computador, e quem entra depois no mesmo computador também vê o seu. O passeio é marcado como visto ao abrir (`POST /auth/me/tours`), como antes.
+- **Quem já usava o sistema não vê nada abrir:** a migration marca `*` (já viu todos) em quem já entrou alguma vez (`lastSignedInAt`). Quem foi cadastrado e ainda não entrou, e quem é cadastrado depois, começa sem nenhum.
+- **Telas com passeio:** as de 13/11 mais Acessos, Demandas e Solicitações. O botão continua mostrando o passeio da tela aberta a qualquer hora.
+- **Nos testes**, todo navegador nasce com a marca `financeiro:passeio-sem-abrir-sozinho` (`storageState` do Playwright), que desliga só o abrir sozinho; o teste do passeio apaga a marca.
+- **Sozinho, só com a tela pronta:** o passeio da tela abre sozinho (e é marcado) só se houver algum passo além do cabeçalho. "Tela não liberada", o pedido de chave das Solicitações e a lista ainda carregando não contam: o passeio abre na próxima visita.
+- Sem a lista no servidor (versão antiga da API), nada abre sozinho. Sem rede na hora de marcar, o passeio pode abrir sozinho mais uma vez.
+- **Na demonstração**, as contas nascem sem passeio visto a cada banco novo: quem entra vê o passeio uma vez por conta. O teste da demonstração usa a mesma marca que desliga o abrir sozinho.
