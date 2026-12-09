@@ -20,7 +20,7 @@ import { DemoResetButton } from "@/components/Demo";
 import { useAuth } from "@/lib/auth-context";
 import { DEMO, DEV_EMAIL } from "@/lib/demo/client";
 import { publicAsset } from "@/lib/basePath";
-import { NAV, isActive } from "@/lib/nav";
+import { NAV, groupOpen, isActive } from "@/lib/nav";
 import { PAYABLES_CHANGED } from "@/lib/payables";
 import { cn } from "@/lib/utils";
 
@@ -209,8 +209,8 @@ export function Sidebar() {
             (!entry.adminOnly || (!DEMO && isAdmin(user.role))) &&
             (!entry.superOnly || (!DEMO && isSuperAdmin(user.role))) &&
             (!entry.href || screenAllowed(user, entry.href)) &&
-            // grupo com todas as telas bloqueadas some inteiro
-            (!entry.children || entry.children.some((leaf) => !leaf.href || screenAllowed(user, leaf.href)))
+            // grupo com todas as telas bloqueadas some inteiro, mesmo com itens "Em breve"
+            groupOpen(entry, (href) => screenAllowed(user, href))
         ).map((entry) => {
           const Icon = entry.icon;
           if (!entry.children) {
