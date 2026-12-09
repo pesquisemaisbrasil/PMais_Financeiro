@@ -523,7 +523,7 @@ Q4 decidida pelo PO em 01/12; quem pode desfazer é a Q71 (Vivi), com regra prov
 
 ## Pedidos da reunião de 04/12: rateio, Todas por página e impostos no a receber (08/12/2026)
 
-Pedidos da Bruna e da Camila na reunião de 04/12 ([registro](../transcricoes/2026-12-04-revisao-e-testes-do-financeiro.md)), a partir da fala sobre a tela de aprovação do Connect. A Conferência do Connect (R1) vem na próxima entrega.
+Pedidos da Bruna e da Camila na reunião de 04/12 ([registro](../transcricoes/2026-12-04-revisao-e-testes-do-financeiro.md)), a partir da fala sobre a tela de aprovação do Connect. A Conferência do Connect (R1) saiu na entrega seguinte ([08/12](#conferência-do-connect-08122026), PR #28).
 - **Rateio numa linha só** (R10): a conta com rateio tem a seta **Mostrar o rateio**, que abre a parte de cada projeto no valor líquido. Procurando um projeto (filtro Projeto ou busca pelo número), a linha mostra só a parte dele, com "de R$ X" embaixo, e os totais, os indicadores, a exportação e a impressão somam as partes. A baixa continua da conta inteira, e a janela de baixa avisa. O total do projeto é o do filtro Projeto (a busca também acha pelo valor e pelo texto). Contas lançadas separadas nunca se juntam ([contas-a-pagar](../specs/contas-a-pagar.md), Ajustes de 08/12);
 - **a parte do projeto fecha na linha:** pago + pendente = valor da parte, e o Relatório do projeto usa a mesma conta ([relatorios-e-analises](../specs/relatorios-e-analises.md), Ajuste de 08/12);
 - **12, 50, 100 ou Todas por página** em Contas a pagar e a receber (R8), lembrado no navegador para cada pessoa;
