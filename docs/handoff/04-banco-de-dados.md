@@ -291,6 +291,10 @@ Convenção: colunas camelCase, FKs locais snake `*_id`, ids do Connect `connect
 | `paidOn` | Date, nullable | data do Pix que pagou |
 | `connectUpdatedAt` | DateTime(tz) | ignorar evento mais velho que o já aplicado |
 | `syncedAt` | DateTime(tz) | |
+| `approved_amount` | Numeric(10,2), nullable | valor aprovado na **Conferência do Connect** (08/12/2026, migration `e3f5a7c9b1d4`). O item entra na conta Do Connect só quando ele e `approved_due` batem com `amount` e `dueOn` (`connect_payroll.approved`); mudou no Connect, volta a esperar |
+| `approved_due` | Date, nullable | vencimento aprovado |
+| `approved_at` | DateTime(tz), nullable | quando foi aprovado; nulo = esperando a conferência |
+| `approved_by_id` | FK `users.id`, `RESTRICT`, nullable | quem aprovou (o histórico da conta também diz). Nulo nos itens que a migration deu como aprovados por já estarem numa conta viva |
 
 **`receipt_batches`**: igual ao Connect, trocando FKs de projeto e usuário.
 

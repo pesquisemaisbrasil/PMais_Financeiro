@@ -16,7 +16,7 @@ Este guia é o roteiro do dia: o que conferir antes, a ordem de ligar, como acom
 
 Pode ser feito dias antes. Nada aqui paga nem muda o Connect.
 
-1. **Versão no servidor** com a fase 5: `make status` mostra o commit da `development` e `make logs SERVICO=api` não tem erro de subida. Se faltar, `make atualizar`.
+1. **Versão no servidor** com a Conferência do Connect (desde 08/12; sem ela, ligar a folha cria as contas Do Connect sem aprovação): `make status` mostra o commit da `development` e `make logs SERVICO=api` não tem erro de subida. Se faltar, `make atualizar`.
 2. **Leitura verde:** `make conferir-connect` termina com "Tudo certo".
 3. **Projetos:** `CONNECT_PROJECTS_SYNC_SECONDS=60` ligado, e os projetos que vão ser pagos estão completos em **Cadastros → Projetos** (unidade e centro de custo). Projeto sem cadastro completo não entra na folha.
 4. **Eventos:** webhook cadastrado no Connect (`webhook-set`), `CONNECT_WEBHOOK_SECRET` e `CONNECT_FEED_SECONDS=300` no `deploy/.env`. Para conferir, `make chamadas-connect` mostra a linha `entrada  POST  /integrations/v1/connect-events  204`. Se aparecer `401`, ou o segredo daqui não bate com o do Connect, ou o relógio de um dos servidores está mais de 5 minutos fora (o aviso traz a hora em que saiu). Confira o relógio (`date` nos dois) antes de trocar o segredo.
@@ -26,6 +26,7 @@ Pode ser feito dias antes. Nada aqui paga nem muda o Connect.
    - **Q79:** adiantamento na transição para a folha do Connect;
    - **Q71:** quem pode desfazer baixa;
    - **Q83:** segunda planilha da mesma conta.
+   - **Q90:** baixa pelos comprovantes de um item que ainda espera a Conferência do Connect (desde 08/12).
 6. **Dia de corte** combinado com a Vivi: vai no `CONNECT_PAYROLL_FROM`. Só entra na folha daqui o que o Connect lançou a partir desse dia.
 7. **Backup:** `make backup` no dia, antes de mudar qualquer coisa.
 
@@ -60,11 +61,11 @@ Enquanto os dois estão ligados, o mesmo Pix não paga duas vezes:
    Depois, `make subir`. O que cada uma faz:
    - `CONNECT_WRITES_ENABLED`: destrava a baixa, o desfazer baixa e a planilha com a chave Pix completa;
    - `PAYMENT_DISPATCH_SECONDS`: reenvia sozinho o que ficou esperando o Connect;
-   - `CONNECT_PAYROLL_ENABLED` e `CONNECT_PAYROLL_FROM`: a folha do Connect vira conta a pagar "Do Connect" a partir do dia de corte.
+   - `CONNECT_PAYROLL_ENABLED` e `CONNECT_PAYROLL_FROM`: a folha do Connect, a partir do dia de corte, chega à **Conferência do Connect** e, aprovada lá, vira conta a pagar "Do Connect" (desde 08/12).
 3. **Conferir:**
    - `make conferir-connect` continua verde;
    - `make logs SERVICO=api` sem erro;
-   - em **Contas a pagar**, as contas Do Connect do dia de corte em diante aparecem nos minutos seguintes.
+   - em **Conferência do Connect**, os lançamentos do dia de corte em diante aparecem nos minutos seguintes; aprovado um deles, a conta Do Connect aparece em **Contas a pagar**.
 4. **Primeira baixa real, pequena (Vivi).** Planilha de pagamento de uma conta Do Connect, pagamento no banco, PDF do comprovante em **Comprovantes**, conferir e **Confirmar baixa**. Pronto quando:
    - a baixa aparece como "Baixa aplicada no Connect";
    - no Connect, as entrevistas dessa pessoa aparecem pagas;
