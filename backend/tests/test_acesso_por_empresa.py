@@ -206,6 +206,9 @@ def _sweep(client: TestClient, headers: dict[str, str], ids: dict[str, Any]) -> 
         "provider_name": ["google"],
         "cnpj": ["11222333000181"],
         "demand_id": [1],
+        # Conferência do Connect: só quem vê todas as empresas; a pessoa restrita leva 403
+        "connect_project_id": [12],
+        "due_on": [day.isoformat()],
     }
     common = {
         "mode": "tudo",

@@ -64,7 +64,7 @@ sudo ufw allow 'Nginx Full'                          # por nome: as portas 80 e 
 
 - **Pelo IP:** um **IP fixo** na rede (reservado no roteador) e as portas 8444 e 8443 livres. Trocar o IP depois é o `make trocar-endereco` (seção 5).
 - **Por nome:** o nginx e o certbot (`sudo apt install -y nginx certbot python3-certbot-nginx`, se o servidor ainda não tem) e **dois nomes no DNS**, pedidos à TI, apontando para o servidor: um para as telas e um para a API. Para o certbot, os nomes precisam ser públicos e a porta 80 alcançar o servidor pela internet, como no Connect; se forem só da rede interna, o certificado é outro, da empresa (seção 4). O Financeiro fica **aberto pela internet**, como o Connect: quem protege é o login, com senha, autenticador e computador liberado (Q64 em [perguntas-abertas](docs/planning/perguntas-abertas.md)).
-- **A pasta do repositório é do seu usuário,** não do root: o `make` grava o `deploy/.env` e os `backups/` nela, e o cron das 22h roda com o seu usuário. Clonou com `sudo`? `sudo chown -R "$USER": <pasta>`.
+- **A pasta do repositório é do seu usuário,** não do root: o `make` grava o `deploy/.env` e os `backups/` nela, e o cron das 12h30 e das 22h roda com o seu usuário. Clonou com `sudo`? `sudo chown -R "$USER": <pasta>`.
 - **Compose** 2.20 ou mais novo: confira com `docker compose version`.
 - **Internet** só para baixar as imagens, o `npm ci` e o `pip` no build, e para a consulta de CNPJ e de feriados (BrasilAPI). O Connect, se configurado, também.
 - **Disco:** pelo menos 10 GB livres.
@@ -92,7 +92,7 @@ Ele faz, em ordem, e para no primeiro erro:
 2. gera o `deploy/.env` (`make configurar`), se ainda não existe;
 3. sobe tudo e confere (`make subir`);
 4. põe o banco, os arquivos e as chaves do pacote (`make restaurar-local`);
-5. liga a atualização automática às 22h (`make agendar`) e, pelo IP, gera o certificado da equipe (`make certificado`); por nome, gera o arquivo do nginx (`make nginx`), com os comandos para ligá-lo.
+5. liga a atualização automática às 12h30 e às 22h (`make agendar`) e, pelo IP, gera o certificado da equipe (`make certificado`); por nome, gera o arquivo do nginx (`make nginx`), com os comandos para ligá-lo.
 
 Sem `PACOTE=`, ele usa o pacote mais novo de `backups/`. As contas de acesso são as do pacote, com as senhas e os autenticadores de lá: não precisa do `make admin`. Depois, siga a lista "Depois", abaixo; a atualização automática já fica ligada.
 
@@ -128,7 +128,7 @@ Depois:
 1. **Guarde o `deploy/.env` num cofre, fora do servidor.** Sem `ENCRYPTION_KEY`, `PIX_SECRET_KEY` e `FILES_MASTER_KEY`, os dados guardados não abrem. Ele nunca vai para o git.
 2. **Pelo IP:** instale o certificado em cada computador da equipe (seção 3). **Por nome:** ligue o nginx e o HTTPS (seção 4).
 3. **Abra as telas** (`https://<IP>:8444` ou `https://<DOMINIO>`) num computador da rede e entre com o administrador. O primeiro acesso de cada pessoa cadastra o autenticador (MFA). O primeiro computador de cada pessoa fica liberado sozinho; os outros viram pedido na tela **Acessos** para um administrador liberar (o super admin não passa por isso).
-4. **Ligue a atualização automática** (`make agendar`, seção 9). Ela faz o backup diário às 22h.
+4. **Ligue a atualização automática** (`make agendar`, seção 9). Ela faz o backup duas vezes por dia, às 12h30 e às 22h.
 5. Para ligar o **P+ Connect**, veja a seção 11.
 
 ## 3. Pelo IP: certificado nos computadores da equipe
@@ -187,13 +187,13 @@ Os navegadores liberados (tela **Acessos**) são por endereço: no endereço nov
 
 O `make backup` copia o banco (`backups/banco-<data>.dump`) e os arquivos (`backups/arquivos-<data>.tgz`) e anota a versão do código (`backups/versao-<data>.txt`). O `make atualizar` faz um antes de cada versão nova.
 
-Para um por dia, ligue a atualização automática (`make agendar`, seção 9): às 22h ela faz o backup, e também a versão nova, quando houver. Para só o backup, sem atualizar, ponha no `crontab -e` do usuário que roda o Financeiro:
+Para tê-los todo dia, ligue a atualização automática (`make agendar`, seção 9): às 12h30 e às 22h ela faz o backup, e também a versão nova, quando houver. São dois backups por dia: apague os antigos com mais frequência. Para só o backup, sem atualizar, ponha no `crontab -e` do usuário que roda o Financeiro:
 
 ```
 0 22 * * * cd /caminho/do/financeiro && make backup >> backups/backup.log 2>&1
 ```
 
-Não use as duas coisas juntas: seriam dois backups por noite.
+Não use as duas coisas juntas: seriam backups a mais.
 
 As cópias ficam em `backups/` no próprio servidor: **leve-as para fora dele** (outro disco ou cofre), longe do `deploy/.env`, e apague as antigas. Para onde vão e por quanto tempo, o DPO responde (Q51).
 
@@ -205,7 +205,7 @@ Quando a `development` tiver uma versão nova:
 make atualizar
 ```
 
-Ele faz backup, baixa a `development` (`git merge --ff-only`), gera as imagens novas, aplica as migrations (quando a API sobe) e confere. O endereço não muda, e o nginx (por nome) não é tocado. Recusa se alguém tiver mudado arquivos do repositório no servidor. Se a versão nova não subir, ele mostra o `make voltar` pronto para copiar.
+Ele para o Caddy e a API, faz backup, baixa a `development` (`git merge --ff-only`), gera as imagens novas, sobe tudo, aplica as migrations (quando a API sobe) e confere. O Financeiro fica fora do ar desde o backup até a versão nova subir (alguns minutos, o tempo de gerar as imagens): assim o backup guarda até o último lançamento, e voltar com ele não perde nada. Se parar antes da versão nova (sem rede, por exemplo), a API e o Caddy voltam como estavam. Se a versão nova não subir, o Financeiro fica fora do ar até o `make voltar`. O endereço não muda, e o nginx (por nome) não é tocado. Recusa se alguém tiver mudado arquivos do repositório no servidor. Se a versão nova não subir, ele mostra o `make voltar` pronto para copiar.
 
 ## 8. Se a versão nova der problema
 
@@ -217,26 +217,26 @@ Ele volta o código para a versão desse backup, **apaga o banco atual e põe o 
 
 Se o problema não for no banco (a versão nova só tem um defeito de tela, por exemplo), prefira esperar a correção e rodar `make atualizar` de novo: assim nada lançado se perde.
 
-## 9. Atualização automática, todo dia às 22h
+## 9. Atualização automática, todo dia às 12h30 e às 22h
 
 ```bash
-make agendar          # liga: todo dia às 22h (outra hora: make agendar HORA=21)
-make status           # mostra "Atualização automática: ligada, às 22h"
+make agendar          # liga: todo dia às 12h30 e às 22h (outros: make agendar HORARIOS="13:00 21:30")
+make status           # mostra "Atualização automática: ligada, às 12h30 e 22h"
 make desagendar       # desliga
 ```
 
-O `make agendar` põe uma linha no `crontab` do seu usuário, que roda o `deploy/atualizar-agendado.sh` ([ADR 0026](docs/architecture/adr/0026-banco-local-no-servidor-e-atualizacao-as-22h.md)). Toda noite:
+O `make agendar` põe no `crontab` do seu usuário uma linha por horário, que roda o `deploy/atualizar-agendado.sh` ([ADR 0026](docs/architecture/adr/0026-banco-local-no-servidor-e-atualizacao-as-22h.md)). Rodar de novo troca as linhas do Financeiro e deixa as outras: num servidor ligado antes das 12h30 (09/12/2026), rode `make agendar` uma vez para pôr o horário novo. A cada horário:
 
 - **sem versão nova na `development`:** só o backup do dia;
-- **com versão nova:** o `make atualizar` (backup, baixa a `development` e sobe);
-- **se a versão nova não subir:** volta sozinho à versão de antes, com o banco do backup daquela noite (o `make voltar`). Às 22h ninguém está lançando, então nada se perde. Na noite seguinte ele tenta de novo.
+- **com versão nova:** o `make atualizar` (para o Caddy e a API, faz o backup, baixa a `development`, gera as imagens e sobe). Às 12h30 a equipe fica sem o Financeiro por alguns minutos, só nos dias com versão nova;
+- **se a versão nova não subir:** volta sozinho à versão de antes, com o banco do backup que acabou de fazer (o `make voltar`). Como nada ficou no ar depois do backup, nada lançado se perde. No próximo horário ele tenta de novo.
 
-O log de cada noite fica em `backups/logs/atualizar-<data>.log`. Para achar o mais recente: `ls -t backups/logs/ | head -n 1`.
+O log de cada vez fica em `backups/logs/atualizar-<data>.log`. Para achar o mais recente: `ls -t backups/logs/ | head -n 1`.
 
 Antes de ligar:
 
 1. **Fuso de São Paulo:** o cron usa a hora da máquina. O `make verificar` avisa se o fuso for outro. Para acertar: `sudo timedatectl set-timezone America/Sao_Paulo`.
-2. **O git baixa sem pedir senha:** às 22h ninguém digita a senha do GitHub. Rode `git fetch origin development`. Se ele pedir usuário e senha, configure uma chave de acesso (deploy key do repositório, só leitura) antes de ligar. Sem ela, a atualização só faz o backup e o log diz "Não consegui baixar a development".
+2. **O git baixa sem pedir senha:** no horário do cron ninguém digita a senha do GitHub. Rode `git fetch origin development`. Se ele pedir usuário e senha, configure uma chave de acesso (deploy key do repositório, só leitura) antes de ligar. Sem ela, a atualização só faz o backup e o log diz "Não consegui baixar a development".
 3. **Ninguém muda arquivo do repositório no servidor.** Se alguém mudar, o `make atualizar` recusa e o log diz "Há mudança local".
 
 ## 10. Levar o banco local para o servidor
@@ -313,11 +313,11 @@ Em produção, a integração do Connect **só existe na rede Docker interna do 
 
 **Projetos do Connect em Cadastros:** depois do `make conferir-connect`, ponha `CONNECT_PROJECTS_SYNC_SECONDS=60` no `deploy/.env` (`make subir`). Daí em diante, o projeto criado ou editado no Connect entra sozinho em Cadastros → Projetos, **sem empresa** (04/12): a empresa é a da unidade que o financeiro escolhe ao completar o cadastro. Na primeira leitura entram todos os projetos do Connect (cerca de 1.400 em produção). Projeto daqui com o mesmo número e sem ligação não é tocado.
 
-**Folha do Connect em Contas a pagar** (`CONNECT_PAYROLL_ENABLED`, padrão `false`): deixe desligada até a virada, ou até a equipe parar de lançar a folha no sistema antigo. Ligada, a mesma busca transforma as entrevistas a pagar de cada projeto pronto (com unidade e centro de custo em Cadastros, e não encerrado) em contas "Do Connect"; o projeto que ainda espera o cadastro nem é lido no Connect, e entra na rodada seguinte à de completar o cadastro. Antes da virada elas não se pagam por aqui, e com a folha ainda vinda do relatório do sistema antigo a mesma folha apareceria duas vezes. Ao ligar, preencha também **`CONNECT_PAYROLL_FROM`** com o primeiro dia sem a folha no sistema antigo (AAAA-MM-DD): só entra o que o Connect lançou a partir dele, porque o que o sistema antigo já pagou continua "a pagar" no Connect até a virada. Sem essa data a folha não roda (o log diz "falta CONNECT_PAYROLL_FROM").
+**Folha do Connect em Contas a pagar** (`CONNECT_PAYROLL_ENABLED`, padrão `false`): deixe desligada até a virada, ou até a equipe parar de lançar a folha no sistema antigo. Ligada, a mesma busca leva as entrevistas a pagar de cada projeto pronto (com unidade e centro de custo em Cadastros, e não encerrado) à **Conferência do Connect**, e só o lançamento aprovado lá vira conta "Do Connect" (desde 08/12); desligada, a conferência também para; o projeto que ainda espera o cadastro nem é lido no Connect, e entra na rodada seguinte à de completar o cadastro. Antes da virada elas não se pagam por aqui, e com a folha ainda vinda do relatório do sistema antigo a mesma folha apareceria duas vezes. Ao ligar, preencha também **`CONNECT_PAYROLL_FROM`** com o primeiro dia sem a folha no sistema antigo (AAAA-MM-DD): só entra o que o Connect lançou a partir dele, porque o que o sistema antigo já pagou continua "a pagar" no Connect até a virada. Sem essa data a folha não roda (o log diz "falta CONNECT_PAYROLL_FROM").
 
 **Eventos do Connect** (fase 2, [ADR 0032](docs/architecture/adr/0032-eventos-do-connect-aviso-guardado-e-conferencia-em-divergencias.md)): o João cadastra no Connect o destino do webhook da conta (`create_service_client.py webhook-set --client-id financeiro-prod --url http://financeiro-prod-api:8000/integrations/v1/connect-events`). O segredo que ele mostra uma vez vai no `deploy/.env` como `CONNECT_WEBHOOK_SECRET`, junto com `CONNECT_FEED_SECONDS=300` (`make subir`). Daí em diante o aviso chega em segundos (com o webhook fora do ar, pelo feed em até 5 min), mas o que ele faz depende do resto: **antes da virada, com a folha desligada, ele só relê os projetos** (o aviso de entrevista e de adiantamento fica "ignorado"). A conta Do Connect atualizada pelo aviso e a conferência diária do espelho com o Connect (uma vez por dia e na subida, com a diferença em **Divergências**) só existem com `CONNECT_PAYROLL_ENABLED=true`, `CONNECT_PAYROLL_FROM` preenchido e `CONNECT_PROJECTS_SYNC_SECONDS>0`. Sem o segredo, o webhook responde 401 e só o feed funciona. Pelo endereço público da API, `/integrations/*` responde 404 (o Caddy): o webhook só é alcançado pela rede interna.
 
-Se a rede não existir, todo comando do `make` avisa "a rede ... do P+ Connect não existe" e o Financeiro sobe sem o Connect: a atualização das 22h não falha por isso.
+Se a rede não existir, todo comando do `make` avisa "a rede ... do P+ Connect não existe" e o Financeiro sobe sem o Connect: a atualização automática não falha por isso.
 
 ## Comandos
 
@@ -325,7 +325,7 @@ Se a rede não existir, todo comando do `make` avisa "a rede ... do P+ Connect n
 |---|---|
 | `make` | Lista os comandos |
 | `make verificar IP=...` (ou `DOMINIO=...`) | Confere programas, Docker, portas, firewall, disco, endereço e branch, sem mudar nada. Sem endereço, usa o do `deploy/.env` |
-| `make subir-projeto IP=... CONFIRMAR=sim` | Primeira vez, com o pacote do banco local em `backups/`: configura, sobe, põe o banco do pacote, liga as 22h e gera o certificado (pelo IP) ou o arquivo do nginx (por nome) (seção 2) |
+| `make subir-projeto IP=... CONFIRMAR=sim` | Primeira vez, com o pacote do banco local em `backups/`: configura, sobe, põe o banco do pacote, liga as 12h30 e 22h e gera o certificado (pelo IP) ou o arquivo do nginx (por nome) (seção 2) |
 | `make configurar IP=...` (ou `DOMINIO=...`) | Primeira vez: verifica e gera o `deploy/.env` com o endereço e chaves novas |
 | `make trocar-endereco IP=...` (ou `DOMINIO=...`) | Troca só o endereço, sem mexer em chaves, banco e arquivos, e sobe de novo (seção 5) |
 | `make subir` | Verifica o servidor, sobe tudo (e refaz o build do que mudou) e termina com o `make conferir`. Por partes: `make banco`, `make infra` (banco + cofre), `make backend`, `make frontend`, `make proxy` (o Caddy) |
@@ -335,14 +335,14 @@ Se a rede não existir, todo comando do `make` avisa "a rede ... do P+ Connect n
 | `make status` | A versão no ar (commit, data e branch), se a atualização automática está ligada e cada parte, se está saudável |
 | `make logs` / `make logs SERVICO=api` | Acompanha os logs (nunca têm dado pessoal: veja o inventário de dados) |
 | `make parar` | Para tudo sem apagar nada; `make subir` volta |
-| `make atualizar` | Backup, baixa a `development` e sobe a versão nova (seção 7) |
+| `make atualizar` | Para o Caddy e a API, faz backup, baixa a `development` e sobe a versão nova (seção 7) |
 | `make voltar ARQUIVO=backups/banco-....dump CONFIRMAR=sim` | Volta à versão do código desse backup **e ao banco dele** (seção 8) |
 | `make backup` | Backup na hora, em `backups/` (seção 6) |
 | `make restaurar-banco ARQUIVO=backups/banco-....dump CONFIRMAR=sim` | **Apaga** o banco e põe o do backup; a API sobe e aplica as migrations que faltarem |
 | `make restaurar-arquivos ARQUIVO=backups/arquivos-....tgz CONFIRMAR=sim` | **Apaga** os arquivos do cofre e põe os do backup |
 | `make conferir-pacote ARQUIVO=backups/local-...-banco.dump` | Confere o pacote do banco local sem mexer em nada: os 3 arquivos, as chaves e se o código tem a versão do banco |
 | `make restaurar-local ARQUIVO=backups/local-...-banco.dump CONFIRMAR=sim` | **Apaga** o banco e os arquivos e põe os do pacote da máquina do desenvolvimento, com as chaves dele (seção 10) |
-| `make agendar` / `make desagendar` | Liga ou desliga a atualização automática, todo dia às 22h (seção 9) |
+| `make agendar` / `make desagendar` | Liga ou desliga a atualização automática, todo dia às 12h30 e às 22h (seção 9) |
 | `make admin EMAIL=... NOME="..."` | Cria um administrador (pede a senha) |
 | `make conta EMAIL=... NOME="..." NIVEL=financeiro` | Cria uma conta da equipe (`financeiro`, o Usuário, ou `admin`) com senha inicial: pede a senha inicial no terminal, e a pessoa troca por uma só dela no primeiro acesso, antes do autenticador |
 | `make definir-nivel EMAIL=... NIVEL=...` | Troca o nível de uma conta: `financeiro` (usuário), `admin` ou `superadmin` |
@@ -375,8 +375,8 @@ Para um comando do Docker Compose à mão, use `bash deploy/compose.sh <comando>
 | `MODO no deploy/.env tem de ser ip ou nginx` | O `deploy/.env` é de antes dos dois modos ou foi editado à mão: rode `make trocar-endereco IP=...` (ou `DOMINIO=...`), que acerta as linhas do endereço |
 | Alguém esqueceu a senha | Pela tela: em **Acessos → Pessoas e telas**, o botão **Senha** na linha da pessoa gera a senha provisória (o pedido do login avisa no sino). A de super admin, e a de quem ninguém pode redefinir pela tela: `make redefinir-senha EMAIL=pessoa@pesquisemais.com.br` e passe a senha provisória à pessoa. Perdeu também o celular do autenticador: `bash deploy/compose.sh exec api python scripts/reset_mfa.py --email pessoa@pesquisemais.com.br`, e no próximo login ela cadastra de novo |
 | Alguém vê "Computador ainda não liberado" depois da senha e do código | É um computador (ou navegador) novo, ou a pessoa limpou os dados do navegador. Outro admin libera em **Acessos**. Sem outro admin: `make liberar-navegador EMAIL=pessoa@pesquisemais.com.br` libera o pedido mais recente dela ([ADR 0022](docs/architecture/adr/0022-navegador-liberado-por-cookie.md)) |
-| A atualização das 22h não rodou | `crontab -l` mostra a linha do Financeiro? Se não, `make agendar`. Se mostra, o log da noite em `backups/logs/` diz o motivo: sem acesso ao GitHub, mudança local nos arquivos ou outra atualização rodando |
-| O log da noite diz "A versão nova não subiu. Voltando..." | No ar ficou a versão de antes, com o banco do backup daquela noite. O erro está no log, acima dessa linha. Corrija na `development`: a próxima noite tenta de novo, ou rode `make atualizar` à mão |
+| A atualização automática não rodou | `crontab -l` mostra as linhas do Financeiro (12h30 e 22h)? Se não, `make agendar`. Se mostra, o log daquele horário em `backups/logs/` diz o motivo: sem acesso ao GitHub, mudança local nos arquivos ou outra atualização rodando |
+| O log diz "A versão nova não subiu. Voltando..." | No ar ficou a versão de antes, com o banco do backup daquele horário (nada lançado se perdeu: o Caddy e a API pararam antes do backup). O erro está no log, acima dessa linha. Corrija na `development`: o próximo horário tenta de novo, ou rode `make atualizar` à mão |
 | `make restaurar-local` diz "que este código ainda não tem" | O banco do pacote é de uma versão mais nova que o código do servidor: envie o código para a `development` e rode `make atualizar` antes |
 | `curl` no Windows falha com `CERT_TRUST_REVOCATION_STATUS_UNKNOWN` | O `curl` do Windows checa revogação, que a CA local não tem: use `--ssl-no-revoke`. Os navegadores não exigem isso |
 
@@ -404,7 +404,7 @@ Para um comando do Docker Compose à mão, use `bash deploy/compose.sh <comando>
 | `deploy/nginx/financeiro.conf` | Por nome: o modelo do arquivo do nginx (o `make nginx` preenche) |
 | `deploy/endereco.sh` | Confere o `IP=` ou o `DOMINIO=` do make |
 | `deploy/verificar.sh` | A verificação do `make verificar` |
-| `deploy/atualizar-agendado.sh` | A atualização das 22h (`make agendar`) |
+| `deploy/atualizar-agendado.sh` | A atualização das 12h30 e das 22h (`make agendar`) |
 | `scripts/gerar-dump-local.sh` | Na máquina do desenvolvimento: o pacote do banco local para o `make restaurar-local` |
 | `deploy/feriados/` | O preparo do banco do feriados.dev |
 | `deploy/.env` | Chaves e endereço, gerado pelo `make configurar` (**fora do git**) |

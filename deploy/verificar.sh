@@ -175,7 +175,7 @@ esac
 fuso=$(timedatectl show -p Timezone --value 2>/dev/null || true)
 if [ -z "$fuso" ]; then :
 elif [ "$fuso" = America/Sao_Paulo ]; then ok "Fuso de São Paulo"
-else aviso "O fuso desta máquina é $fuso: as 22h da atualização automática seriam em outra hora. sudo timedatectl set-timezone America/Sao_Paulo"; fi
+else aviso "O fuso desta máquina é $fuso: os horários da atualização automática (12h30 e 22h, make status) seriam em outra hora. sudo timedatectl set-timezone America/Sao_Paulo"; fi
 
 # ---- Branch ----
 branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null)

@@ -32,6 +32,7 @@ export const SCREENS = [
   "/",
   "/contas-a-pagar",
   "/contas-a-receber",
+  "/conferencia-connect",
   "/notas-e-rpa",
   "/conferencia-bancaria",
   "/divergencias",

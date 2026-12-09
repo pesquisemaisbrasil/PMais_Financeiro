@@ -80,6 +80,15 @@ def no_call_log_thread(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
+def everything_approved(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Para os testes de como a conta Do Connect segue o espelho: todo lançamento já foi aprovado
+    na Conferência do Connect. A aprovação em si está em test_conferencia_do_connect.py."""
+    from services import connect_payroll
+
+    monkeypatch.setattr(connect_payroll, "approved", lambda row: True)
+
+
+@pytest.fixture
 def db_session() -> Generator[Session, None, None]:
     engine = create_engine(
         "sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool

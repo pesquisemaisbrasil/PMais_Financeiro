@@ -547,6 +547,41 @@ Sem tabela nova nem migration. Na API, `GET /payables` e `GET /receivables` acei
 7. Escolha uma empresa no alto de Contas a receber e abra a Nova conta: a empresa já vem escolhida. Sem filtro, vem a Pesquise+.
 8. Testes: `pytest tests/test_reuniao_04_12.py tests/test_project_report.py`, `npx vitest run src/lib/page-size.test.ts src/lib/preferred-company.test.ts src/lib/payables.test.ts` e `npx playwright test e2e/reuniao-04-12.spec.ts e2e/impostos-retidos.spec.ts e2e/dia-nao-util.spec.ts`.
 
+## Conferência do Connect (08/12/2026)
+
+R1 da reunião de 04/12, com as decisões de 03/12 e 04/12 ([contas-a-pagar](../specs/contas-a-pagar.md), Ajustes de 04/12 e 08/12):
+- a folha do P+ Connect **não vira conta a pagar sozinha**: cada lançamento (projeto × data de pagamento) espera em Financeiro → **Conferência do Connect**, com a lista **por projeto ou por dia**, os filtros de projeto e período e a descrição da conta em cada lançamento (09/12), e o financeiro **aprova o lançamento inteiro**. Só o aprovado vira a conta "Do Connect", e o histórico dela diz quem aprovou e quando;
+- **Conferir** mostra as pessoas, as entrevistas, o adiantamento, o documento, o total e **com quem falar** (coordenação e supervisão do projeto, lidas do Connect na hora e nunca gravadas);
+- o que não foi aprovado **fica esperando**, e a correção feita no Connect muda o lançamento sozinha. O que muda depois da aprovação volta a esperar, e o resto da conta continua. Nada é escrito no Connect (Q66);
+- o **Início** avisa quantos lançamentos esperam a quem pode usar a tela (chave `conferencia-connect`; só quem vê todas as empresas);
+- as contas Do Connect que já existiam continuam: a migration dá os itens delas como aprovados (quando a linha da pessoa soma os itens dela);
+- com a folha desligada (`CONNECT_PAYROLL_ENABLED=false`), a conferência também para, e o Início não traz avisos de tela bloqueada para a pessoa;
+- pergunta nova: a baixa pelos comprovantes de um item ainda não aprovado (Q90).
+
+Migration `e3f5a7c9b1d4`: 4 colunas em `connect_payable_items` e o passo que aprova o que já estava numa conta. Na API, `GET /connect-review`, o detalhe e `POST .../approve`. O Financeiro passa a ler o detalhe do projeto no Connect (`GET /projects/{id}`, só a equipe; [integração](../specs/integracao-com-o-connect.md), Ajuste de 08/12).
+
+**Como testar:**
+
+1. No backend, `python -m alembic upgrade head`, e suba com `CONNECT_PAYROLL_ENABLED=true` e `CONNECT_PAYROLL_FROM` preenchido (o E2E usa 2026-12-01). As contas Do Connect que já estavam em Contas a pagar continuam lá.
+2. Como alguém que vê todas as empresas, o Início mostra "N lançamentos do Connect esperando aprovação"; **Conferir** abre a tela. No seed de E2E: projeto 1810, pagar em 15/07/2030, 2 pessoas, R$ 174,50, situação Nova.
+3. A lista é por projeto: a linha do 1810 diz "1 novo" e R$ 174,50, e a seta esconde e mostra os lançamentos dele (um projeto sozinho já vem aberto), cada um com a descrição "Entrevistadores do Connect · 1810 ...". **Agrupar por → Por dia** mostra o 15/07/2030 com o mesmo lançamento; o filtro de projeto e o período (setas, calendário e a visão Dia, Semana, Mês, Ano, Tudo ou Período) restringem a lista. A tela abre no dia de hoje, e pelo aviso do Início, em Tudo; em **Dia**, hoje, ela diz que nada espera com esses filtros e "Mais 1 lançamento espera aprovação fora deste período", com **Ver todas as datas**. **Conferir**, no lançamento de 15/07/2030, abre **Entra em Contas a pagar como** (descrição, vencimento, competência, plano de contas, forma, unidade, centro de custo), as pessoas e **Com quem falar** (no simulado, a Coordenadora Exemplo e a Supervisora Exemplo, Responsável). **Aprovar lançamento** pede confirmação ("2 pessoas, 3 entrevistas, R$ 174,50"); aprovado, vem "Lançamento aprovado: 2 pessoas, R$ 174,50 em Contas a pagar." com **Abrir a conta**, e o lançamento sai da lista.
+4. Na conta, aba **Histórico**: "Aprovada na Conferência do Connect: 2 entrevistadores, R$ 174,50", com o seu nome.
+5. Bloqueie a tela Conferência do Connect para alguém em Usuários: o menu e o aviso do Início somem para essa pessoa, e o endereço `/conferencia-connect` mostra "Tela não liberada".
+6. Testes: `pytest tests/test_conferencia_do_connect.py tests/test_connect_payroll.py`, `npx vitest run src/lib/connect-review.test.ts` e `npx playwright test e2e/conferencia-do-connect.spec.ts`.
+
+## Despesas Veículos e atualização também às 12h30 (09/12/2026)
+
+Dois pedidos do Bruno ([registro](../transcricoes/2026-12-09-atualizacao-12h30-e-despesas-veiculos.md)):
+- **plano de contas:** grupo novo **015 Despesas Veículos**, na linha Despesas administrativas do DRE, com **015.001 Imposto - IPVA** (a conta do sistema antigo, que saiu de Impostos com o que foi lançado nela e com o nome de lá, que a importação do relatório antigo usa), **015.002 Licenciamento** e **015.003 Multas** ([cadastros-e-dimensoes](../specs/cadastros-e-dimensoes.md), Ajuste de 09/12). Migration `d9e1f3a5c7b9`, só de dados, e só no plano de contas do sistema antigo;
+- **servidor:** a atualização automática roda às **12h30 e às 22h**. O `make atualizar` para o Caddy e a API antes do backup e gera as imagens novas antes de subir qualquer parte, para a volta automática não perder o que a equipe lançou no meio do dia. Uma atualização interrompida no meio volta ao ar no horário seguinte. Nos dias com versão nova, o Financeiro fica fora do ar por alguns minutos ([DEPLOY.md](../../DEPLOY.md), seções 7 e 9; [ADR 0026](../architecture/adr/0026-banco-local-no-servidor-e-atualizacao-as-22h.md), atualização de 09/12). No servidor já ligado, rode `make agendar` uma vez.
+
+**Como testar:**
+
+1. No backend, `python -m alembic upgrade head`. Em **Cadastros → Plano de contas**, o grupo **015 Despesas Veículos** aparece com "Imposto - IPVA", Licenciamento e Multas, e o grupo 013 não tem mais o IPVA. Na **Nova conta a pagar**, a escolha do plano de contas tem as três contas novas (015.001, 015.002 e 015.003).
+2. No **DRE**, uma conta lançada em IPVA aparece em Despesas administrativas, não em Impostos sobre vendas.
+3. No servidor: `make agendar`, e `make status` diz "Atualização automática: ligada, às 12h30 e 22h". `crontab -l` tem duas linhas do Financeiro, e as outras continuam. `make desagendar` tira as duas.
+4. Testes: `pytest tests/test_despesas_veiculos.py`. O fluxo `deploy.yml` confere o `make status` e o `make desagendar`.
+
 ## Como testar
 
 Cada módulo, ao ser entregue, ganha aqui o roteiro manual de teste (como no roadmap do Connect).

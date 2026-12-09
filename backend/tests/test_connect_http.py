@@ -1,6 +1,8 @@
+import json
 import logging
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -21,6 +23,7 @@ from services.connect_http import ATTEMPTS, HttpConnect
 
 SECRET = "segredo-de-teste-do-connect"  # gitleaks:allow
 BASE = "http://connect.test"
+CONTRACT = Path(__file__).parent / "contract" / "v1"
 
 
 class FakeResponse:
@@ -716,6 +719,42 @@ def test_getting_a_payment_maps_it_and_a_404_means_the_connect_does_not_know_it(
 
     session.add("GET /integrations/v1/payments/fin-pay-9", FakeResponse(404, {"code": "not_found"}))
     assert connect.get_payment("fin-pay-9") is None
+
+
+def test_the_project_team_comes_from_the_detail_and_never_reaches_the_log(
+    connect: HttpConnect, session: FakeSession, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Conferência do Connect: a supervisão do projeto, lida na hora (contrato 4.1.2)."""
+    caplog.set_level(logging.DEBUG)
+    detail = json.loads((CONTRACT / "projects.get.response.200.detail.json").read_text("utf-8"))
+    session.add("GET /integrations/v1/projects/12", FakeResponse(200, detail))
+    team = connect.project_team(12)
+    assert team is not None and team.coordinator is not None
+    assert team.coordinator.name == "Coordenadora Exemplo"
+    assert [(m.name, m.responsible) for m in team.supervisors] == [
+        ("Supervisora Exemplo", True),
+        ("Supervisor Exemplo", False),
+    ]
+    assert "Exemplo" not in repr(team) and "Exemplo" not in caplog.text
+    # sem equipe, ou projeto que o Connect não conhece mais: nada a mostrar, sem "fora do ar"
+    session.add("GET /integrations/v1/projects/13", FakeResponse(200, {**detail, "team": None}))
+    assert connect.project_team(13) is None
+    session.add("GET /integrations/v1/projects/14", FakeResponse(404, {"code": "not_found"}))
+    assert connect.project_team(14) is None
+
+
+def test_a_project_team_out_of_the_contract_is_unavailable_without_the_names(
+    connect: HttpConnect, session: FakeSession, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    broken = {
+        **project(12),
+        "team": {"supervisors": [{"name": "Supervisora Exemplo", "responsible": "talvez"}]},
+    }
+    session.add("GET /integrations/v1/projects/12", FakeResponse(200, broken))
+    with pytest.raises(ConnectUnavailable):
+        connect.project_team(12)
+    assert "Supervisora" not in caplog.text
 
 
 def test_getting_a_payment_when_the_connect_fails_is_unavailable_not_unknown(

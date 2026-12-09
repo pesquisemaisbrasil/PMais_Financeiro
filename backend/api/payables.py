@@ -134,8 +134,8 @@ def _in_transaction(db: Session, action: Callable[[], T]) -> T:
 
 @shared.get("/home", response_model=HomeSummary, description="Resumo da tela Início")
 @limiter.limit(READ_LIMIT)
-def home(request: Request, db: DbSession, _: FinanceUser) -> dict[str, Any]:
-    return payable_service.home_summary(db)
+def home(request: Request, db: DbSession, user: FinanceUser) -> dict[str, Any]:
+    return payable_service.home_summary(db, frozenset(user.blockedScreens))
 
 
 @shared.get("/reference", response_model=Reference, description="Cadastros ativos")

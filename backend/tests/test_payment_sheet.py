@@ -34,6 +34,9 @@ from tests.conftest import TOTP_SECRET
 from tests.fakes import FakeConnect
 from tests.test_connect_payroll import FIRST, advance, connect, item, payables, sync, world  # noqa: F401
 
+# a conta Do Connect já aprovada na Conferência do Connect
+pytestmark = pytest.mark.usefixtures("everything_approved")
+
 ANA_KEY = "ana.exemplo@exemplo.com"
 BRUNO_KEY = "+5511999990000"
 TITLE = "PRJ-12 Pesquisa de satisfação"

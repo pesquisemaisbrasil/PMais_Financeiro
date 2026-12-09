@@ -21,6 +21,7 @@ ROLE_LABELS = {SUPERADMIN: "Super admin", "admin": "Admin", "financeiro": "Usuá
 SCREENS = {
     "contas-a-pagar": "Contas a pagar",
     "contas-a-receber": "Contas a receber",
+    "conferencia-connect": "Conferência do Connect",
     "notas-e-rpa": "Notas e RPA",
     "conferencia-bancaria": "Conferência bancária",
     "divergencias": "Divergências",
@@ -34,6 +35,10 @@ SCREENS = {
 SCREEN_BLOCKED = "Esta tela não está liberada para você. Fale com o administrador."
 ALL_COMPANIES_NEEDED = (
     "Os comprovantes do Connect precisam de acesso a todas as empresas. Fale com o administrador."
+)
+REVIEW_NEEDS_ALL_COMPANIES = (
+    "A Conferência do Connect junta os projetos de todas as empresas: ela é de quem vê todas. "
+    "Fale com o administrador."
 )
 
 
@@ -54,13 +59,13 @@ def require_superadmin(current_user: User) -> None:
         raise HTTPException(status_code=403, detail="Esta tela é só do super admin")
 
 
-def require_all_companies() -> Any:
-    """Dependência das rotas que juntam empresas sem separar uma da outra (os comprovantes e as
-    divergências do Connect): só quem vê todas (ADR 0029)."""
+def require_all_companies(detail: str = ALL_COMPANIES_NEEDED) -> Any:
+    """Dependência das rotas que juntam empresas sem separar uma da outra (os comprovantes, as
+    divergências e a Conferência do Connect): só quem vê todas (ADR 0029). `detail`: a recusa."""
 
     def check(user: Annotated[User, Depends(get_current_user)]) -> None:
         if user.companyIds is not None:
-            raise HTTPException(status_code=403, detail=ALL_COMPANIES_NEEDED)
+            raise HTTPException(status_code=403, detail=detail)
 
     return Depends(check)
 

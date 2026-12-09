@@ -24,7 +24,7 @@ Antes de cada módulo, um **protótipo rápido** valida as telas e as regras com
 
 | Papel | No Financeiro |
 |---|---|
-| `financeiro` | Contas a pagar (lançamentos, folhas, incentivos, baixas), contas a receber, conciliação, fechamento, planilha e comprovantes. O pagamento de entrevistadores **chega sozinho como lançamento de Contas a pagar**, onde ficam planilha, comprovantes e NF [Kickoff 03/11 8:26–13:23] |
+| `financeiro` | Contas a pagar (lançamentos, folhas, incentivos, baixas), contas a receber, conciliação, fechamento, planilha e comprovantes. O pagamento de entrevistadores **chega sozinho como lançamento de Contas a pagar**, depois de aprovado na Conferência do Connect (desde 08/12), e lá ficam planilha, comprovantes e NF [Kickoff 03/11 8:26–13:23] |
 | `admin` | Tudo, mais usuários, contas de serviço, auditoria e **autorização de gasto acima do orçamento** |
 | Supervisor | **Não entra** (Q1). Lança entrevistas no Connect e sobe NF lá |
 | Entrevistador | **Não entra.** No Connect: escolhe NF ou RPA, sobe a NF e vê "Pago em dd/mm" |

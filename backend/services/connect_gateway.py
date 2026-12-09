@@ -22,7 +22,13 @@ from core.config import (
     CONNECT_WRITES_ENABLED,
     ENVIRONMENT,
 )
-from schemas.connect_contract import BalanceRow, EventsPage, FiscalStatusAnswer
+from schemas.connect_contract import (
+    BalanceRow,
+    EventsPage,
+    FiscalStatusAnswer,
+    ProjectTeam,
+    TeamMember,
+)
 
 
 class ConnectUnavailable(Exception):
@@ -226,6 +232,12 @@ class ConnectGateway(Protocol):
         """`GET /projects/{id}/fiscal-status`: modelo fiscal e situação da nota, sem nome."""
         ...
 
+    def project_team(self, connect_project_id: int) -> ProjectTeam | None:
+        """`GET /projects/{id}`: a coordenação e a supervisão do projeto, para a Conferência do
+        Connect dizer com quem falar. Os nomes ficam só em memória, nunca gravados. None: o
+        projeto não tem equipe no Connect (ou o Connect não o conhece mais)."""
+        ...
+
     def list_advances(self, connect_project_id: int) -> list[ConnectAdvance]:
         """`GET /projects/{id}/advances`: os adiantamentos do projeto, a pagar e pagos."""
         ...
@@ -307,6 +319,9 @@ class UnavailableConnect:
     def fiscal_status(self, connect_project_id: int) -> FiscalStatusAnswer:
         raise ConnectUnavailable
 
+    def project_team(self, connect_project_id: int) -> ProjectTeam | None:
+        raise ConnectUnavailable
+
     def list_advances(self, connect_project_id: int) -> list[ConnectAdvance]:
         raise ConnectUnavailable
 
@@ -377,6 +392,16 @@ class SimulatedConnect:
 
     def fiscal_status(self, connect_project_id: int) -> FiscalStatusAnswer:
         return FiscalStatusAnswer(items=[])
+
+    def project_team(self, connect_project_id: int) -> ProjectTeam | None:
+        # equipe fictícia, para a Conferência do Connect mostrar com quem falar
+        return ProjectTeam(
+            coordinator=TeamMember(name="Coordenadora Exemplo"),
+            supervisors=[
+                TeamMember(name="Supervisora Exemplo", responsible=True),
+                TeamMember(name="Supervisor Exemplo", responsible=False),
+            ],
+        )
 
     def list_advances(self, connect_project_id: int) -> list[ConnectAdvance]:
         return []

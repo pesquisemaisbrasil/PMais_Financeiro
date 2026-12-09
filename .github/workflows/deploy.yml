@@ -4,8 +4,9 @@ name: Deploy (servidor local)
 # dois modos (ADR 0027): pelo IP, com o HTTPS do Caddy, e por nome, atrás do nginx com o arquivo do
 # make nginx. Em cada um: make verificar, configurar e subir (que confere), administrador e login,
 # backup, voltar a uma versão com o banco dela, restaurar os arquivos, subir o projeto com o banco de
-# outra máquina (make subir-projeto), trocar para o outro modo e voltar (make trocar-endereco) e
-# desligar a atualização automática. Só quando algo do deploy muda.
+# outra máquina (make subir-projeto), trocar para o outro modo e voltar (make trocar-endereco), a
+# atualização que para antes da versão nova e ligar e desligar a atualização automática. Só quando
+# algo do deploy muda.
 # DEPLOY.md
 on:
   push:
@@ -182,13 +183,35 @@ jobs:
           ls backups/env-antes-do-endereco-*.env
           make conferir
 
-      - name: A atualização automática ligada pelo subir-projeto, e desligar
+      - name: A atualização que para antes da versão nova religa a API e o Caddy
         run: |
-          crontab -l | grep -q "deploy/atualizar-agendado.sh"
-          make status | grep -q "Atualização automática: ligada, às 22h"
+          origem=$(git remote get-url origin)
+          git remote set-url origin /nao-existe
+          if make atualizar; then
+            git remote set-url origin "$origem"
+            echo "O make atualizar passou sem conseguir baixar a development"; exit 1
+          fi
+          git remote set-url origin "$origem"
+          no_ar=$(bash deploy/compose.sh ps --status running --services)
+          echo "$no_ar" | grep -qx api || { echo "A API ficou parada"; exit 1; }
+          echo "$no_ar" | grep -qx proxy || { echo "O Caddy ficou parado"; exit 1; }
+          make conferir
+
+      - name: A atualização automática ligada pelo subir-projeto (12h30 e 22h), e desligar
+        run: |
+          test "$(crontab -l | grep -c "deploy/atualizar-agendado.sh")" = 2
+          make status | grep -q "Atualização automática: ligada, às 12h30 e 22h"
+          # as outras linhas do cron ficam; HORA= vale para um horário só; horário inválido não entra
+          { crontab -l; echo "5 3 * * * true # outra rotina"; } | crontab -
+          make agendar HORA=21
+          crontab -l | grep -qxF "5 3 * * * true # outra rotina"
+          make status | grep -q "Atualização automática: ligada, às 21h\."
+          if make agendar HORARIOS=24:00; then echo "O make agendar aceitou 24:00"; exit 1; fi
+          make status | grep -q "Atualização automática: ligada, às 21h\."
           make desagendar
+          crontab -l | grep -qxF "5 3 * * * true # outra rotina"
           if crontab -l 2>/dev/null | grep -q "deploy/atualizar-agendado.sh"; then
-            echo "O make desagendar não tirou a linha do cron"; exit 1
+            echo "O make desagendar não tirou as linhas do cron"; exit 1
           fi
 
       - name: O que deu errado

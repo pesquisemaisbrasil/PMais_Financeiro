@@ -30,7 +30,7 @@ export const TOUR_STEPS: TourStep[] = [
   {
     target: "menu-financeiro",
     title: "Financeiro",
-    text: "O dia a dia: Contas a pagar e a receber, onde você lança, dá baixa e anexa documentos, e as Divergências, quando o Connect recusa uma baixa ou a conferência diária acha diferença. O aviso laranja mostra quantas contas pedem atenção.",
+    text: "O dia a dia: Contas a pagar e a receber, onde você lança, dá baixa e anexa documentos; a Conferência do Connect, onde você aprova os lançamentos dos entrevistadores antes de eles entrarem em Contas a pagar; e as Divergências, quando o Connect recusa uma baixa ou a conferência diária acha diferença. O aviso laranja mostra quantas contas pedem atenção.",
   },
   {
     target: "menu-relatorios",
@@ -133,6 +133,18 @@ export const SCREEN_TOURS: Record<string, TourStep[]> = {
       target: "extrato",
       title: "As linhas do extrato",
       text: "Da mais nova para a mais antiga. Escolha o período por dia, semana, mês, ano ou tudo, ande com as setas ou clique na data para marcar o início e o fim; as abas separam Pendentes, Conciliadas e Exceções. Clique numa linha para ver ao lado os lançamentos pagos do mesmo valor: conciliar, marcar exceção com o motivo ou desfazer. O selo Sugestão mostra que há um lançamento provável, e Aceitar sugestões concilia de uma vez as seguras, depois de você conferir.",
+    },
+  ],
+  "/conferencia-connect": [
+    {
+      target: "tela",
+      title: "Conferência do Connect",
+      text: "Os lançamentos dos entrevistadores que chegam do P+ Connect esperam aqui, por projeto ou por dia de pagamento, com os filtros de projeto e de período. Cada lançamento é um projeto numa data de pagamento. Só o que você aprova entra em Contas a pagar, como conta Do Connect.",
+    },
+    {
+      target: "lista",
+      title: "Conferir e aprovar",
+      text: "Clique no grupo para ver os lançamentos e em Conferir para ver como a conta entra em Contas a pagar, as pessoas, os valores, a nota de cada uma e a supervisão do projeto, para saber com quem falar. Aprovar lançamento aprova tudo de uma vez. O que estiver errado fica esperando: a correção feita no Connect aparece aqui sozinha, e o que mudar depois da aprovação volta para cá.",
     },
   ],
   "/divergencias": [

@@ -173,6 +173,10 @@ WITH_MFA = [
     # autenticador não se repete
     "reuniao-04-12@e2e.invalid",
     "reuniao-04-12-receber@e2e.invalid",
+    # Conferência do Connect (frontend/e2e/conferencia-do-connect.spec.ts): quem aprova e quem tem
+    # a tela bloqueada
+    "conferencia-connect@e2e.invalid",
+    "conferencia-connect-bloqueada@e2e.invalid",
     # os três níveis de acesso e as demandas (frontend/e2e/niveis-de-acesso.spec.ts)
     "niveis-super@e2e.invalid",
     "niveis-admin@e2e.invalid",
@@ -291,6 +295,51 @@ def seed_payment_sheet(db) -> None:  # type: ignore[no-untyped-def]
             ],
         )
     )
+
+
+def seed_connect_review(db) -> None:  # type: ignore[no-untyped-def]
+    """Um lançamento do Connect esperando a Conferência do Connect: o projeto 1810, pronto para a
+    folha (unidade e centro de custo), com duas entrevistas da pessoa 87 e uma da 91, que o Connect
+    simulado conhece pelo nome. Vence em 2030, longe dos totais de hoje. O plano de contas da folha
+    (006.047) entra aqui; a forma é o "Pix" dos dados de demonstração. Quem tem a tela bloqueada
+    não vê o menu."""
+    company = db.query(Company).filter_by(name="PPlus").one()
+    unit = db.query(BusinessUnit).filter_by(company_id=company.id, name="Consumo SP").one()
+    db.add(ExpenseCategory(code="006.047", name="Ps_Entrevistador"))
+    ref = ProjectRef(
+        connect_project_id=1810, title="Pesquisa da conferência E2E", paymentTermDays=30
+    )
+    db.add(ref)
+    db.add(
+        Project(
+            code="1810",
+            title="Pesquisa da conferência E2E",
+            company_id=company.id,
+            connect_project_id=1810,
+            unit_id=unit.id,
+            cost_center_id=db.query(CostCenter).filter_by(name="Campo").one().id,
+        )
+    )
+    db.flush()
+    launched = datetime(2026, 12, 2, tzinfo=UTC)
+    for interview, person, amount in (
+        (7701, 87, "55.10"),
+        (7702, 87, "55.10"),
+        (7703, 91, "64.30"),
+    ):
+        db.add(
+            ConnectPayableItem(
+                connect_interview_id=interview,
+                project_ref_id=ref.id,
+                connect_interviewer_id=person,
+                amount=Decimal(amount),
+                launchedAt=launched,
+                dueOn=date(2030, 7, 15),
+                connectUpdatedAt=launched,
+            )
+        )
+    blocked = db.query(User).filter(User.email == "conferencia-connect-bloqueada@e2e.invalid").one()
+    blocked.blockedScreensText = "conferencia-connect"
 
 
 def seed_undo_payment(db) -> None:  # type: ignore[no-untyped-def]
@@ -511,6 +560,7 @@ def main() -> None:
         seed_reconciliation(db)
         seed_payment_sheet(db)
         seed_undo_payment(db)
+        seed_connect_review(db)
         # Impostos retidos zerados: os testes que lançam conta conferem valores exatos. O teste
         # e2e/impostos-retidos.spec.ts liga os percentuais e volta a zerar no fim.
         for code in ("pis", "cofins", "csll", "ir"):

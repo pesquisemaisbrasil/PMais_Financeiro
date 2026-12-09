@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# Atualização automática do servidor, todo dia às 22h (cron; ligue com `make agendar`, tire com
-# `make desagendar`). Guia: DEPLOY.md, "Atualização automática".
+# Atualização automática do servidor, todo dia às 12h30 e às 22h (cron; ligue com `make agendar`,
+# tire com `make desagendar`). Guia: DEPLOY.md, "Atualização automática".
 #
 # - Sem versão nova na development: só o backup do dia (make backup).
-# - Com versão nova: make atualizar (backup, baixa a development e sobe). Se a versão nova não
-#   subir, volta sozinho à versão de antes com o banco do backup que acabou de fazer (make voltar):
-#   às 22h ninguém está lançando, então nada se perde. Na noite seguinte tenta de novo.
-# - Log de cada noite em backups/logs/atualizar-<data>.log (fora do git; sem dado pessoal).
+# - Sem versão nova, mas com a API ou o Caddy parados e o banco no ar (um make atualizar
+#   interrompido): depois do backup, sobe a versão do repositório (make subir).
+# - Com versão nova: make atualizar (para o Caddy e a API, faz o backup, baixa a development, gera
+#   as imagens e sobe). Se a versão nova não subir, volta sozinho à versão de antes com o banco do
+#   backup que acabou de fazer (make voltar). Como nada ficou no ar depois do backup, nada se perde,
+#   nem às 12h30 com a equipe trabalhando. No próximo horário tenta de novo.
+# - Log de cada vez em backups/logs/atualizar-<data>.log (fora do git; sem dado pessoal).
 set -u
 cd "$(dirname "$0")/.."
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:$PATH" # o cron vem quase sem PATH
@@ -31,7 +34,17 @@ fi
 if [ "$(git rev-parse origin/development)" = "$antes" ]; then
   echo "Sem versão nova ($(git rev-parse --short HEAD)). Só o backup do dia."
   make --no-print-directory backup AGORA="$agora"
-  exit $?
+  resultado=$?
+  # Um make atualizar interrompido no meio (à mão, com a conexão caída) deixa a API e o Caddy
+  # parados, e o restart do Docker não os religa: com o banco no ar, sobe a versão do repositório.
+  # Com o banco parado (make parar), ninguém quis o sistema no ar: fica como está.
+  no_ar=$(bash deploy/compose.sh ps --status running --services 2>/dev/null)
+  if printf '%s\n' "$no_ar" | grep -qx db &&
+    ! { printf '%s\n' "$no_ar" | grep -qx api && printf '%s\n' "$no_ar" | grep -qx proxy; }; then
+    echo "O banco está no ar, mas a API ou o Caddy não: subindo a versão $(git rev-parse --short HEAD)."
+    make --no-print-directory subir || resultado=1
+  fi
+  exit $resultado
 fi
 
 if make --no-print-directory atualizar AGORA="$agora"; then

@@ -32,6 +32,9 @@ from tests.test_connect_payroll import FIRST, NOW, START, advance, connect, item
 SECRET = "segredo-do-webhook-so-de-teste"
 URL = "/integrations/v1/connect-events"
 EVENTS = Path(__file__).parent / "contract" / "v1" / "events"
+# os eventos chegam à conta Do Connect de lançamentos já aprovados na Conferência do Connect
+# (a aprovação em si: test_conferencia_do_connect.py)
+pytestmark = pytest.mark.usefixtures("everything_approved")
 
 
 @pytest.fixture(autouse=True)

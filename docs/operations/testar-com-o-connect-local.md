@@ -76,7 +76,7 @@ docker compose -f docker-compose.yml -f docker-compose.connect.yml up -d --build
    - Em Cadastros → Projetos, **Atualizar do Connect** traz os projetos, sem empresa (04/12). O aviso diz o que ficou de fora (número igual a um projeto daqui) e por quê.
    - A busca a cada 30 s (`CONNECT_PROJECTS_SYNC_SECONDS`) traz sozinha o projeto que você criar ou editar nas telas do Connect.
    - Complete o cadastro (cliente, unidade e centro de custo): a empresa do projeto passa a ser a da unidade.
-3. **Ver a folha em Contas a pagar** (03/12): com `CONNECT_PAYROLL_ENABLED=true` e com **unidade** e **centro de custo** preenchidos no projeto em Cadastros, a mesma busca de 30 s traz as entrevistas a pagar do projeto como um lançamento **Do Connect** por data de pagamento. É preciso ter ativos o plano de contas **006.047** e a forma de pagamento **PIX**; sem eles, o log da API diz "Folha do Connect parada". Só entra o que o Connect lançou a partir de `CONNECT_PAYROLL_FROM`; vazia, a folha não roda. O histórico da conta mostra o que a folha fez, com "P+ Connect" como autor.
+3. **Ver a folha em Contas a pagar** (03/12): com `CONNECT_PAYROLL_ENABLED=true` e com **unidade** e **centro de custo** preenchidos no projeto em Cadastros, a mesma busca de 30 s traz as entrevistas a pagar do projeto, um lançamento por data de pagamento, para a **Conferência do Connect** (desde 08/12); **Aprovar lançamento** lá cria a conta **Do Connect**. É preciso ter ativos o plano de contas **006.047** e a forma de pagamento **PIX**; sem eles, o log da API diz "Folha do Connect parada". Só entra o que o Connect lançou a partir de `CONNECT_PAYROLL_FROM`; vazia, a folha não roda. O histórico da conta mostra o que a folha fez, com "P+ Connect" como autor.
 
 ## Eventos do Connect (fase 2)
 
@@ -97,7 +97,7 @@ O webhook, o feed e a conferência diária ([ADR 0032](../architecture/adr/0032-
    ```
 
    Suba a API do Financeiro de novo (`docker compose -f docker-compose.yml -f docker-compose.connect.yml up -d api`).
-3. **Webhook:** lance entrevistas ou um adiantamento nas telas do Connect. Em segundos a conta Do Connect muda, e o log da API mostra `POST /integrations/v1/connect-events` com 204.
+3. **Webhook:** lance entrevistas ou um adiantamento nas telas do Connect. Em segundos o lançamento muda na Conferência do Connect (e, se já aprovado, o que mudou volta a esperar lá), e o log da API mostra `POST /integrations/v1/connect-events` com 204.
 4. **Feed:** rode `create_service_client.py webhook-disable --client-id financeiro-local` e lance de novo. Em até 5 minutos a conta muda (ou na hora, reiniciando a API, que lê o feed ao subir). Depois, `webhook-set` de novo, com a mesma URL: o segredo continua o mesmo.
 5. **Conferência diária:** roda na subida da API e uma vez por dia. Quando acha diferença entre o espelho e o Connect, aparece uma linha em **Divergências** ("Conferência de dd/mm/aaaa: ...") e o log diz "Conferência diária com o Connect: N de M projetos com diferença".
 6. **Assinatura na mão** (sem o Connect), com o mesmo segredo do `backend/.env`:

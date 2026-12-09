@@ -291,6 +291,10 @@ Convenção: colunas camelCase, FKs locais snake `*_id`, ids do Connect `connect
 | `paidOn` | Date, nullable | data do Pix que pagou |
 | `connectUpdatedAt` | DateTime(tz) | ignorar evento mais velho que o já aplicado |
 | `syncedAt` | DateTime(tz) | |
+| `approved_amount` | Numeric(10,2), nullable | valor aprovado na **Conferência do Connect** (08/12/2026, migration `e3f5a7c9b1d4`). O item entra na conta Do Connect só quando ele e `approved_due` batem com `amount` e `dueOn` (`connect_payroll.approved`); mudou no Connect, volta a esperar |
+| `approved_due` | Date, nullable | vencimento aprovado |
+| `approved_at` | DateTime(tz), nullable | quando foi aprovado; nulo = esperando a conferência |
+| `approved_by_id` | FK `users.id`, `RESTRICT`, nullable | quem aprovou (o histórico da conta também diz). Nulo nos itens que a migration deu como aprovados por já estarem numa conta viva |
 
 **`receipt_batches`**: igual ao Connect, trocando FKs de projeto e usuário.
 
@@ -374,6 +378,8 @@ Nenhuma delas é dado pessoal.
 **Baixa de incentivos pelos comprovantes** (migration `c9f2a7d4e1b6`, 27/11, [ADR 0028](../architecture/adr/0028-baixa-de-incentivos-pelos-comprovantes-casados-pela-chave.md)): `payable_items.pix_hash` (String(64), índice, o HMAC da chave normalizada), `payables.paidByReceipts` (Boolean, padrão falso: a baixa só sai pelos comprovantes), `payable_payments.item_id` e `payable_attachments.item_id` (FK para `payable_items`, SET NULL, índice: o Pix e o comprovante de cada pessoa).
 
 **Formas de pagamento do sistema antigo** (migration `b8e4f1a2c3d5`, 27/11, [cadastros-e-dimensoes](../specs/cadastros-e-dimensoes.md)): só dados, sem tabela nova. Cadastra em `payment_methods` as 16 formas da baixa do SGE4B (PIX, TED, Boleto, cartões e as outras), quando ainda não existem (sem diferença de maiúscula). O `downgrade` tira só a que nada usa.
+
+**Grupo Despesas Veículos** (migration `d9e1f3a5c7b9`, 09/12, [cadastros-e-dimensoes](../specs/cadastros-e-dimensoes.md)): só dados, e só no plano de contas do sistema antigo (com o grupo 013). Cria em `expense_category_groups` o grupo `015` "Despesas Veículos" (`dreLine` = `administrativas`; o próximo código livre se o 015 já existir), muda para ele a conta "Imposto - IPVA" (mesmo id e mesmo nome, que a importação do relatório antigo usa; código `015.001`) e cria "Licenciamento" e "Multas". Sem o IPVA antigo, cria um "IPVA". Não repete grupo nem conta. O `downgrade` devolve o IPVA ao 013 (`013.012`, ou o primeiro código livre do 013) e tira as contas novas e o grupo só se nada os usa.
 
 **`trusted_browsers`** (migration `f3b5d7e9a1c2`, [ADR 0022](../architecture/adr/0022-navegador-liberado-por-cookie.md)): os navegadores de cada conta. `user_id` (CASCADE), `tokenHash` (SHA-256 do cookie `financeiro_navegador`, único; o valor nunca é guardado), `label` ("Chrome no Windows"), `ipMasked` (como `login_events`), `status` (`pendente`, `liberado`, `recusado` ou `revogado`), `requestedAt`, `decidedAt`, `decided_by_user_id` (RESTRICT; nulo no primeiro navegador, liberado sozinho) e `lastSeenAt`. A role da app não tem `DELETE` nesta tabela.
 

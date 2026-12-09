@@ -48,6 +48,7 @@ const SCREENS = [
   { path: "/contas-a-pagar", first: "Contas a pagar", minimum: 5 },
   { path: "/contas-a-receber", first: "Contas a receber", minimum: 4 },
   { path: "/conferencia-bancaria", first: "Conferência bancária", minimum: 3 },
+  { path: "/conferencia-connect", first: "Conferência do Connect", minimum: 2 },
   { path: "/divergencias", first: "Divergências", minimum: 2 },
   { path: "/cadastros", first: "Cadastros", minimum: 3 },
   { path: "/relatorios/projeto", first: "Relatório do projeto", minimum: 2 },

@@ -9,6 +9,7 @@ from schemas.connect_contract import (
     EventsPage,
     FiscalStatusAnswer,
     FiscalStatusRow,
+    ProjectTeam,
 )
 from services.connect_gateway import (
     ConnectAdvance,
@@ -67,6 +68,9 @@ class FakeConnect:
         self.fiscal = fiscal or {}
         self.advances = advances or []
         self.balance_rows = balance_rows or []
+        # a equipe de `GET /projects/{id}` (Conferência do Connect), e de quais projetos foi pedida
+        self.team: ProjectTeam | None = None
+        self.teams_read: list[int] = []
         self.refuse: str | None = None
         self.lose_response = False
         self.lose_request = False
@@ -152,6 +156,11 @@ class FakeConnect:
                 if i in people
             ]
         )
+
+    def project_team(self, connect_project_id: int) -> ProjectTeam | None:
+        self._check()
+        self.teams_read.append(connect_project_id)
+        return self.team
 
     def list_advances(self, connect_project_id: int) -> list[ConnectAdvance]:
         self._check()

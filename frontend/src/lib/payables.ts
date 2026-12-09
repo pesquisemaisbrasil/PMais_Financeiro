@@ -510,7 +510,7 @@ export interface TaxRate {
 }
 
 export interface AttentionItem {
-  kind: "vencidas" | "hoje" | "devolvida" | "connect" | "provisoes";
+  kind: "vencidas" | "hoje" | "devolvida" | "connect" | "conferencia-connect" | "provisoes";
   title: string;
   text: string;
   link: string;

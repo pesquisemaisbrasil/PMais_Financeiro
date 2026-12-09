@@ -48,6 +48,7 @@ import { cn } from "@/lib/utils";
 const PAGES: Record<ScreenPath, ComponentType> = {
   "/": lazy(() => import("@/app/(app)/page")),
   "/contas-a-pagar": lazy(() => import("@/app/(app)/contas-a-pagar/page")),
+  "/conferencia-connect": lazy(() => import("@/app/(app)/conferencia-connect/page")),
   "/contas-a-receber": lazy(() => import("@/app/(app)/contas-a-receber/page")),
   "/conferencia-bancaria": lazy(() => import("@/app/(app)/conferencia-bancaria/page")),
   "/divergencias": lazy(() => import("@/app/(app)/divergencias/page")),

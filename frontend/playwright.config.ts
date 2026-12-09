@@ -31,6 +31,14 @@ const backendEnv = {
   ENVIRONMENT: "development",
   // Connect de mentira (dados fictícios): o de verdade nunca entra nos testes.
   CONNECT_MODE: "simulated",
+  // A folha do Connect ligada desde 01/12/2026: a Conferência do Connect lista o lançamento do seed. A rodada da
+  // folha e a conferência diária não rodam (sem rodada de projetos, feed nem webhook, mesmo que o backend/.env da
+  // máquina tenha), então o seed fica como está.
+  CONNECT_PAYROLL_ENABLED: "true",
+  CONNECT_PAYROLL_FROM: "2026-12-01",
+  CONNECT_PROJECTS_SYNC_SECONDS: "0",
+  CONNECT_FEED_SECONDS: "0",
+  CONNECT_WEBHOOK_SECRET: "",
   // Cofre de arquivos de mentira (na memória), com uma chave de teste: o MinIO nunca entra no e2e.
   // Consulta de CNPJ de mentira (CNPJs inventados): a BrasilAPI de verdade nunca entra no e2e.
   CNPJ_LOOKUP_MODE: "simulated",

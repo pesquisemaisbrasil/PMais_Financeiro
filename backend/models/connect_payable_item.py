@@ -16,6 +16,9 @@ from db.connection import Base
 class ConnectPayableItem(Base):
     """Entrevista ou adiantamento a pagar, espelhado do Connect. Sem nome nem chave Pix.
 
+    Antes de virar conta, o item espera a aprovação do lançamento (projeto × vencimento) na
+    Conferência do Connect (`services/connect_review.py`).
+
     O adiantamento (fase 1 da integração, 03/12) mora aqui também: a alocação do Pix, a fila da
     conciliação e a baixa tratam os dois do mesmo jeito; só o pedido ao Connect os separa
     (`interviewIds` e `advanceIds`).
@@ -55,5 +58,13 @@ class ConnectPayableItem(Base):
     paidOn = Column(Date, nullable=True)
     # evento mais velho que o já aplicado é ignorado
     connectUpdatedAt = Column(DateTime(timezone=True), nullable=False)
+    # Conferência do Connect (reunião de 03/12): o valor e o vencimento que o financeiro aprovou,
+    # quando e quem. Só entra na conta "Do Connect" o item aprovado com o valor e o vencimento de
+    # agora: o que mudou no Connect depois volta a esperar (services/connect_payroll.approved).
+    # Sem quem aprovou: o item que já estava numa conta antes da conferência (e3f5a7c9b1d4)
+    approved_amount = Column(Numeric(10, 2), nullable=True)
+    approved_due = Column(Date, nullable=True)
+    approved_at = Column(DateTime(timezone=True), nullable=True)
+    approved_by_id = Column(Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=True)
     syncedAt = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
     createdAt = Column(DateTime(timezone=True), nullable=False, server_default=func.now())

@@ -18,6 +18,7 @@ Contrato do que o **Financeiro** implementa para conversar com o P+ Connect. Des
 |---|---|---|
 | Projetos, prazo, valor por entrevista | `GET /integrations/v1/projects` | `projects:read` |
 | Orçamento, lançado, pago, disponível | `GET /integrations/v1/projects/{id}/budget` | `projects:read` |
+| Supervisão do projeto, para a Conferência do Connect (08/12) | `GET /integrations/v1/projects/{id}` | `projects:read` |
 | Itens a pagar | `GET /integrations/v1/payables` | `payables:read` |
 | Nome e chave mascarada | `GET /integrations/v1/interviewers?ids=` | `interviewers:read` |
 | Chave completa (só para a planilha) | `POST /integrations/v1/interviewers/payment-data` | `interviewers:pix:read` |
@@ -203,3 +204,9 @@ Quando alguém desfaz uma baixa pela tela (`POST /finance/payments/{ref}/reversa
   - **Virada:** o roteiro do dia (o que conferir antes, a ordem de ligar, a primeira baixa real, como acompanhar e como voltar atrás) ficou em [operations/virada-do-connect.md](../operations/virada-do-connect.md). A ordem é: o Financeiro liga a escrita, faz uma baixa real, e só depois o João liga o `FINANCE_EXTERNAL_ENABLED`.
   - **O mesmo Pix com os dois ligados:** a baixa do Financeiro de entrevistas que o Connect já baixou volta `already_paid`; o mesmo ID de transação em outra baixa volta `duplicate_e2e`. Do lado de cá, as duas vão para **Divergências** (o que fazer com a reserva continua na Q70). Do lado de lá, o PDF de um Pix que o Financeiro já baixou aparece como **duplicado** na tela do Connect, e nada chega aqui.
   - **Escopos da virada:** `payments:write`, `interviewers:pix:read` e `pix:match`, além dos quatro de leitura. O `create_service_client.py scopes` do Connect **troca a lista inteira**, então o comando leva os sete. O `payables:return` não entra: não há devolução ao Connect (Q66, decisão de 04/12), e escopo que o Financeiro não usa não fica na conta.
+- 2026-12-08 (**Conferência do Connect lê a equipe do projeto**, [contas-a-pagar](contas-a-pagar.md), Ajuste de 08/12): o Financeiro passa a ler o **detalhe do projeto** (`GET /projects/{id}`, contrato 4.1.2, escopo `projects:read`, que a conta já tem), e só a `team`: a coordenação e a supervisão, com quem é a responsável, para a conferência mostrar com quem falar. Substitui "o detalhe do projeto ainda não é lido" do Ajuste de 04/12 (fase 3).
+  - Lido **na hora**, quando alguém abre um lançamento na conferência; os nomes ficam só em memória (`repr=False`), nunca são gravados nem vão para o log. Como os nomes das pessoas (`/interviewers`), que a conferência também lê na hora.
+  - O projeto que o Connect não conhece mais (404) fica sem equipe, sem "fora do ar". A equipe é lida à parte: se só ela falhar (fora do contrato, sem resposta, recusa), a tela fica sem ela (`teamAvailable=false`) e a aprovação continua. Sem os nomes ou a situação da nota, a tela avisa e **aprovar** não passa: aprovar lê os dois de novo e, sem resposta, nada é aprovado (503); com a recusa do Connect (escopo, rota), 409 "fale com o administrador", que repetir não resolve.
+  - Com a folha desligada (`CONNECT_PAYROLL_ENABLED=false`), a conferência também para: o espelho deixa de seguir o Connect, e nada do que ficou nele é aprovado.
+  - **Nada é escrito no Connect** na conferência (Q66): a aprovação fica só aqui. Nenhuma chamada ao Connect acontece com transação aberta.
+  - O simulado (`CONNECT_MODE=simulated`) devolve uma coordenação e duas pessoas na supervisão, com nomes de exemplo.

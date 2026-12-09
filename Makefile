@@ -16,7 +16,7 @@
 #   make nginx                          por nome: o arquivo do nginx e como ligar o HTTPS (certbot)
 #   make admin EMAIL=voce@pesquisemais.com.br NOME="Seu nome"
 # Depois: make atualizar (backup, baixa a development e sobe a versão nova), ou make agendar para isso
-# rodar sozinho todo dia às 22h. Deu problema numa versão nova:
+# rodar sozinho todo dia às 12h30 e às 22h. Deu problema numa versão nova:
 # make voltar ARQUIVO=backups/banco-<data>.dump CONFIRMAR=sim. Do IP para o nome (ou o contrário):
 # make trocar-endereco DOMINIO=<nome>. `make` sozinho lista tudo.
 
@@ -191,21 +191,29 @@ parar: $(ENV_FILE) ## Para tudo, sem apagar nada (make subir volta)
 status: $(ENV_FILE) ## Mostra a versão no ar, a atualização automática e cada parte, se está saudável
 	@echo "Versão: $$(git log -1 --format='%h %s (%cd)' --date=format:'%d/%m/%Y %H:%M') na $$(git rev-parse --abbrev-ref HEAD)"
 	@if crontab -l 2>/dev/null | grep -qF "# $(CRON_MARCA)"; then \
-	  echo "Atualização automática: ligada, às $$(crontab -l | grep -F "# $(CRON_MARCA)" | awk '{ print $$2 }')h. Logs em backups/logs/"; \
+	  echo "Atualização automática: ligada, às $$($(HORARIOS_LIGADOS)). Logs em backups/logs/"; \
 	else echo "Atualização automática: desligada (make agendar)"; fi
 	$(COMPOSE) ps --all
 
 logs: $(ENV_FILE) ## Acompanha os logs (SERVICO=api para um só)
 	$(COMPOSE) logs -f --tail=200 $(SERVICO)
 
-atualizar: $(ENV_FILE) ## Faz backup, baixa a branch development e sobe a versão nova
+# O Caddy e a API param antes do backup e só voltam com a versão nova pronta: ninguém lança nada
+# depois do backup, e o make voltar não perde nada, nem com a equipe trabalhando (a atualização das
+# 12h30). As imagens novas são geradas antes de subir qualquer parte: um erro no build das telas não
+# deixa a API nova no ar recebendo lançamentos. O Financeiro fica fora do ar até a versão nova subir.
+atualizar: $(ENV_FILE) ## Para o Caddy e a API, faz backup, baixa a branch development e sobe a versão nova
 	@test -z "$$(git status --porcelain --untracked-files=no)" || { echo "Há mudança local nos arquivos do repositório: resolva antes (git status)."; exit 1; }
 	@antes=$$(git rev-parse --short HEAD) && \
-	  $(MAKE) --no-print-directory backup AGORA=$(AGORA) && \
-	  git fetch origin $(BRANCH) && git checkout -q $(BRANCH) && git merge --ff-only origin/$(BRANCH) && \
+	  echo "Parando o Caddy e a API para o backup guardar até o último lançamento." && \
+	  $(COMPOSE) stop proxy api && \
+	  { { $(MAKE) --no-print-directory backup AGORA=$(AGORA) && \
+	      git fetch origin $(BRANCH) && git checkout -q $(BRANCH) && git merge --ff-only origin/$(BRANCH); } || { \
+	    echo "A atualização parou antes da versão nova: a API e o Caddy voltam como estavam."; \
+	    $(COMPOSE) up -d --no-build --wait api proxy; exit 1; }; } && \
 	  echo "Versão: $$antes -> $$(git rev-parse --short HEAD)" && \
-	  { $(MAKE) --no-print-directory subir || { \
-	    echo; echo "A versão nova não subiu. Para voltar à $$antes com o banco de antes:"; \
+	  { { $(COMPOSE) build api frontend && $(MAKE) --no-print-directory subir; } || { \
+	    echo; echo "A versão nova não subiu, e o Financeiro está fora do ar. Para voltar à $$antes com o banco de antes:"; \
 	    echo "  make voltar ARQUIVO=backups/banco-$(AGORA).dump CONFIRMAR=sim"; \
 	    exit 1; }; }
 
@@ -295,7 +303,7 @@ restaurar-local: $(ENV_FILE) ## APAGA o banco e os arquivos e põe os do pacote 
 # O pacote do subir-projeto: o mais novo de backups/ (os nomes levam a data), ou PACOTE=...
 PACOTE ?= $(lastword $(sort $(wildcard backups/local-*-banco.dump)))
 
-subir-projeto: ## Primeira instalação de uma vez: configura, sobe, põe o banco do pacote de backups/, liga as 22h e gera o certificado ou o arquivo do nginx (IP=... ou DOMINIO=..., CONFIRMAR=sim)
+subir-projeto: ## Primeira instalação de uma vez: configura, sobe, põe o banco do pacote de backups/, liga as 12h30 e 22h e gera o certificado ou o arquivo do nginx (IP=... ou DOMINIO=..., CONFIRMAR=sim)
 	@test "$(CONFIRMAR)" = sim || { echo "Isto instala o Financeiro e põe nele o banco do pacote de backups/, APAGANDO o banco que este servidor tiver. Rode com IP=<IP do servidor> (ou DOMINIO=<nome>) CONFIRMAR=sim"; exit 1; }
 	@test -f $(ENV_FILE) || test -n "$(IP)$(DOMINIO)" || { echo 'Diga o endereço: make subir-projeto IP=192.168.30.15 CONFIRMAR=sim (ou DOMINIO=<nome>, atrás do nginx)'; exit 1; }
 	@test -n "$(PACOTE)" || { echo "Não achei o pacote do banco em backups/ (local-<data>-banco.dump, -arquivos.tgz e -chaves.env, do scripts/gerar-dump-local.sh)."; \
@@ -320,21 +328,31 @@ subir-projeto: ## Primeira instalação de uma vez: configura, sobe, põe o banc
 	  echo "  - $$falta" && \
 	  echo "  - Entre com as contas da máquina do desenvolvimento: mesma senha e mesmo autenticador." && \
 	  echo "  - O primeiro computador de cada conta vira pedido em Acessos; o super admin entra direto e libera." && \
-	  echo "  - Atualização automática ligada: todo dia às $(HORA)h (make status mostra)." && \
+	  echo "  - Atualização automática ligada: todo dia às $$($(HORARIOS_LIGADOS)) (make status mostra)." && \
 	  echo "  - Guarde o $(ENV_FILE) num cofre e apague $(patsubst %-banco.dump,%-chaves.env,$(PACOTE))."
 
-# A linha do cron leva o caminho do repositório: dá para ligar e desligar sem mexer nas outras.
-HORA ?= 22
+# Uma linha do cron por horário, todas com o caminho do repositório: dá para ligar e desligar sem
+# mexer nas outras. Horários em HH:MM, no fuso do servidor (São Paulo); HORA=21 ainda vale, para um só.
+HORARIOS ?= $(if $(HORA),$(HORA):00,12:30 22:00)
 CRON_MARCA = financeiro-atualizar $(CURDIR)
+# Os horários que estão no cron, para as mensagens: "12h30 e 22h"
+HORARIOS_LIGADOS = crontab -l 2>/dev/null | grep -F "\# $(CRON_MARCA)" | \
+  awk '{ h[++n] = $$2 "h" ($$1 == "0" ? "" : sprintf("%02d", $$1)) } \
+    END { for (i = 1; i <= n; i++) printf "%s%s", h[i], (i == n ? "" : (i == n - 1 ? " e " : ", ")) }'
 
-agendar: ## Liga a atualização automática: todo dia às 22h, backup e versão nova da development (HORA=22)
+agendar: ## Liga a atualização automática: todo dia às 12h30 e às 22h, backup e versão nova da development (HORARIOS="12:30 22:00")
 	@command -v crontab >/dev/null || { echo "Falta o cron: sudo apt install -y cron"; exit 1; }
-	@case "$(HORA)" in [0-9]|1[0-9]|2[0-3]) ;; *) echo "HORA vai de 0 a 23: $(HORA)"; exit 1;; esac
+	@test -n "$(strip $(HORARIOS))" || { echo 'Diga ao menos um horário: HORARIOS="12:30 22:00"'; exit 1; }
+	@for h in $(HORARIOS); do case "$$h" in [0-9]:[0-5][0-9]|[01][0-9]:[0-5][0-9]|2[0-3]:[0-5][0-9]) ;; \
+	  *) echo "Horário em HH:MM, de 00:00 a 23:59: $$h"; exit 1;; esac; done
 	@{ crontab -l 2>/dev/null | grep -vF "# $(CRON_MARCA)"; \
-	  echo '0 $(HORA) * * * cd "$(CURDIR)" && bash deploy/atualizar-agendado.sh # $(CRON_MARCA)'; } | crontab -
-	@echo "Agendado: todo dia às $(HORA)h, a versão nova da $(BRANCH) (ou só o backup, se não houver). Logs em backups/logs/. Para desligar: make desagendar"
+	  for h in $(HORARIOS); do \
+	    printf '%d %d * * * cd "%s" && bash deploy/atualizar-agendado.sh # %s\n' \
+	      "$$((10#$${h#*:}))" "$$((10#$${h%:*}))" "$(CURDIR)" "$(CRON_MARCA)"; \
+	  done; } | crontab -
+	@echo "Agendado: todo dia às $$($(HORARIOS_LIGADOS)), a versão nova da $(BRANCH) (ou só o backup, se não houver). Logs em backups/logs/. Para desligar: make desagendar"
 
-desagendar: ## Desliga a atualização automática (tira a linha do cron)
+desagendar: ## Desliga a atualização automática (tira as linhas do cron)
 	@command -v crontab >/dev/null || { echo "Falta o cron: sudo apt install -y cron"; exit 1; }
 	@crontab -l 2>/dev/null | grep -vF "# $(CRON_MARCA)" | crontab -
 	@echo "Atualização automática desligada. O backup diário que vinha dela também parou: make backup, ou make agendar de novo."

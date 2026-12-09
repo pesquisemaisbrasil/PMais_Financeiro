@@ -20,6 +20,9 @@ acerta valores e pessoas.
   read do projeto pronto traz tudo dele, adiantamentos inclusive.
 - Conta com baixa não é recalculada; conta nova não entra com o mês de hoje fechado.
 - Só lê o Connect; a baixa continua pelo PDF de comprovantes, travada até a virada.
+- Só o item **aprovado na Conferência do Connect** entra na conta (reunião de 03/12,
+  `services/connect_review.py`). O que chegou ou mudou no Connect depois da aprovação espera a
+  próxima; o devolvido ou removido sai da conta na hora, sem esperar ninguém.
 - Leitura e gravação separadas: nenhuma chamada ao Connect com transação aberta.
 - Com o feed de eventos ligado (fase 2), a rodada periódica não relê os adiantamentos de todo
   projeto: o evento `advances.changed` relê o projeto avisado e a leitura completa do dia relê
@@ -31,6 +34,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
 
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -89,8 +93,11 @@ class _Linked:
     ref_id: int
     connect_id: int
     since: datetime | None
-    people: set[tuple[date, int]]  # (vencimento, pessoa) a pagar no espelho
+    people: set[tuple[date, int]]  # (vencimento, pessoa) aprovado e a pagar no espelho
     named: set[tuple[date, int]]  # (vencimento, pessoa) que já tem linha na conta
+    # itens do espelho esperando a Conferência do Connect, ("entrevista" | "adiantamento", id no
+    # Connect): não entram em conta nesta rodada, então não pedem nome nem nota ao Connect
+    waiting: set[tuple[str, int]] = field(default_factory=set)
     items: list[ConnectPayable] = field(default_factory=list)
     # None: não relidos nesta rodada (o feed de eventos ligado traz o `advances.changed`)
     advances: list[ConnectAdvance] | None = None
@@ -124,6 +131,11 @@ def _since(db: Session, ref_id: int) -> datetime | None:
     return _as_utc(last) - SINCE_MARGIN if last else None
 
 
+def account_description(project: Project) -> str:
+    """A descrição da conta Do Connect em Contas a pagar; a Conferência mostra a mesma."""
+    return f"Entrevistadores do Connect · {project.code} {project.title}"[:255]
+
+
 def ready_for_payroll(project: Project) -> bool:
     """Com unidade e centro de custo, e não encerrado: só esse projeto a folha lê e a conferência
     diária confere (S1 da revisão de 04/12)."""
@@ -155,6 +167,17 @@ def _mirror(db: Session, ref_id: int, launched_from: date) -> list[ConnectPayabl
     )
 
 
+def approved(row: ConnectPayableItem) -> bool:
+    """Aprovado na Conferência do Connect com o valor e o vencimento de agora: o item que mudou
+    no Connect depois da aprovação volta a esperar (e sai da conta até a nova aprovação)."""
+    return (
+        row.approved_at is not None
+        and row.approved_amount is not None
+        and Decimal(row.approved_amount) == Decimal(row.amount)
+        and row.approved_due == row.dueOn
+    )
+
+
 def _linked(
     db: Session, incremental: bool, launched_from: date, only: set[int] | None
 ) -> tuple[list[_Linked], int]:
@@ -168,24 +191,31 @@ def _linked(
         query = query.filter(ProjectRef.connect_project_id.in_(only))
     rows = query.order_by(Project.id).all()
     ready = [(project, ref) for project, ref in rows if ready_for_payroll(project)]
-    return [
-        _Linked(
-            project_id=project.id,
-            ref_id=ref.id,
-            connect_id=ref.connect_project_id,
-            since=_since(db, ref.id) if incremental else None,
-            people={
-                (row.dueOn, row.connect_interviewer_id)
-                for row in _mirror(db, ref.id, launched_from)
-            },
-            named={
-                (payable.dueDate, item.connect_interviewer_id)
-                for payable in _connect_payables(db, ref.connect_project_id)
-                for item in payable.items
-            },
+    linked = []
+    for project, ref in ready:
+        mirror = _mirror(db, ref.id, launched_from)
+        linked.append(
+            _Linked(
+                project_id=project.id,
+                ref_id=ref.id,
+                connect_id=ref.connect_project_id,
+                since=_since(db, ref.id) if incremental else None,
+                people={(row.dueOn, row.connect_interviewer_id) for row in mirror if approved(row)},
+                named={
+                    (payable.dueDate, item.connect_interviewer_id)
+                    for payable in _connect_payables(db, ref.connect_project_id)
+                    for item in payable.items
+                },
+                waiting={_mirror_key(row) for row in mirror if not approved(row)},
+            )
         )
-        for project, ref in ready
-    ], len(rows) - len(ready)
+    return linked, len(rows) - len(ready)
+
+
+def _mirror_key(row: ConnectPayableItem) -> tuple[str, int]:
+    if row.kind == "adiantamento":
+        return ("adiantamento", int(row.connect_advance_id))
+    return ("entrevista", int(row.connect_interview_id))
 
 
 def _read(
@@ -208,17 +238,23 @@ def _read(
         if advances or project.since is None:
             # o projeto lido pela primeira vez (acabou de ficar pronto) traz os adiantamentos já
             project.advances = connect.list_advances(project.connect_id)
+        # o que já espera a Conferência do Connect não entra em conta nesta rodada: sem ele, o
+        # adiantamento esperando (o `/advances` vem inteiro) pediria nome e nota a cada rodada
         lines = (
             project.people
             | {
                 (i.due_on, i.interviewer_id)
                 for i in project.items
-                if i.status == "to_pay" and _as_utc(i.launched_at) >= start
+                if i.status == "to_pay"
+                and _as_utc(i.launched_at) >= start
+                and ("entrevista", i.interview_id) not in project.waiting
             }
             | {
                 (a.due_on, a.interviewer_id)
                 for a in project.advances or []
-                if a.status == "to_pay" and _as_utc(a.launched_at) >= start
+                if a.status == "to_pay"
+                and _as_utc(a.launched_at) >= start
+                and ("adiantamento", a.advance_id) not in project.waiting
             }
         )
         missing = {person for _, person in (lines if not incremental else lines - project.named)}
@@ -267,43 +303,75 @@ def _fresh_advances(db: Session, advances: list[ConnectAdvance]) -> list[Connect
 Line = tuple[int, bool]  # (pessoa, é o adiantamento): uma linha da conta
 
 
-def _before_cutoff(db: Session, ref_id: int, launched_from: date) -> set[int]:
-    """Quem tem entrevista de antes do corte ainda sem baixa no Connect (a pagar, ou coberta pelo
-    adiantamento). O Connect usa o adiantamento nas entrevistas sem baixa, da mais antiga para a
-    mais nova, e não sabe do que o sistema antigo pagou: o adiantamento dessa pessoa pode ter
-    coberto entrevista já paga lá e não ser descontado de nada aqui."""
-    rows = (
-        db.query(ConnectPayableItem.connect_interviewer_id)
+Rows = tuple[list[ConnectPayableItem], list[ConnectPayableItem]]  # (na folha, adiantamento retido)
+
+
+def payroll_rows_by_ref(db: Session, ref_ids: list[int], launched_from: date) -> dict[int, Rows]:
+    """Por projeto do espelho: os itens que a folha leva em conta, aprovados ou não, e os
+    adiantamentos deixados de fora (Q79). A Conferência do Connect mostra os mesmos itens.
+
+    O adiantamento fica de fora para quem tem entrevista de antes do corte ainda sem baixa no
+    Connect (a pagar, ou coberta pelo adiantamento): o Connect usa o adiantamento nas entrevistas
+    sem baixa, da mais antiga para a mais nova, e não sabe do que o sistema antigo pagou, então ele
+    pode ter coberto entrevista já paga lá e não ser descontado de nada aqui."""
+    if not ref_ids:
+        return {}
+    start = _start(launched_from)
+    old = {
+        (int(ref), int(person))
+        for ref, person in db.query(
+            ConnectPayableItem.project_ref_id, ConnectPayableItem.connect_interviewer_id
+        )
         .filter(
-            ConnectPayableItem.project_ref_id == ref_id,
+            ConnectPayableItem.project_ref_id.in_(ref_ids),
             ConnectPayableItem.kind == "entrevista",
             ConnectPayableItem.status.in_(("a_pagar", "adiantamento")),
-            ConnectPayableItem.launchedAt < _start(launched_from),
+            ConnectPayableItem.launchedAt < start,
         )
         .distinct()
+    }
+    found: dict[int, Rows] = {ref: ([], []) for ref in ref_ids}
+    rows = (
+        db.query(ConnectPayableItem)
+        .filter(
+            ConnectPayableItem.project_ref_id.in_(ref_ids),
+            ConnectPayableItem.status.in_(IN_PAYROLL),
+            ConnectPayableItem.amount > 0,
+            ConnectPayableItem.launchedAt >= start,
+        )
+        .order_by(ConnectPayableItem.id)
+        # o item que outra transação acabou de aprovar (ou mudar) é relido, não o da memória
+        .populate_existing()
     )
-    return {int(person) for (person,) in rows}
+    for row in rows:
+        ref = int(row.project_ref_id)
+        kept, held = found[ref]
+        person = int(row.connect_interviewer_id)
+        (held if row.kind == "adiantamento" and (ref, person) in old else kept).append(row)
+    return found
 
 
 def _groups(
     db: Session, ref_id: int, launched_from: date
-) -> tuple[dict[date, tuple[dict[Line, Decimal], date]], set[int]]:
-    """{vencimento: ({linha: valor}, dia do lançamento mais antigo)} a partir do espelho: as
-    entrevistas de cada pessoa somam numa linha e o adiantamento dela fica noutra. Devolve também
-    quem teve o adiantamento deixado de fora (Q79: espera, para não pagar duas vezes)."""
-    old = _before_cutoff(db, ref_id, launched_from)
+) -> tuple[dict[date, tuple[dict[Line, Decimal], date]], set[int], dict[date, Decimal]]:
+    """{vencimento: ({linha: valor}, dia do lançamento mais antigo)} a partir dos itens
+    aprovados do espelho: as entrevistas de cada pessoa somam numa linha e o adiantamento dela fica
+    noutra. Devolve também quem teve o adiantamento deixado de fora (Q79) e, por vencimento, quanto
+    espera a Conferência do Connect."""
+    rows, held_rows = payroll_rows_by_ref(db, [ref_id], launched_from)[ref_id]
+    held = {int(row.connect_interviewer_id) for row in held_rows}
     groups: dict[date, tuple[dict[Line, Decimal], date]] = {}
-    held: set[int] = set()
-    for row in _mirror(db, ref_id, launched_from):
+    waiting: dict[date, Decimal] = {}
+    for row in rows:
+        if not approved(row):
+            waiting[row.dueOn] = waiting.get(row.dueOn, ZERO) + Decimal(row.amount)
+            continue  # espera a Conferência do Connect
         person, advance = int(row.connect_interviewer_id), row.kind == "adiantamento"
-        if advance and person in old:
-            held.add(person)
-            continue
         launched = _as_utc(row.launchedAt).date()  # meia-noite UTC = o dia em São Paulo
         lines, first = groups.get(row.dueOn, ({}, launched))
         lines[(person, advance)] = lines.get((person, advance), ZERO) + Decimal(row.amount)
         groups[row.dueOn] = (lines, min(first, launched))
-    return groups, held
+    return groups, held, waiting
 
 
 def _line(item: PayableItem) -> Line:
@@ -339,9 +407,21 @@ def _fill_items(payable: Payable, lines: dict[Line, Decimal], linked: _Linked) -
         payable.items.remove(gone)
 
 
-def _event(payable: Payable, text: str) -> None:
+def _event(payable: Payable, text: str, user_id: int | None = None) -> None:
     # sem usuário: o histórico mostra "P+ Connect" (services/payable.py, SYSTEM_NAME)
-    payable.events.append(PayableEvent(user_id=None, text=text[:500]))
+    payable.events.append(PayableEvent(user_id=user_id, text=text[:500]))
+
+
+@dataclass(frozen=True)
+class Approval:
+    """A aprovação de um lançamento que acabou de acontecer na Conferência do Connect: o evento da
+    conta desse vencimento sai com o nome de quem aprovou."""
+
+    due: date
+    user_id: int
+
+
+APPROVED = "Aprovada na Conferência do Connect"
 
 
 def _rebuild(
@@ -350,6 +430,7 @@ def _rebuild(
     refs: tuple[ExpenseCategory, PaymentMethod],
     launched_from: date,
     result: PayrollSync,
+    approval: Approval | None = None,
 ) -> None:
     project = db.get(Project, linked.project_id)
     if project is None or not ready_for_payroll(project):
@@ -358,7 +439,7 @@ def _rebuild(
     unit = db.get(BusinessUnit, project.unit_id)
     assert unit is not None  # FK
     category, method = refs
-    description = f"Entrevistadores do Connect · {project.code} {project.title}"[:255]
+    description = account_description(project)
     # a mesma trava da baixa (services/payable.py, _get): conta em pagamento espera a baixa acabar
     existing = {
         p.importKey: p
@@ -370,7 +451,7 @@ def _rebuild(
         .with_for_update(of=Payable)
         .populate_existing()
     }
-    groups, held = _groups(db, linked.ref_id, launched_from)
+    groups, held, waiting = _groups(db, linked.ref_id, launched_from)
     result.held += len(held)
     dues = set(groups) | {p.dueDate for p in existing.values()}
     for due in sorted(dues):
@@ -378,6 +459,13 @@ def _rebuild(
         total = sum(lines.values(), ZERO)
         people = len({person for person, _ in lines})
         payable = existing.get(_key(linked.connect_id, due))
+        approver = approval.user_id if approval and approval.due == due else None
+        # o que saiu da conta por ter mudado depois da aprovação espera a conferência: não sumiu
+        review = (
+            f"; {format_brl(waiting[due])} espera a Conferência do Connect"
+            if waiting.get(due)
+            else ""
+        )
         if payable is None:
             if total <= 0:
                 continue
@@ -398,7 +486,10 @@ def _rebuild(
                 allocations=[PayableAllocation(project_id=project.id, amount=total)],
             )
             db.add(payable)
-            _event(payable, f"Lançada pelo P+ Connect: {_payee(people)}, {format_brl(total)}")
+            if approver is not None:
+                _event(payable, f"{APPROVED}: {_payee(people)}, {format_brl(total)}", approver)
+            else:
+                _event(payable, f"Lançada pelo P+ Connect: {_payee(people)}, {format_brl(total)}")
             result.created += 1
         elif payable.deletedAt is not None:
             continue
@@ -411,7 +502,13 @@ def _rebuild(
             # valor e as pessoas que tinha
             if payable.canceledAt is None:
                 payable.canceledAt = datetime.now(UTC)
-                _event(payable, "Cancelada pelo P+ Connect: as entrevistas saíram da folha")
+                _event(
+                    payable,
+                    "Cancelada pelo P+ Connect: tudo o que estava nela mudou e espera a "
+                    f"Conferência do Connect ({format_brl(waiting[due])})"
+                    if waiting.get(due)
+                    else "Cancelada pelo P+ Connect: as entrevistas saíram da folha",
+                )
                 result.updated += 1
                 sheet_marks.mark_outdated(
                     db,
@@ -430,11 +527,18 @@ def _rebuild(
                 project.cost_center_id,
                 description,
             )
-            if payable.canceledAt is not None:
+            if approver is not None and (payable.canceledAt is not None or current != lines):
+                before = (
+                    "cancelada"
+                    if payable.canceledAt is not None
+                    else format_brl(Decimal(payable.amount))
+                )
+                _event(payable, f"{APPROVED}: {before} → {format_brl(total)}", approver)
+            elif payable.canceledAt is not None:
                 _event(payable, f"Voltou pelo P+ Connect: {format_brl(total)}")
             elif current != lines:
                 before = format_brl(Decimal(payable.amount))
-                _event(payable, f"Mudou no P+ Connect: {before} → {format_brl(total)}")
+                _event(payable, f"Mudou no P+ Connect: {before} → {format_brl(total)}{review}")
             elif moved:
                 _event(payable, "Mudou o cadastro do projeto: unidade, centro de custo ou nome")
             result.updated += payable.canceledAt is not None or current != lines or moved
@@ -464,7 +568,14 @@ def _rebuild(
 
 def _refs(db: Session, warn: bool) -> tuple[ExpenseCategory, PaymentMethod] | None:
     categories = db.query(ExpenseCategory).filter_by(code=CATEGORY_CODE, active=True).all()
-    method = db.query(PaymentMethod).filter_by(name=PAYMENT_METHOD, active=True).first()
+    # "PIX" como no sistema antigo; sem ele, "Pix" (o cadastro dos dados de demonstração)
+    methods = (
+        db.query(PaymentMethod)
+        .filter(func.lower(PaymentMethod.name) == PAYMENT_METHOD.lower(), PaymentMethod.active)
+        .order_by(PaymentMethod.id)
+        .all()
+    )
+    method = next((m for m in methods if m.name == PAYMENT_METHOD), methods[0] if methods else None)
     if len(categories) != 1 or method is None:
         if warn:
             logger.warning(
@@ -475,6 +586,40 @@ def _refs(db: Session, warn: bool) -> tuple[ExpenseCategory, PaymentMethod] | No
             )
         return None
     return categories[0], method
+
+
+def payroll_refs(db: Session) -> tuple[ExpenseCategory, PaymentMethod] | None:
+    """O plano de contas e a forma de pagamento da folha, para a Conferência do Connect."""
+    return _refs(db, warn=False)
+
+
+def rebuild_project(
+    db: Session,
+    *,
+    project_id: int,
+    ref_id: int,
+    connect_id: int,
+    refs: tuple[ExpenseCategory, PaymentMethod],
+    launched_from: date,
+    names: dict[int, str],
+    fiscal: dict[int, tuple[str | None, str | None]],
+    approval: Approval,
+) -> PayrollSync:
+    """Refaz as contas de um projeto a partir do espelho, na mesma transação da aprovação da
+    Conferência do Connect. `names` e `fiscal` foram lidos do Connect antes de abrir a transação."""
+    result = PayrollSync()
+    linked = _Linked(
+        project_id=project_id,
+        ref_id=ref_id,
+        connect_id=connect_id,
+        since=None,
+        people=set(),
+        named=set(),
+        names=names,
+        fiscal=fiscal,
+    )
+    _rebuild(db, linked, refs, launched_from, result, approval)
+    return result
 
 
 def sync_payroll(

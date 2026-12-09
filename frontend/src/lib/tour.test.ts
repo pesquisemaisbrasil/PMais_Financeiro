@@ -56,6 +56,7 @@ describe("passeio de cada tela", () => {
     expect(Object.keys(SCREEN_TOURS).sort()).toEqual([
       "/cadastros",
       "/conferencia-bancaria",
+      "/conferencia-connect",
       "/contas-a-pagar",
       "/contas-a-receber",
       "/divergencias",

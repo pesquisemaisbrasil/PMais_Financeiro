@@ -31,6 +31,7 @@ export const NAV: Entry[] = [
     children: [
       { href: "/contas-a-pagar", label: "Contas a pagar", counted: true },
       { href: "/contas-a-receber", label: "Contas a receber" },
+      { href: "/conferencia-connect", label: "Conferência do Connect" },
       { href: "/notas-e-rpa", label: "Notas e RPA" },
       { href: "/conferencia-bancaria", label: "Conferência bancária" },
       { href: "/divergencias", label: "Divergências" },
