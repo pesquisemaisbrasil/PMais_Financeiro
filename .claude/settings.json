@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PYTHONUTF8=1 python \"$CLAUDE_PROJECT_DIR/backend/scripts/converter_transcricoes.py\"",
+            "timeout": 60,
+            "statusMessage": "Convertendo transcrições novas (.docx → .md)"
+          }
+        ]
+      }
+    ]
+  }
+}
