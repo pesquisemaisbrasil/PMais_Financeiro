@@ -32,8 +32,8 @@ case "$modo" in
 esac
 
 # P+ Connect pela rede Docker interna (ADR 0031): só com CONNECT_NETWORK no deploy/.env e a rede
-# já criada pelo Connect. Sem a rede, avisa e sobe sem ela (a atualização das 22h não pode falhar
-# por isso): o Financeiro só fica sem o Connect.
+# já criada pelo Connect. Sem a rede, avisa e sobe sem ela (a atualização automática não pode
+# falhar por isso): o Financeiro só fica sem o Connect.
 extra=()
 rede_connect=$(env_get CONNECT_NETWORK)
 if [ -n "$rede_connect" ]; then
