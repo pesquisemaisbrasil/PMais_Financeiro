@@ -21,7 +21,7 @@ Regras de trabalho, skills e revisores: [AGENTS.md](../AGENTS.md).
 | [handoff/](handoff/README.md) | Pacote técnico: stack, padrões, banco, UI, segurança, integração com o Connect, domínio do pagamento de entrevistadores, testes, processo e plano do Módulo 1 |
 | [specs/](specs/README.md) | Contrato de comportamento por área, organizado por módulo; o que ainda não entrou fica em `futuro/` |
 | [planning/](planning/roadmap.md) | Roadmap dos módulos, perguntas abertas e histórico das decisões de documentação |
-| [transcricoes/](transcricoes/2026-10-21-processo-de-reconciliacao-e-lancamento.md) | Registro das reuniões que viraram requisito (resumo com minuto, sem dado pessoal); a mais recente é o [kickoff de 03/11](transcricoes/2026-11-03-kickoff-com-o-financeiro.md) |
+| [transcricoes/](transcricoes/2026-10-21-processo-de-reconciliacao-e-lancamento.md) | Registro das reuniões que viraram requisito (resumo com minuto, sem dado pessoal); a mais recente é o [kickoff de 03/11](transcricoes/2026-11-03-kickoff-com-o-financeiro.md). Transcrição em .docx vira `-bruta.md` sozinha (AGENTS.md, regra 12) |
 | [architecture/](architecture/README.md) | [ADRs](architecture/adr/README.md) e, conforme forem escritos, modelo de dados, segurança e LGPD |
 | [development/](development/README.md) | Padrões de código, testes e entrega; por enquanto aponta para o handoff |
 | [operations/](operations/README.md) | Runbooks; por enquanto aponta para o README da raiz. Inclui [testar com o Connect de dev](operations/testar-com-o-connect-dev.md), a partir do [guia do João](connect-dev-integracao-financeiro.md), e a [versão de demonstração](operations/publicar-a-versao-de-teste.md) (telas reais com dados fictícios, no site do protótipo) |

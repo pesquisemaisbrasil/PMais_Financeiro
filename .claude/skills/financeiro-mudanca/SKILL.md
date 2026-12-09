@@ -13,6 +13,7 @@ Os contratos estão nos docs; esta rotina fixa a ordem e o que não pode ser esq
 - Mexe em comprovante, conciliação, baixa ou planilha: leia as invariantes em [docs/handoff/08-dominio-e-codigo-atual.md](../../../docs/handoff/08-dominio-e-codigo-atual.md).
 - Mexe na conversa com o P+ Connect: leia [docs/specs/integracao-com-o-connect.md](../../../docs/specs/integracao-com-o-connect.md).
 - Pedido novo vindo de reunião ou conversa: registre a fala bruta em `docs/transcricoes/AAAA-MM-DD-assunto.md` antes de interpretar. É a evidência do que foi pedido.
+- Transcrição que chegou em .docx: leia a `AAAA-MM-DD-assunto-bruta.md` que o hook gerou (AGENTS.md, regra 12). Se ela não existir, rode `python backend/scripts/converter_transcricoes.py`.
 - **Ambíguo em regra de negócio:** pergunte. **Ambíguo em detalhe técnico:** escolha o mais seguro e registre (passo 5).
 
 ## 2. Backend (`backend/`)
