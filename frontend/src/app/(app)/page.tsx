@@ -3,6 +3,7 @@
 import {
   CalendarClock,
   CalendarDays,
+  ClipboardCheck,
   FileCheck,
   HandCoins,
   House,
@@ -21,6 +22,7 @@ import { SortHead, useSort } from "@/components/RecordParts";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { screenAllowed } from "@/lib/access";
 import { ApiError, getHome } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { brl, formatDate, greeting, plural, weekday, type AttentionItem, type HomeSummary } from "@/lib/payables";
@@ -32,6 +34,7 @@ const ATTENTION_ICONS: Record<AttentionItem["kind"], [LucideIcon, keyof typeof I
   hoje: [CalendarClock, "ambar"],
   devolvida: [Undo2, "vermelho"],
   connect: [Link2, "azul"],
+  "conferencia-connect": [ClipboardCheck, "azul"],
   provisoes: [PiggyBank, "ambar"],
 };
 
@@ -63,6 +66,8 @@ function Content({ home }: { home: HomeSummary }) {
   const [weekSort, changeWeekSort] = useSort<WeekColumn>();
   const [upcomingSort, changeUpcomingSort] = useSort<UpcomingColumn>();
   const weeks = home.cashflow.map((week, order): Week => ({ ...week, order }));
+  // o aviso de uma tela bloqueada para a pessoa (ou só de quem vê todas as empresas) não aparece
+  const attention = home.attention.filter((item) => !user || screenAllowed(user, item.link));
 
   return (
     <>
@@ -94,10 +99,10 @@ function Content({ home }: { home: HomeSummary }) {
 
       <div className="mb-6 grid grid-cols-[repeat(auto-fit,minmax(min(340px,100%),1fr))] gap-4">
         <div className={CARD}>
-          <CardTitle title="Precisa da sua atenção" subtitle={plural(home.attention.length, "item", "itens")} />
-          {home.attention.length ? (
+          <CardTitle title="Precisa da sua atenção" subtitle={plural(attention.length, "item", "itens")} />
+          {attention.length ? (
             <ul>
-              {home.attention.map((item) => {
+              {attention.map((item) => {
                 const [Icon, color] = ATTENTION_ICONS[item.kind];
                 return (
                   <li key={item.link + item.title} className="flex items-center gap-3 border-t border-border px-5 py-3 first:border-t-0">

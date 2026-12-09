@@ -12,7 +12,7 @@ export const ROLE_LABELS: Record<string, string> = {
 export const isAdmin = (role: string | undefined) => role === "admin" || role === "superadmin";
 export const isSuperAdmin = (role: string | undefined) => role === "superadmin";
 
-const SCREENS = ["contas-a-pagar", "contas-a-receber", "conferencia-bancaria", "divergencias"];
+const SCREENS = ["contas-a-pagar", "contas-a-receber", "conferencia-connect", "conferencia-bancaria", "divergencias"];
 
 /** A tela bloqueável de um endereço; null para as que não se bloqueiam (Início, Acessos...). */
 export function screenOf(href: string): string | null {
@@ -28,7 +28,7 @@ export function screenOf(href: string): string | null {
 }
 
 /** Telas que juntam todas as empresas: o servidor recusa (403) quem vê só algumas, então ela some do menu. */
-const ALL_COMPANIES_SCREENS = ["divergencias"];
+const ALL_COMPANIES_SCREENS = ["conferencia-connect", "divergencias"];
 
 export function screenAllowed(
   user: { blockedScreens?: string[]; companyIds?: number[] | null },
