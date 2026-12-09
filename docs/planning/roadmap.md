@@ -569,6 +569,19 @@ Migration `e3f5a7c9b1d4`: 4 colunas em `connect_payable_items` e o passo que apr
 5. Bloqueie a tela Conferência do Connect para alguém em Usuários: o menu e o aviso do Início somem para essa pessoa, e o endereço `/conferencia-connect` mostra "Tela não liberada".
 6. Testes: `pytest tests/test_conferencia_do_connect.py tests/test_connect_payroll.py`, `npx vitest run src/lib/connect-review.test.ts` e `npx playwright test e2e/conferencia-do-connect.spec.ts`.
 
+## Despesas Veículos e atualização também às 12h30 (09/12/2026)
+
+Dois pedidos do Bruno ([registro](../transcricoes/2026-12-09-atualizacao-12h30-e-despesas-veiculos.md)):
+- **plano de contas:** grupo novo **015 Despesas Veículos**, na linha Despesas administrativas do DRE, com **015.001 Imposto - IPVA** (a conta do sistema antigo, que saiu de Impostos com o que foi lançado nela e com o nome de lá, que a importação do relatório antigo usa), **015.002 Licenciamento** e **015.003 Multas** ([cadastros-e-dimensoes](../specs/cadastros-e-dimensoes.md), Ajuste de 09/12). Migration `d9e1f3a5c7b9`, só de dados, e só no plano de contas do sistema antigo;
+- **servidor:** a atualização automática roda às **12h30 e às 22h**. O `make atualizar` para o Caddy e a API antes do backup e gera as imagens novas antes de subir qualquer parte, para a volta automática não perder o que a equipe lançou no meio do dia. Uma atualização interrompida no meio volta ao ar no horário seguinte. Nos dias com versão nova, o Financeiro fica fora do ar por alguns minutos ([DEPLOY.md](../../DEPLOY.md), seções 7 e 9; [ADR 0026](../architecture/adr/0026-banco-local-no-servidor-e-atualizacao-as-22h.md), atualização de 09/12). No servidor já ligado, rode `make agendar` uma vez.
+
+**Como testar:**
+
+1. No backend, `python -m alembic upgrade head`. Em **Cadastros → Plano de contas**, o grupo **015 Despesas Veículos** aparece com "Imposto - IPVA", Licenciamento e Multas, e o grupo 013 não tem mais o IPVA. Na **Nova conta a pagar**, a escolha do plano de contas tem as três contas novas (015.001, 015.002 e 015.003).
+2. No **DRE**, uma conta lançada em IPVA aparece em Despesas administrativas, não em Impostos sobre vendas.
+3. No servidor: `make agendar`, e `make status` diz "Atualização automática: ligada, às 12h30 e 22h". `crontab -l` tem duas linhas do Financeiro, e as outras continuam. `make desagendar` tira as duas.
+4. Testes: `pytest tests/test_despesas_veiculos.py`. O fluxo `deploy.yml` confere o `make status` e o `make desagendar`.
+
 ## Como testar
 
 Cada módulo, ao ser entregue, ganha aqui o roteiro manual de teste (como no roadmap do Connect).
