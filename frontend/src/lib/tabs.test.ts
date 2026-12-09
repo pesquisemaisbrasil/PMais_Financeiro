@@ -116,13 +116,13 @@ describe("abas de telas", () => {
     const storage = {
       "financeiro:abas:2": "{}",
       "financeiro:abas:7": "{}",
-      "financeiro:passeio-visto": "1",
+      "financeiro:passeio-sem-abrir-sozinho": "1",
       removeItem(key: string) {
         delete (this as Record<string, unknown>)[key];
       },
     };
     forgetTabs(storage as unknown as Storage);
-    expect(Object.keys(storage)).toEqual(["financeiro:passeio-visto", "removeItem"]);
+    expect(Object.keys(storage)).toEqual(["financeiro:passeio-sem-abrir-sozinho", "removeItem"]);
   });
 
   it("guardar e ler na aba do navegador, ignorando o que não é tela ou está estragado", () => {

@@ -194,7 +194,12 @@ ADMINS = [
     "niveis-admin@e2e.invalid",
     "empresas-admin@e2e.invalid",
 ]
-SUPERADMINS = ["niveis-super@e2e.invalid", "cadastro-super@e2e.invalid"]
+# passeio-telas anda pelos passeios de Acessos e Demandas, que só o super admin abre
+SUPERADMINS = [
+    "niveis-super@e2e.invalid",
+    "cadastro-super@e2e.invalid",
+    "passeio-telas@e2e.invalid",
+]
 
 
 def seed_receipts(db) -> None:  # type: ignore[no-untyped-def]
@@ -551,6 +556,9 @@ def main() -> None:
                 user.role = "admin"
             if email in SUPERADMINS:
                 user.role = "superadmin"
+            if email == "passeio-telas@e2e.invalid":
+                # quem já usava o sistema (a migração de 09/12 marca "*"): nada abre sozinho
+                user.toursSeenText = "*"
             db.add(MfaRecoveryCode(user_id=user.id, codeHash=hash_token(RECOVERY_CODE)))
         seed_payables(db)
         seed_receipts(db)
