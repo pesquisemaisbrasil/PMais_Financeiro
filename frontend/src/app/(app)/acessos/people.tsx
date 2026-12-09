@@ -142,13 +142,14 @@ export function PeopleAdmin({ myRole }: { myRole: string }) {
               <TableCell className={TD}>
                 <Tag color={ROLE_COLORS[row.role] ?? "cinza"}>{row.roleLabel}</Tag>
               </TableCell>
-              <TableCell className={TD}>
+              {/* lista longa quebra a linha: não alarga a tabela nem empilha os botões (09/12) */}
+              <TableCell className={`${TD} min-w-48 whitespace-normal`}>
                 {row.blockedScreens.length ? row.blockedScreens.map(label).join(", ") : "Nenhuma"}
               </TableCell>
               <TableCell className={`${TD} whitespace-normal`}>{companiesText(row)}</TableCell>
               <TableCell className={`${TD} text-right`}>
                 {row.canEdit ? (
-                  <div className="flex flex-wrap justify-end gap-2">
+                  <div className="flex justify-end gap-2">
                     {row.canChangeRole && (
                       <Button
                         variant="outline"
@@ -184,7 +185,7 @@ export function PeopleAdmin({ myRole }: { myRole: string }) {
                     )}
                   </div>
                 ) : (
-                  <span className="text-xs text-muted-foreground">{why(row)}</span>
+                  <span className="inline-block max-w-40 text-xs whitespace-normal text-muted-foreground">{why(row)}</span>
                 )}
               </TableCell>
             </TableRow>
