@@ -19,6 +19,7 @@ from api.batches import shared as batches_shared_router
 from api.browsers import router as browsers_router
 from api.cash_flow import router as cash_flow_router
 from api.connect_events import router as connect_events_router
+from api.connect_review import router as connect_review_router
 from api.dre import monthly_router
 from api.dre import router as dre_router
 from api.fiscal_documents import router as fiscal_documents_router
@@ -159,3 +160,4 @@ app.include_router(project_receipts_router)
 app.include_router(fiscal_documents_router)
 app.include_router(search_router)
 app.include_router(connect_events_router)
+app.include_router(connect_review_router)

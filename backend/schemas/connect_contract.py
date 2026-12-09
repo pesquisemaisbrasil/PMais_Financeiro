@@ -141,7 +141,8 @@ class ProjectTeam(Answer):
 
 class ProjectDetail(ProjectRow):
     """`GET /projects/{id}` (contrato 4.1.2, desde 01/12/2026): o projeto com as linhas de
-    pagamento, a plataforma de coleta e a equipe. O Financeiro ainda não lê esta rota."""
+    pagamento, a plataforma de coleta e a equipe. O Financeiro lê só a equipe, para a Conferência
+    do Connect (`HttpConnect.project_team`)."""
 
     paymentLines: list[PaymentLine] = []
     collectionPlatform: str | None = None

@@ -50,7 +50,9 @@ from schemas.connect_contract import (
     PaymentDataBody,
     PaymentSheetBody,
     PaymentSheetPixAnswer,
+    ProjectDetail,
     ProjectRow,
+    ProjectTeam,
     ReversalAnswer,
     ReversalBody,
     TokenAnswer,
@@ -476,6 +478,17 @@ class HttpConnect:
         """`GET /projects/{id}/fiscal-status`: modelo fiscal e situação da nota, sem nome."""
         path = f"/projects/{connect_project_id}/fiscal-status"
         return _read(FiscalStatusAnswer, self._get(path, {}))
+
+    def project_team(self, connect_project_id: int) -> ProjectTeam | None:
+        """`GET /projects/{id}` (contrato 4.1.2): só a equipe, para a Conferência do Connect. O
+        projeto que o Connect não conhece mais (404) fica sem equipe, sem "fora do ar"."""
+        try:
+            body = self._get(f"/projects/{connect_project_id}", {}, not_found=True)
+        except ConnectRefused as exc:
+            if exc.code == "not_found":
+                return None
+            raise
+        return _read(ProjectDetail, body).team
 
     def list_advances(self, connect_project_id: int) -> list[ConnectAdvance]:
         answer = self.project_advances(connect_project_id)

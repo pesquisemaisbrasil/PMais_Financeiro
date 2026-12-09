@@ -472,7 +472,7 @@ class Reference(BaseModel):
 
 
 class AttentionItem(BaseModel):
-    kind: Literal["vencidas", "hoje", "devolvida", "connect", "provisoes"]
+    kind: Literal["vencidas", "hoje", "devolvida", "connect", "conferencia-connect", "provisoes"]
     title: str
     text: str
     link: str

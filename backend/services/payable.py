@@ -2056,7 +2056,14 @@ def _plural(count: int, one: str, many: str) -> str:
     return f"{count} {one if count == 1 else many}"
 
 
-def home_summary(db: Session) -> dict[str, Any]:
+def _screen_of(link: str) -> str:
+    """A tela de um link do Início ("/contas-a-pagar?conta=1" → "contas-a-pagar")."""
+    return link.split("?", 1)[0].strip("/").split("/", 1)[0]
+
+
+def home_summary(db: Session, blocked: frozenset[str] = frozenset()) -> dict[str, Any]:
+    """O resumo do Início. `blocked`: as telas bloqueadas para a pessoa, cujos avisos não vêm
+    (o aviso levaria a "Tela não liberada"; o servidor barra, não só a tela)."""
     on = today()
     # shortcut: lê todos os títulos não cancelados; limitar por data quando o histórico crescer.
     payables = (
@@ -2114,11 +2121,32 @@ def home_summary(db: Session) -> dict[str, Any]:
                     "lançamento de entrevistadores do Connect para pagar",
                     "lançamentos de entrevistadores do Connect para pagar",
                 ),
-                "text": f"{format_brl(total)} · chegaram sozinhos em Contas a pagar",
+                "text": f"{format_brl(total)} · aprovados na Conferência do Connect",
                 "link": "/contas-a-pagar?aba=connect&modo=tudo",
                 "action": "Abrir",
             }
         )
+    # a Conferência do Connect é de quem vê todas as empresas (ADR 0029) e tem a tela liberada
+    if company_scope.allowed(db) is None and "conferencia-connect" not in blocked:
+        # import preguiçoso: services/connect_review importa este módulo
+        from services import connect_review
+
+        waiting, waiting_amount = connect_review.pending_count(db, connect_review.launched_from())
+        if waiting:
+            attention.append(
+                {
+                    "kind": "conferencia-connect",
+                    "title": _plural(
+                        waiting,
+                        "lançamento do Connect esperando aprovação",
+                        "lançamentos do Connect esperando aprovação",
+                    ),
+                    "text": f"{format_brl(waiting_amount)} · confira antes de Contas a pagar",
+                    # todas as datas: o aviso conta tudo o que espera, e a tela abre no dia de hoje
+                    "link": "/conferencia-connect?modo=tudo",
+                    "action": "Conferir",
+                }
+            )
     provisions_due = [
         p for p in open_payables if p.type == "provisao" and p.dueDate <= on + timedelta(days=10)
     ]
@@ -2167,7 +2195,7 @@ def home_summary(db: Session) -> dict[str, Any]:
             "count": len(next_seven),
         },
         "payablesBadge": sum(len(by_situation.get(s, [])) for s in BADGE_SITUATIONS),
-        "attention": attention,
+        "attention": [item for item in attention if _screen_of(item["link"]) not in blocked],
         "cashflow": cashflow,
         "upcoming": [
             {
