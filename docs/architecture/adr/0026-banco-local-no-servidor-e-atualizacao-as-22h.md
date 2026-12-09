@@ -85,3 +85,13 @@ O `make status` mostra se a atualização automática está ligada. O `make veri
   - **Rodar os scripts de importação no servidor:** os .csv e os relatórios teriam de ir para lá, e a rotina se repetiria passo a passo.
   - **Atualização automática sem a volta:** uma versão que não sobe deixaria o sistema fora do ar até de manhã.
   - **A cada push na `development`:** o Bruno escolheu uma vez por dia, no fim do dia.
+
+## Atualização de 09/12/2026: também às 12h30
+
+O Bruno pediu "mais um horário de deploy além das 22, eu quero um 12:30 também". O que mudou:
+
+- **Dois horários.** O `make agendar` põe uma linha no `crontab` por horário, todas com a mesma marca (o caminho do repositório), e o `make desagendar` tira todas. `HORARIOS="12:30 22:00"` é o padrão. `HORA=21` continua valendo para um horário só. O `make status` mostra "ligada, às 12h30 e 22h". No servidor já ligado, rode `make agendar` uma vez para pôr o horário novo.
+- **O `make atualizar` para o Caddy e a API antes do backup e gera as imagens antes de subir.** Às 12h30 a equipe está lançando. Do jeito de antes, a volta automática restaurava um backup feito antes da troca, com a API ainda no ar, e perdia o que entrou nesses minutos. Agora nada fica no ar depois do backup: o Caddy e a API param, as imagens novas da API e das telas são geradas (`build`) e só depois o `make subir` sobe as partes. Um erro no build das telas não deixa a API nova no ar recebendo lançamentos que a volta apagaria (achado da revisão de código). O custo é o Financeiro fora do ar por alguns minutos nos dias com versão nova, o tempo de gerar as imagens. Se o `make atualizar` parar antes da versão nova (sem rede, por exemplo), a API e o Caddy voltam como estavam. Sem versão nova, só se faz o backup, com tudo no ar.
+- **Atualização interrompida.** Um `make atualizar` interrompido no meio (à mão, com a conexão caída) deixa a API e o Caddy parados, e o restart do Docker não os religa. No horário seguinte sem versão nova, se o banco está no ar e a API ou o Caddy não, o script sobe a versão do repositório (`make subir`). Com o banco parado (`make parar`), fica como está.
+- **Dois backups por dia.** Os backups crescem duas vezes mais rápido, e nada apaga os antigos (Q51).
+- **Alternativa descartada: gerar as imagens antes de parar o Caddy e a API.** Ficaria menos tempo fora do ar. Mas o backup anota a versão do código no ar, e a volta automática decide pelo código já trocado. Mudar essa ordem pede mexer na volta. Fica para depois, se os minutos fora do ar incomodarem.
