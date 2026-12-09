@@ -65,6 +65,7 @@ def test_the_people_list_says_the_level_and_who_each_one_may_change(
     assert [screen["id"] for screen in data["screens"]] == [
         "contas-a-pagar",
         "contas-a-receber",
+        "conferencia-connect",
         "notas-e-rpa",
         "conferencia-bancaria",
         "divergencias",
@@ -131,6 +132,8 @@ def test_a_blocked_screen_is_refused_even_calling_the_api_directly(
     ("screen", "method", "url"),
     [
         ("contas-a-pagar", "get", "/payables"),
+        ("conferencia-connect", "get", "/connect-review"),
+        ("conferencia-connect", "post", "/connect-review/12/2027-01-01/approve"),
         ("conferencia-bancaria", "get", "/bank-accounts/1/statements"),
         ("divergencias", "get", "/finance/divergences"),
         ("divergencias", "post", "/finance/divergences/fin-pay-000001/resolve"),

@@ -40,6 +40,9 @@ SECOND = date(2027, 1, 8)
 
 START = date(2026, 12, 1)  # CONNECT_PAYROLL_FROM dos testes
 
+# como a conta segue o espelho, com todo lançamento já aprovado na Conferência do Connect
+pytestmark = pytest.mark.usefixtures("everything_approved")
+
 
 def sync(db: Session, connect: FakeConnect, **kw: Any) -> connect_payroll.PayrollSync:
     return connect_payroll.sync_payroll(db, connect, launched_from=START, **kw)
