@@ -201,8 +201,8 @@ Só use estes componentes para controles. Se faltar um, gere com o CLI do shadcn
 | `alert` | Aviso fixo na tela (risco, envio incompleto, falha com "Tentar de novo") |
 | `badge` | Situação (Pago, A pagar, Confirmado) |
 | `progress` | Uso de orçamento, progresso de envio |
-| `skeleton` | Carregando |
-| `spinner` | Botão ocupado / carregando a sessão |
+| `skeleton` | Não usado nas telas do Financeiro: tela ou seção carregando usa o `Loading` (seção 4.3) |
+| `spinner` | Botão ocupado ("Salvando…", "Gerando…") |
 | `input`, `textarea`, `label` | Formulário (`Label htmlFor` ↔ `id`) |
 | `select` | Escolha em lista (nunca `SelectItem value=""`) |
 | `checkbox`, `radio-group`, `switch` | Escolhas; `switch` para ligar/desligar permissão |
@@ -310,6 +310,7 @@ Os dados reais têm descrições longas ("PC 004010 NF 1568 Bruto 25.500,00 Liq 
 - **Coluna de texto longo** (descrição, quem, nome, cliente, empresa): use `whitespace-normal` e, se a coluna ficar estreita demais, um `min-w-[...]`. Dinheiro, data e situação continuam sem quebrar.
 - **Janela (`DialogContent`):** ela é uma grade, e o componente já traz `[&>*]:min-w-0`. Com isso, a tabela larga rola dentro da janela em vez de esticá-la, e não precisa de nada em cada tela.
 - **Tela:** toda página fica dentro de `<main className="mx-auto w-full max-w-[1280px] px-6 pb-16 pt-8">`. Toda tela com lista ou tabela usa `max-w-[1920px]` e `lg:px-8`, como Contas a pagar e a receber: o Início, as telas de Financeiro, Incentivos, os relatórios, Demandas e Solicitações (pedido do Bruno, 09/12 e 10/12: "deixar padrão"). O `max-w-[1280px]` fica só em Cadastros e Acessos. Sem o `<main>`, a tela perde a margem e a tabela empurra os botões para fora.
+- **Carregando** (pedido do Bruno, 10/12): tela, seção ou janela que espera o servidor mostra `<Loading label="Carregando o …" />` (`src/components/Loading.tsx`): três círculos azuis que respiram e giram, com "CARREGANDO" embaixo. Ele só aparece depois de 300 ms, então o carregamento rápido não pisca, e fica parado para quem desliga as animações no computador. O `label` é o que o leitor de tela diz. O `Spinner` pequeno fica só dentro do botão ocupado.
 - **Abas e campos no celular:** `TabsList` com muitas abas leva `h-auto flex-wrap justify-start`. O `Field` já não passa da largura da linha.
 - **Campo escondido:** com `sr-only` num `Input`, ponha também `h-px w-px`, senão o `w-full` do `Input` vence e o campo invisível estica a janela (foi o caso do `FilePicker`).
 
