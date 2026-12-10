@@ -138,7 +138,7 @@ Pedido do Bruno ([spec](../specs/acesso-e-auditoria.md), Ajustes de 07/12): "um 
 2. Preencha nome, e-mail e nível, digite o seu código do autenticador e clique em **Cadastrar**. Copie a senha provisória (ela só aparece agora). Com um e-mail que já tem conta, a tela responde "Já existe uma pessoa com este e-mail", e o código não é gasto. A janela da senha não fecha com Esc nem com clique fora: só com **Fechar**.
 3. Na linha da pessoa nova, clique em **Nível**: a janela diz o nível de hoje. Troque para Admin, digite o próximo código e clique em **Mudar para Admin**: a etiqueta muda na hora. Rebaixar o único admin é recusado.
 4. Entre como a pessoa com a senha provisória: o sistema pede uma senha só dela e depois o cadastro do autenticador.
-5. Entre como admin: a lista aparece, sem **Cadastrar pessoa** e sem **Nível**, com o aviso "Só o super admin cadastra pessoas e muda o nível". Quem entrou sem autenticador vê, nas três janelas, que precisa cadastrá-lo (revisão de 07/12). Testes: `pytest tests/test_add_people.py` e `npx playwright test e2e/cadastrar-pessoas.spec.ts`.
+5. Entre como admin: a lista aparece, sem **Cadastrar pessoa** e sem **Nível**, com o aviso "Só o super admin cadastra pessoas e muda o nível" (desde 10/12, "Só o super admin cadastra, remove e muda o nível das pessoas"). Quem entrou sem autenticador vê, nas três janelas, que precisa cadastrá-lo (revisão de 07/12). Testes: `pytest tests/test_add_people.py` e `npx playwright test e2e/cadastrar-pessoas.spec.ts`.
 
 ## Recuperar a senha esquecida (06/12/2026)
 
@@ -568,6 +568,21 @@ Migration `e3f5a7c9b1d4`: 4 colunas em `connect_payable_items` e o passo que apr
 4. Na conta, aba **Histórico**: "Aprovada na Conferência do Connect: 2 entrevistadores, R$ 174,50", com o seu nome.
 5. Bloqueie a tela Conferência do Connect para alguém em Usuários: o menu e o aviso do Início somem para essa pessoa, e o endereço `/conferencia-connect` mostra "Tela não liberada".
 6. Testes: `pytest tests/test_conferencia_do_connect.py tests/test_connect_payroll.py`, `npx vitest run src/lib/connect-review.test.ts` e `npx playwright test e2e/conferencia-do-connect.spec.ts`.
+
+## Remover pessoa em Acessos (10/12/2026)
+
+Pedido do Bruno: "quero ter a opção de remover usuário também" ([registro](../transcricoes/2026-12-10-remover-pessoa.md); [acesso-e-auditoria](../specs/acesso-e-auditoria.md), Ajuste de 10/12).
+
+**O que é novo:**
+- **Remover** em cada linha de **Acessos → Pessoas e telas**, só para o super admin, com o código do autenticador. A conta fica desativada, sem apagar: a pessoa perde o acesso no próximo clique, as sessões dela caem e ela some da lista. O que ela fez continua no histórico, com o nome dela. Ninguém remove a própria conta nem a de um super admin, e o último admin ativo não sai;
+- **servidor:** `make reativar-conta EMAIL=...` desfaz uma remoção e devolve o acesso como estava.
+
+**Como testar:**
+1. Entre como super admin, abra **Acessos → Pessoas e telas** e clique em **Remover** numa pessoa de teste. A janela explica o que acontece e pede o seu código do autenticador. Confirme: a pessoa some da lista.
+2. Num navegador onde essa pessoa estava logada, o próximo clique volta para o login, e a senha dela não entra mais ("E-mail ou senha incorretos").
+3. Tente **Cadastrar pessoa** com o mesmo e-mail: o sistema avisa que é de uma conta removida.
+4. Entre como admin: o botão **Remover** não aparece. Como super admin, se só houver um admin, a linha dele fica sem **Remover**.
+5. No servidor, `make reativar-conta EMAIL=...` devolve o acesso. Testes: `pytest tests/test_remover_pessoa.py` e `npx playwright test e2e/cadastrar-pessoas.spec.ts`.
 
 ## Os outros relatórios no menu e o Resultado por projeto (10/12/2026)
 
