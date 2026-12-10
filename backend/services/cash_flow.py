@@ -124,6 +124,7 @@ def _load(db: Session, end: date, company: int | None = None) -> _Data:
     paid = (
         db.query(PayablePayment, Payable)
         .join(Payable, PayablePayment.payable_id == Payable.id)
+        .options(selectinload(Payable.supplier))
         .filter(
             Payable.deletedAt.is_(None),
             PayablePayment.kind == "pagamento",
@@ -156,6 +157,7 @@ def _load(db: Session, end: date, company: int | None = None) -> _Data:
     received = (
         db.query(ReceivablePayment, Receivable)
         .join(Receivable, ReceivablePayment.receivable_id == Receivable.id)
+        .options(selectinload(Receivable.customer))
         .filter(
             Receivable.deletedAt.is_(None),
             ReceivablePayment.kind == "recebimento",
@@ -181,7 +183,11 @@ def _load(db: Session, end: date, company: int | None = None) -> _Data:
 
     payables = (
         db.query(Payable)
-        .options(selectinload(Payable.payments), selectinload(Payable.adjustments))
+        .options(
+            selectinload(Payable.payments),
+            selectinload(Payable.adjustments),
+            selectinload(Payable.supplier),
+        )
         .filter(
             Payable.deletedAt.is_(None),
             Payable.canceledAt.is_(None),

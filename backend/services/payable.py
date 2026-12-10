@@ -2067,8 +2067,20 @@ def home_summary(db: Session, blocked: frozenset[str] = frozenset()) -> dict[str
     próximas semanas vem do Fluxo de caixa (`cash_flow.home_outlook`)."""
     on = today()
     # shortcut: lê todos os títulos não cancelados; limitar por data quando o histórico crescer.
+    # Só as relações que o resumo usa (baixas, ajustes, fornecedor): com as 9 da lista, era lento.
     payables = (
-        _base_query(db).filter(Payable.canceledAt.is_(None), Payable.replaced_by_id.is_(None)).all()
+        db.query(Payable)
+        .filter(
+            Payable.deletedAt.is_(None),
+            Payable.canceledAt.is_(None),
+            Payable.replaced_by_id.is_(None),
+        )
+        .options(
+            selectinload(Payable.payments),
+            selectinload(Payable.adjustments),
+            selectinload(Payable.supplier),
+        )
+        .all()
     )
     open_payables = [p for p in payables if pending_amount(p) > 0]
     by_situation: dict[str, list[Payable]] = {}
