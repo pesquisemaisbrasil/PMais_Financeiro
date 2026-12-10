@@ -8,7 +8,7 @@ import { SortHead, useSort } from "@/components/RecordParts";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Spinner } from "@/components/ui/spinner";
+import { Loading } from "@/components/Loading";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ApiError, getFeedbackImage, listFeedback } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
@@ -43,7 +43,7 @@ export default function FeedbackPage() {
   const { user } = useAuth();
   if (!DEMO || user?.email !== DEV_EMAIL) {
     return (
-      <main className="mx-auto w-full max-w-[1280px] px-6 pb-16 pt-8">
+      <main className="mx-auto w-full max-w-[1920px] px-6 pb-16 pt-8 lg:px-8">
         <PageHeader title="Solicitações" icon={Inbox} />
         <p className="text-sm text-muted-foreground">
           Esta tela é do acesso do desenvolvimento, na versão de demonstração.
@@ -99,7 +99,7 @@ function FeedbackInbox() {
 
   if (!key) {
     return (
-      <main className="mx-auto w-full max-w-[1280px] px-6 pb-16 pt-8">
+      <main className="mx-auto w-full max-w-[1920px] px-6 pb-16 pt-8 lg:px-8">
         <PageHeader title="Solicitações" icon={Inbox} />
         <KeyForm
           notice={notice}
@@ -119,7 +119,7 @@ function FeedbackInbox() {
   }));
 
   return (
-    <main className="mx-auto w-full max-w-[1280px] px-6 pb-16 pt-8">
+    <main className="mx-auto w-full max-w-[1920px] px-6 pb-16 pt-8 lg:px-8">
       <PageHeader
         title="Solicitações"
         icon={Inbox}
@@ -144,7 +144,7 @@ function FeedbackInbox() {
       )}
       {!items && !error && (
         <div className="flex justify-center p-8">
-          <Spinner aria-label="Carregando" className="size-6 text-brand-cinza-escuro/70" />
+          <Loading label="Carregando" />
         </div>
       )}
       {items && (
@@ -277,7 +277,7 @@ function ImageDialog({ item, feedbackKey, onClose }: { item: FeedbackItem; feedb
         {error && <FormError message={error} />}
         {!url && !error && (
           <div className="flex justify-center p-8">
-            <Spinner aria-label="Carregando a imagem" className="size-6 text-brand-cinza-escuro/70" />
+            <Loading label="Carregando a imagem" />
           </div>
         )}
         {url && (

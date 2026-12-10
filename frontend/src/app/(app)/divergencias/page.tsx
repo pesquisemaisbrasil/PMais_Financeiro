@@ -6,8 +6,8 @@ import { toast } from "sonner";
 import { ReasonDialog } from "@/components/ReasonDialog";
 import { SortHead, useSort } from "@/components/RecordParts";
 import { CARD, ErrorBox, NUM, PageHeader, TD, TH } from "@/components/finance";
+import { Loading } from "@/components/Loading";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ApiError } from "@/lib/api";
@@ -66,7 +66,7 @@ export default function DivergencesPage() {
       : "Nenhuma divergência resolvida ainda.";
 
   return (
-    <main className="p-6">
+    <main className="mx-auto w-full max-w-[1920px] px-6 pb-16 pt-8 lg:px-8">
       <PageHeader
         section="Financeiro"
         title="Divergências"
@@ -74,7 +74,7 @@ export default function DivergencesPage() {
         subtitle="Baixas que o P+ Connect recusou (o Pix já saiu do banco, mas o Connect não aceitou marcar as entrevistas como pagas) e diferenças que a conferência diária achou entre o Financeiro e o Connect. Nada é corrigido sozinho: confira com o time do Connect e, resolvido, marque aqui o que foi feito."
       />
       {error && <ErrorBox message={error} onRetry={retry} />}
-      {!error && rows === null && <Skeleton className="h-32 w-full rounded-2xl" />}
+      {!error && rows === null && <Loading label="Carregando as divergências" />}
       {rows && (
         <>
           <Tabs value={view} onValueChange={(next) => setView(next as View)} className="mb-4">

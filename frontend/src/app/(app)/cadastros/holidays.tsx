@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Loading } from "@/components/Loading";
 import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ApiError, deleteHoliday } from "@/lib/api";
@@ -312,7 +313,7 @@ export function HolidaysTab() {
         {!rows ? (
           !error && (
             <div className="flex justify-center p-8">
-              <Spinner aria-label="Carregando" className="size-6 text-brand-cinza-escuro/70" />
+              <Loading label="Carregando" />
             </div>
           )
         ) : shown.length ? (

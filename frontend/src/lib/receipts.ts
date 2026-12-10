@@ -1,4 +1,5 @@
-import { PDFDocument } from "pdf-lib";
+// só o tipo: o pdf-lib (400 KB) carrega na hora de cortar o PDF, não em toda tela que usa este arquivo
+import type { PDFDocument } from "pdf-lib";
 import { postJsonNoContent, postNoContent, remove, request, send, upload } from "./api";
 
 // ---- Tipos (iguais aos do backend: schemas/receipt.py) ----
@@ -202,6 +203,7 @@ export function planParts(totalPages: number, perPart = PAGES_PER_PART): { start
 export class UnreadablePdfError extends Error {}
 
 async function cut(source: PDFDocument, start: number, end: number, maxBytes: number): Promise<PdfPart[]> {
+  const { PDFDocument } = await import("pdf-lib");
   const part = await PDFDocument.create();
   const pages = await part.copyPages(
     source,
@@ -220,6 +222,7 @@ export async function splitPdf(
   content: ArrayBuffer | Uint8Array,
   options: { perPart?: number; maxBytes?: number } = {},
 ): Promise<PdfPart[]> {
+  const { PDFDocument } = await import("pdf-lib");
   let source: PDFDocument;
   try {
     source = await PDFDocument.load(content);

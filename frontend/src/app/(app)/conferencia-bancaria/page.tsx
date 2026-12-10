@@ -11,7 +11,7 @@ import { SortHead } from "@/components/RecordParts";
 import { CARD, ErrorBox, Field, NUM, PageHeader, TD, Tag } from "@/components/finance";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Spinner } from "@/components/ui/spinner";
+import { Loading } from "@/components/Loading";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ApiError, listRecords } from "@/lib/api";
@@ -237,7 +237,7 @@ export default function BankReconciliationPage() {
   const pages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
 
   return (
-    <main className="mx-auto w-full max-w-[1600px] px-6 pb-16 pt-8">
+    <main className="mx-auto w-full max-w-[1920px] px-6 pb-16 pt-8 lg:px-8">
       <PageHeader
         section="Financeiro"
         title="Conferência bancária"
@@ -277,7 +277,7 @@ export default function BankReconciliationPage() {
       {(view === "conciliacao" || view === "diferenca") &&
         (accounts === null ? (
         <div className="flex justify-center p-8">
-          <Spinner aria-label="Carregando" className="size-6 text-brand-cinza-escuro/70" />
+          <Loading label="Carregando" />
         </div>
       ) : accountsError ? null : !accounts.length ? (
         <div className={cn(CARD, "px-5 py-8 text-center text-sm text-muted-foreground")}>
@@ -376,7 +376,7 @@ export default function BankReconciliationPage() {
             {!data ? (
               !error && (
                 <div className="flex justify-center p-8">
-                  <Spinner aria-label="Carregando o extrato" className="size-6 text-brand-cinza-escuro/70" />
+                  <Loading label="Carregando o extrato" />
                 </div>
               )
             ) : data.items.length ? (

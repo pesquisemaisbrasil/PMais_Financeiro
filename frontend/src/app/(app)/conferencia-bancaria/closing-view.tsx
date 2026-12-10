@@ -17,6 +17,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Loading } from "@/components/Loading";
 import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ApiError } from "@/lib/api";
@@ -113,7 +114,7 @@ export function ClosingView({ month }: { month: string }) {
   if (!data) {
     return (
       <div className="flex justify-center p-8">
-        <Spinner aria-label="Carregando o fechamento" className="size-6 text-brand-cinza-escuro/70" />
+        <Loading label="Carregando o fechamento" />
       </div>
     );
   }

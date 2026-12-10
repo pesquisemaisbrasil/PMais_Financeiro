@@ -569,6 +569,34 @@ Migration `e3f5a7c9b1d4`: 4 colunas em `connect_payable_items` e o passo que apr
 5. Bloqueie a tela Conferência do Connect para alguém em Usuários: o menu e o aviso do Início somem para essa pessoa, e o endereço `/conferencia-connect` mostra "Tela não liberada".
 6. Testes: `pytest tests/test_conferencia_do_connect.py tests/test_connect_payroll.py`, `npx vitest run src/lib/connect-review.test.ts` e `npx playwright test e2e/conferencia-do-connect.spec.ts`.
 
+## Telas mais rápidas e animação de Carregando (10/12/2026)
+
+Pedidos do Bruno: "melhore a fluidez da página e os carregamentos para deixar com o maior desempenho possível" e, para o que demora, uma animação de "Carregando" no modelo de três círculos, no azul do sistema. Regra no [padrão de interface](../handoff/05-padroes-frontend-e-ui.md), seção 4.3.
+
+**O que é novo:**
+- **Início mais rápido:** a resposta caiu de cerca de 1,2 s para 0,4 s com os dados atuais. O nome do fornecedor e do cliente de cada título era lido numa consulta própria (231 consultas), e o resumo carregava 9 relações de cada conta quando usa 3. O relatório Fluxo de caixa usa a mesma leitura e também ficou mais rápido.
+- **Telas mais leves:** o leitor de PDF dos comprovantes (400 KB) era baixado em todas as telas, porque o sino de avisos usa o mesmo arquivo. Agora ele só é baixado na hora de enviar um PDF de comprovantes.
+- **Carregando:** toda tela, seção ou janela que espera o servidor mostra três círculos azuis que respiram e giram, com "CARREGANDO" embaixo. A animação só aparece se a espera passar de 300 ms. O ícone pequeno girando ficou só dentro dos botões ("Salvando…").
+
+**Como testar:**
+1. Abra o **Início**: ele aparece bem mais rápido que antes.
+2. Em **Contas a pagar**, escolha **Ano** ou **Tudo**: enquanto a lista carrega, aparece a animação de Carregando.
+3. Abra **Relatórios → Fluxo de caixa**, **Conferência bancária** e **Divergências**: a mesma animação aparece enquanto carregam.
+4. Testes: `pytest tests/test_fluxo_de_caixa.py` (as consultas do Início não crescem com os títulos).
+
+## Telas de lista com a mesma largura e densidade compacta (10/12/2026)
+
+Pedidos do Bruno, com prints de Notas e RPA ao lado de Contas a receber ("lembra que é para deixar padrão") e da janela Colunas e densidade ("o filtro de densidade da tabela não está mudando"). Regras no [padrão de interface](../handoff/05-padroes-frontend-e-ui.md), seção 4.3, e no [spec de Contas a pagar](../specs/contas-a-pagar.md), Ajuste de 10/12.
+
+**O que é novo:**
+- **largura:** o Início, Notas e RPA, a Conferência bancária, Divergências, Incentivos, Demandas e Solicitações usam a mesma largura de Contas a pagar e a receber. Só Cadastros e Acessos continuam mais estreitas.
+- **densidade compacta:** em Contas a pagar, a Compacta deixa a descrição numa linha só (o texto inteiro aparece ao passar o mouse). A linha fica com cerca de 48 px, contra 80 px na Confortável.
+
+**Como testar:**
+1. Abra Notas e RPA e Contas a receber, uma depois da outra: as duas ocupam a mesma largura da tela. Faça o mesmo no Início, em Divergências e na Conferência bancária.
+2. Em **Contas a pagar → Colunas**, escolha **Compacta** e **Aplicar**: as linhas encolhem, e a descrição fica numa linha. Passe o mouse para ler o texto inteiro.
+3. Volte para **Confortável**: a descrição aparece inteira de novo. Teste: `npx playwright test e2e/contas-a-pagar.spec.ts`.
+
 ## Início com os dados reais (10/12/2026)
 
 Escolha do Bruno na revisão da interface ([registro](../transcricoes/2026-12-10-inicio-com-os-dados-reais.md); [relatorios-e-analises](../specs/relatorios-e-analises.md) e [documentos-fiscais](../specs/documentos-fiscais.md), Ajustes de 10/12).

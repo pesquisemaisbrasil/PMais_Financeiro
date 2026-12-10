@@ -32,7 +32,7 @@ import {
 } from "@/components/ui/dialog";
 import { MoneyInput } from "@/components/MoneyInput";
 import { Input } from "@/components/ui/input";
-import { Spinner } from "@/components/ui/spinner";
+import { Loading } from "@/components/Loading";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
@@ -860,7 +860,7 @@ export function DetailDialog({
         {error && <ErrorBox message={error} />}
         {!detail && !error && (
           <div className="flex justify-center p-8">
-            <Spinner aria-label="Carregando" className="size-6" />
+            <Loading label="Carregando" />
           </div>
         )}
         {detail && <ReceivableSummary detail={detail} />}
@@ -1140,7 +1140,7 @@ export function DelinquencyDialog({ onClose, onOpenTitle }: { onClose: () => voi
         {error && <ErrorBox message={error} />}
         {!rows && !error && (
           <div className="flex justify-center p-8">
-            <Spinner aria-label="Carregando" className="size-6" />
+            <Loading label="Carregando" />
           </div>
         )}
         {rows && rows.length === 0 && (

@@ -27,6 +27,7 @@ import { SortHead, useSort } from "@/components/RecordParts";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Loading } from "@/components/Loading";
 import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ApiError, downloadDocument } from "@/lib/api";
@@ -52,7 +53,7 @@ export default function ProjectReportPage() {
     <Suspense
       fallback={
         <div className="flex justify-center p-8">
-          <Spinner aria-label="Carregando" className="size-6 text-brand-cinza-escuro/70" />
+          <Loading label="Carregando" />
         </div>
       }
     >
@@ -129,7 +130,7 @@ function ProjectList() {
       {error && <ErrorBox message={error} onRetry={load} />}
       {!projects && !error && (
         <div className="flex justify-center p-8">
-          <Spinner aria-label="Carregando" className="size-6 text-brand-cinza-escuro/70" />
+          <Loading label="Carregando" />
         </div>
       )}
       {projects && (
@@ -266,7 +267,7 @@ function Report({ code }: { code: string }) {
   if (!report) {
     return (
       <div className="flex justify-center p-8">
-        <Spinner aria-label="Carregando" className="size-6 text-brand-cinza-escuro/70" />
+        <Loading label="Carregando" />
       </div>
     );
   }

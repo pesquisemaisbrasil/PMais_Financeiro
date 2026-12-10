@@ -16,7 +16,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
+import { Loading } from "@/components/Loading";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { isSuperAdmin } from "@/lib/access";
 import { ApiError, concludeDemand, downloadDemandAttachment, listDemands, type DemandRow } from "@/lib/api";
@@ -45,7 +45,7 @@ export default function DemandsPage() {
   const { user } = useAuth();
   if (!isSuperAdmin(user?.role)) {
     return (
-      <main className="mx-auto w-full max-w-[1280px] px-6 pb-16 pt-8">
+      <main className="mx-auto w-full max-w-[1920px] px-6 pb-16 pt-8 lg:px-8">
         <PageHeader title="Demandas" icon={ClipboardList} />
         <p className="text-sm text-muted-foreground">Esta tela é só do super admin.</p>
       </main>
@@ -99,7 +99,7 @@ function DemandList() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-[1280px] px-6 pb-16 pt-8">
+    <main className="mx-auto w-full max-w-[1920px] px-6 pb-16 pt-8 lg:px-8">
       <PageHeader
         title="Demandas"
         icon={ClipboardList}
@@ -122,7 +122,7 @@ function DemandList() {
         {!rows ? (
           !error && (
             <div className="flex justify-center p-8">
-              <Spinner aria-label="Carregando" className="size-6 text-brand-cinza-escuro/70" />
+              <Loading label="Carregando" />
             </div>
           )
         ) : rows.length ? (

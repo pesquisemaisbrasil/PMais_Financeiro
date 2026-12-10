@@ -10,6 +10,7 @@ import { PeriodPicker } from "@/components/PeriodPicker";
 import { SortHead, useSort } from "@/components/RecordParts";
 import { useScreenSearchParams } from "@/components/ScreenTabs";
 import { CARD, ErrorBox, FormError, MONEY_COL, NUM, PageHeader, TD, TH, Tag } from "@/components/finance";
+import { Loading } from "@/components/Loading";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   AlertDialog,
@@ -23,7 +24,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -203,7 +203,7 @@ function ConnectReview() {
         subtitle="Os lançamentos dos entrevistadores que chegam do P+ Connect esperam aqui, por projeto ou por dia de pagamento. Abra o grupo, confira as pessoas e os valores de cada lançamento e aprove o lançamento inteiro: só o aprovado entra em Contas a pagar. Se algo estiver errado, fale com a supervisão do projeto. A correção feita no Connect aparece aqui sozinha."
       />
       {error && <ErrorBox message={error} onRetry={retry} />}
-      {!error && data === null && <Skeleton className="h-32 w-full rounded-2xl" />}
+      {!error && data === null && <Loading label="Carregando a conferência" />}
       {data && !data.ready && (
         <div data-tour="lista" className={`${CARD} px-6 py-10 text-center text-sm text-muted-foreground`}>
           A folha do P+ Connect ainda não está ligada: nenhum lançamento chega para conferir. Fale com o administrador.
@@ -666,7 +666,7 @@ function ReviewDialog({ row, onClose }: { row: ReviewSummary; onClose: () => voi
               <AlertDescription>{loadError.text}</AlertDescription>
             </Alert>
           ))}
-        {!loadError && detail === null && <Skeleton className="h-40 w-full rounded-xl" />}
+        {!loadError && detail === null && <Loading label="Carregando o lançamento" />}
         {detail && (
           <div className="grid gap-4">
             {changed && (

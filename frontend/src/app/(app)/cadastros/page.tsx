@@ -46,6 +46,7 @@ import {
 } from "@/components/ui/dialog";
 import { MoneyInput } from "@/components/MoneyInput";
 import { Input } from "@/components/ui/input";
+import { Loading } from "@/components/Loading";
 import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
@@ -541,7 +542,7 @@ function RecordDialog({
             <FormError message={localError} />
             {documents === null ? (
               <div className="flex justify-center p-6">
-                <Spinner aria-label="Carregando" className="size-6 text-brand-cinza-escuro/70" />
+                <Loading label="Carregando" />
               </div>
             ) : (
               <DocumentsPanel
@@ -1699,7 +1700,7 @@ function Records({ tab, linkedSearch }: { tab: TabId; linkedSearch: string }) {
         {!rows ? (
           !error && (
             <div className="flex justify-center p-8">
-              <Spinner aria-label="Carregando" className="size-6 text-brand-cinza-escuro/70" />
+              <Loading label="Carregando" />
             </div>
           )
         ) : tab === "projects" ? (

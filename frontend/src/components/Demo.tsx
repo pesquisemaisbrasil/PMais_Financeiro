@@ -2,6 +2,7 @@
 
 import { RotateCcw } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { Loading } from "@/components/Loading";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   AlertDialog,
@@ -15,7 +16,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { Spinner } from "@/components/ui/spinner";
 import { DEMO, getDemoState, resetDemo, startDemo, subscribeDemo } from "@/lib/demo/client";
 
 /**
@@ -48,7 +48,7 @@ export function DemoGate({ children }: { children: React.ReactNode }) {
             </>
           ) : (
             <>
-              <Spinner className="mx-auto size-6 text-brand-azul-deep" />
+              <Loading label="Preparando a demonstração" />
               <p className="text-sm text-brand-cinza-escuro">{state.text}</p>
               <p className="text-xs text-muted-foreground">
                 Na primeira vez pode levar alguns segundos. Todos os dados são fictícios. O que você fizer fica

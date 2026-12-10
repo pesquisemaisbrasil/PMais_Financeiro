@@ -20,7 +20,7 @@ import { CARD, ErrorBox, NUM, PageHeader, ProvisionTag, SituationTag, TD, Tag, s
 import { CardTitle, ICON_COLORS, Kpi } from "@/components/Kpi";
 import { SortHead, useSort } from "@/components/RecordParts";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
+import { Loading } from "@/components/Loading";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
 import { screenAllowed } from "@/lib/access";
 import { ApiError, getHome } from "@/lib/api";
@@ -248,14 +248,14 @@ export default function HomePage() {
   }, [load]);
 
   return (
-    <main className="mx-auto w-full max-w-[1280px] px-6 pb-16 pt-8">
+    <main className="mx-auto w-full max-w-[1920px] px-6 pb-16 pt-8 lg:px-8">
       {error ? (
         <ErrorBox message={error} onRetry={load} />
       ) : home ? (
         <Content home={home} />
       ) : (
         <div className="flex justify-center p-8">
-          <Spinner aria-label="Carregando" className="size-6 text-brand-cinza-escuro/70" />
+          <Loading label="Carregando" />
         </div>
       )}
     </main>
