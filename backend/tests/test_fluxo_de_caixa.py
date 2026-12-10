@@ -420,3 +420,43 @@ def test_company_filter_keeps_only_its_accounts_and_titles(
     )
     assert gone.status_code == 422
     assert gone.json()["detail"] == "O filtro de empresa não existe mais. Limpe e escolha de novo"
+
+
+def test_home_shows_the_bank_balance_what_comes_in_and_the_forecast_balance(
+    client: TestClient,
+    auth: dict[str, str],
+    world: dict[str, Any],
+    db_session: Session,
+    make_user: Callable[..., User],
+) -> None:
+    """Início (10/12/2026): o saldo nos bancos, o a receber em aberto e as entradas e o saldo de
+    cada semana saem das regras do Fluxo de caixa, em vez de "Chega com Contas a receber"."""
+    on = today()
+    receivable(client, auth, world, on - timedelta(days=3), "300.00")  # atrasado
+    receivable(client, auth, world, on + timedelta(days=2), "500.00")
+    receivable(client, auth, world, on + timedelta(days=40), "700.00")  # depois das 4 semanas
+    payable(client, auth, world, on + timedelta(days=1), "200.00")
+    pay(client, auth, world, payable(client, auth, world, on, "100.00"))
+
+    home = client.get("/home", headers=auth).json()
+    assert home["receivablesOpen"] == {"value": "1500.00", "count": 3}
+    # 1.000,00 de saldo inicial menos o pago hoje; o cartão (fora do fluxo) não conta
+    assert home["bankBalance"] == {"value": "900.00", "count": 1}
+    weeks = [(w["label"], w["inflow"], w["outflow"], w["balance"]) for w in home["cashflow"]]
+    assert weeks[0] == ("Atrasadas", "300.00", "0", "1200.00")
+    assert weeks[1][1:] == ("500.00", "200.00", "1500.00")
+    assert [week[3] for week in weeks[2:]] == ["1500.00"] * 3
+
+    # quem não abre Contas a receber nem o Fluxo de caixa vê só as saídas
+    blocked = make_user(email="sem-caixa@pesquisemais.com.br")
+    blocked.blockedScreensText = "contas-a-receber,fluxo-de-caixa"
+    db_session.commit()
+    token = {"Authorization": f"Bearer {create_access_token(blocked.id)}"}
+    hidden = client.get("/home", headers=token).json()
+    assert (hidden["receivablesOpen"], hidden["bankBalance"]) == (None, None)
+    first_week = hidden["cashflow"][1]
+    assert (first_week["inflow"], first_week["outflow"], first_week["balance"]) == (
+        None,
+        "200.00",
+        None,
+    )
