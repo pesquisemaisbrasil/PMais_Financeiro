@@ -31,7 +31,7 @@ export const TOUR_STEPS: TourStep[] = [
   {
     target: "menu-inicio",
     title: "Início",
-    text: "O resumo do dia: o que vence hoje, o que está atrasado e o que pede a sua atenção.",
+    text: "O resumo do dia: o que vence hoje, o que está atrasado, o que pede a sua atenção e como fica o caixa nas próximas semanas.",
   },
   {
     target: "menu-financeiro",

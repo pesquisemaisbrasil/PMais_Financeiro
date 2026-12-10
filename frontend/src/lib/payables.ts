@@ -523,7 +523,10 @@ export interface HomeSummary {
   nextSevenDays: ValueCount;
   payablesBadge: number;
   attention: AttentionItem[];
-  cashflow: { label: string; outflow: string; provision: string }[];
+  /** null: a tela de onde o número vem está bloqueada para a pessoa. */
+  receivablesOpen: ValueCount | null;
+  bankBalance: ValueCount | null;
+  cashflow: { label: string; inflow: string | null; outflow: string; provision: string; balance: string | null }[];
   upcoming: {
     id: number;
     type: string;

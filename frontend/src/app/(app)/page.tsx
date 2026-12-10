@@ -16,12 +16,12 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { CARD, ErrorBox, NUM, PageHeader, ProvisionTag, SituationTag, TD, TH, Tag, situationLabel } from "@/components/finance";
+import { CARD, ErrorBox, NUM, PageHeader, ProvisionTag, SituationTag, TD, Tag, situationLabel } from "@/components/finance";
 import { CardTitle, ICON_COLORS, Kpi } from "@/components/Kpi";
 import { SortHead, useSort } from "@/components/RecordParts";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
 import { screenAllowed } from "@/lib/access";
 import { ApiError, getHome } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
@@ -39,16 +39,15 @@ const ATTENTION_ICONS: Record<AttentionItem["kind"], [LucideIcon, keyof typeof I
 };
 
 type Week = HomeSummary["cashflow"][number] & { order: number };
-/** Entradas e saldo previsto ainda não têm valor (chegam com Contas a receber e a Conferência do banco). */
-type WeekColumn = "week" | "outflow";
+type WeekColumn = "week" | "inflow" | "outflow" | "balance";
 type Upcoming = HomeSummary["upcoming"][number];
 type UpcomingColumn = "dueDate" | "type" | "payee" | "description" | "situation" | "pending";
 
 /** A semana ordena pela data (o nome "dd/mm a dd/mm" não vira o ano na ordem certa). */
 function weekValue(week: Week, column: WeekColumn): SortValue {
   if (column === "week") return week.order;
-  if (column === "outflow") return Number(week.outflow);
-  return null;
+  const value = week[column];
+  return value === null ? null : Number(value);
 }
 
 function upcomingValue(entry: Upcoming, column: UpcomingColumn): SortValue {
@@ -93,8 +92,24 @@ function Content({ home }: { home: HomeSummary }) {
           icon={CalendarDays}
           color="ambar"
         />
-        <Kpi label="A receber em aberto" value="—" detail="Chega com Contas a receber" icon={HandCoins} color="verde" />
-        <Kpi label="Saldo nos bancos" value="—" detail="Chega com a Conferência do banco" icon={Landmark} color="azul" />
+        {home.receivablesOpen && (
+          <Kpi
+            label="A receber em aberto"
+            value={brl(home.receivablesOpen.value)}
+            detail={plural(home.receivablesOpen.count, "título", "títulos")}
+            icon={HandCoins}
+            color="verde"
+          />
+        )}
+        {home.bankBalance && (
+          <Kpi
+            label="Saldo nos bancos"
+            value={brl(home.bankBalance.value)}
+            detail={plural(home.bankBalance.count, "conta bancária", "contas bancárias")}
+            icon={Landmark}
+            color="azul"
+          />
+        )}
       </div>
 
       <div className="mb-6 grid grid-cols-[repeat(auto-fit,minmax(min(340px,100%),1fr))] gap-4">
@@ -128,23 +143,22 @@ function Content({ home }: { home: HomeSummary }) {
         <div className={CARD}>
           <CardTitle
             title="Fluxo de caixa previsto"
-            subtitle="O que vence em cada semana, com as provisões. Entradas e saldo chegam com Contas a receber e a Conferência do banco."
+            subtitle="Saldo dos bancos hoje, somado ao que entra e sai em cada semana"
           />
           <Table>
             <TableHeader>
               <TableRow>
                 <SortHead label="Semana" column="week" sort={weekSort} onSort={changeWeekSort} />
-                {/* Entradas e saldo ainda sem valor: sem clique até chegarem */}
-                <TableHead className={cn(TH, NUM)}>Entradas</TableHead>
+                <SortHead label="Entradas" column="inflow" sort={weekSort} onSort={changeWeekSort} numeric />
                 <SortHead label="Saídas" column="outflow" sort={weekSort} onSort={changeWeekSort} numeric />
-                <TableHead className={cn(TH, NUM)}>Saldo previsto</TableHead>
+                <SortHead label="Saldo previsto" column="balance" sort={weekSort} onSort={changeWeekSort} numeric />
               </TableRow>
             </TableHeader>
             <TableBody>
               {arrange(weeks, weekSort, weekValue).map((week) => (
                 <TableRow key={week.label}>
                   <TableCell className={cn(TD, "font-medium text-brand-cinza-escuro")}>{week.label}</TableCell>
-                  <TableCell className={cn(TD, NUM, "text-muted-foreground")}>—</TableCell>
+                  <TableCell className={cn(TD, NUM)}>{week.inflow && Number(week.inflow) > 0 ? brl(week.inflow) : "—"}</TableCell>
                   <TableCell className={cn(TD, NUM)}>
                     {Number(week.outflow) > 0 && (
                       <span
@@ -157,7 +171,9 @@ function Content({ home }: { home: HomeSummary }) {
                       <span className="block text-xs text-muted-foreground">{brl(week.provision)} de provisão</span>
                     )}
                   </TableCell>
-                  <TableCell className={cn(TD, NUM, "text-muted-foreground")}>—</TableCell>
+                  <TableCell className={cn(TD, NUM, "font-semibold", Number(week.balance) < 0 && "text-[#b91c1c]")}>
+                    {week.balance === null ? "—" : brl(week.balance)}
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
