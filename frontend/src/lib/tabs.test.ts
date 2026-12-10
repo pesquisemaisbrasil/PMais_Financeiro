@@ -108,6 +108,11 @@ describe("abas de telas", () => {
     expect(tabLabel({ path: "/cadastros", query: "aba=suppliers" })).toBe("Fornecedores");
     expect(tabLabel({ path: "/cadastros", query: "" })).toBe("Empresas");
     expect(tabLabel({ path: "/cadastros", query: "aba=holidays" })).toBe("Cadastros");
+    // os relatórios entraram no menu em 10/12: o nome sai dele
+    expect(tabLabel({ path: "/relatorios/fluxo-de-caixa", query: "" })).toBe("Fluxo de caixa");
+    expect(tabLabel({ path: "/relatorios/resultado-por-projeto", query: "" })).toBe("Resultado por projeto");
+    expect(tabLabel({ path: "/conferencia-bancaria", query: "aba=diferenca" })).toBe("Extrato × despesas");
+    expect(tabLabel({ path: "/conferencia-bancaria", query: "aba=saldo" })).toBe("Conferência bancária");
     expect(tabLabel({ path: "/acessos", query: "" })).toBe("Acessos");
     expect(tabLabel({ path: "/incentivos", query: "" })).toBe("Incentivos");
   });
