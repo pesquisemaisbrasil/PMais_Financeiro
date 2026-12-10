@@ -569,6 +569,20 @@ Migration `e3f5a7c9b1d4`: 4 colunas em `connect_payable_items` e o passo que apr
 5. Bloqueie a tela Conferência do Connect para alguém em Usuários: o menu e o aviso do Início somem para essa pessoa, e o endereço `/conferencia-connect` mostra "Tela não liberada".
 6. Testes: `pytest tests/test_conferencia_do_connect.py tests/test_connect_payroll.py`, `npx vitest run src/lib/connect-review.test.ts` e `npx playwright test e2e/conferencia-do-connect.spec.ts`.
 
+## Início com os dados reais (10/12/2026)
+
+Escolha do Bruno na revisão da interface ([registro](../transcricoes/2026-12-10-inicio-com-os-dados-reais.md); [relatorios-e-analises](../specs/relatorios-e-analises.md) e [documentos-fiscais](../specs/documentos-fiscais.md), Ajustes de 10/12).
+
+**O que é novo:**
+- **Início:** os números **A receber em aberto** e **Saldo nos bancos** e, no **Fluxo de caixa previsto**, as colunas **Entradas** e **Saldo previsto**, com as regras do Fluxo de caixa. Saem os textos "Chega com…".
+- **Notas e RPA:** saem o número Notas do portal e o cartão da Conferência de notas recebidas, que diziam "em breve".
+
+**Como testar:**
+1. Abra o **Início**: A receber em aberto bate com o total em aberto de **Contas a receber**, e Saldo nos bancos com o saldo de hoje do **Fluxo de caixa**.
+2. No Fluxo de caixa previsto, o saldo de cada semana é o da semana anterior mais as entradas menos as saídas. Clique nos títulos das colunas para ordenar.
+3. Bloqueie **Contas a receber** e o **Fluxo de caixa** para uma pessoa de teste: no Início dela somem os dois números, e Entradas e Saldo previsto ficam "—".
+4. Abra **Notas e RPA**: só NF pendente e RPA no mês no alto, sem "em breve". Testes: `pytest tests/test_fluxo_de_caixa.py tests/test_payables.py` e `npx playwright test e2e/contas-a-pagar.spec.ts`.
+
 ## Remover pessoa em Acessos (10/12/2026)
 
 Pedido do Bruno: "quero ter a opção de remover usuário também" ([registro](../transcricoes/2026-12-10-remover-pessoa.md); [acesso-e-auditoria](../specs/acesso-e-auditoria.md), Ajuste de 10/12).

@@ -126,3 +126,6 @@ Origem do requisito:
     - **Lado a lado,** a Lista de RPA, com as setas do mês e Exportar, e a NF pendente, com Registrar NF em cada pessoa.
     - **Embaixo,** a Conferência de notas recebidas, ainda "em breve".
     - **Embaixo do nome de cada pessoa,** o lançamento (com link), o projeto e o valor ou o dia do pagamento. O projeto não se repete quando a descrição do lançamento já o traz.
+- 2026-12-10: sai da tela o que ainda não funciona (pedido do Bruno: nada de "em breve" em tela pronta).
+  - **No alto,** dois números: NF pendente e RPA no mês. O número Notas do portal sai.
+  - **Embaixo,** sai a Conferência de notas recebidas. Ela volta quando a PF-68 tiver o arquivo exportado do portal.
