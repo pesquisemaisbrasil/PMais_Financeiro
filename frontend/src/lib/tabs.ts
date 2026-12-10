@@ -41,6 +41,7 @@ export const SCREENS = [
   "/relatorios/dre",
   "/relatorios/fluxo-mensal",
   "/relatorios/recebimentos-projetos",
+  "/relatorios/resultado-por-projeto",
   "/cadastros",
   "/incentivos",
   "/acessos",
@@ -115,13 +116,10 @@ export function sync(state: TabsState, current: ScreenTab | null): TabsState {
 }
 
 /** O nome da aba, como no menu: "Contas a pagar", "Fornecedores". */
-/** As telas que abrem pelo endereço, fora do menu ou "Em breve" nele: o nome da aba. */
+/** As telas que abrem pelo endereço, fora do menu: o nome da aba. */
 const OFF_MENU: Record<string, string> = {
   "/cadastros": "Cadastros",
   "/incentivos": "Incentivos",
-  "/relatorios/fluxo-de-caixa": "Fluxo de caixa",
-  "/relatorios/fluxo-mensal": "Fluxo mensal",
-  "/relatorios/recebimentos-projetos": "Recebimentos × ano",
 };
 
 /**

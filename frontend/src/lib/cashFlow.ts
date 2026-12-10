@@ -63,6 +63,8 @@ export interface CashFlowQuery {
   start: string;
   end: string;
   group: CashFlowGroup;
+  /** O id da empresa; vazio, todas. */
+  company: string;
 }
 
 function params(query: Partial<CashFlowQuery>): string {
@@ -73,8 +75,8 @@ export function getCashFlow(query: CashFlowQuery): Promise<CashFlowReport> {
   return request<CashFlowReport>(`/reports/cash-flow?${params(query)}`);
 }
 
-export function getCashFlowDetail(start: string, end: string): Promise<CashFlowDetail> {
-  return request<CashFlowDetail>(`/reports/cash-flow/detail?${params({ start, end })}`);
+export function getCashFlowDetail(start: string, end: string, company = ""): Promise<CashFlowDetail> {
+  return request<CashFlowDetail>(`/reports/cash-flow/detail?${params({ start, end, company })}`);
 }
 
 export function exportCashFlow(query: CashFlowQuery): Promise<Blob> {

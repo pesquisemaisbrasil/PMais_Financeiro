@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { DateInput } from "@/components/DateInput";
 import { SavedFilters } from "@/components/SavedFilters";
+import { SearchSelect } from "@/components/SearchSelect";
 import { CARD, ErrorBox, Field, MONEY_COL, NUM, PageHeader, ProvisionTag, TD, TH } from "@/components/finance";
 import { SortHead, useSort } from "@/components/RecordParts";
 import { Button } from "@/components/ui/button";
@@ -19,7 +20,7 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ApiError } from "@/lib/api";
+import { ApiError, getReference } from "@/lib/api";
 import {
   defaultRange,
   exportCashFlow,
@@ -37,7 +38,7 @@ import {
   type CashFlowReport,
 } from "@/lib/cashFlow";
 import { saveBlob } from "@/lib/documents";
-import { brl, formatDate } from "@/lib/payables";
+import { brl, formatDate, type Reference } from "@/lib/payables";
 import { arrange, type SortValue } from "@/lib/sort";
 import { cn } from "@/lib/utils";
 
@@ -79,7 +80,9 @@ export default function CashFlowPage() {
   const [query, setQuery] = useState<CashFlowQuery>(() => ({
     ...defaultRange(todayInSaoPaulo()),
     group: "semana",
+    company: "",
   }));
+  const [reference, setReference] = useState<Reference | null>(null);
   const [data, setData] = useState<CashFlowReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [opened, setOpened] = useState<CashFlowPeriod | null>(null);
@@ -88,6 +91,10 @@ export default function CashFlowPage() {
   const [accountSort, changeAccountSort] = useSort<AccountColumn>();
   // a busca mais recente: a resposta de um período que já mudou é descartada
   const latest = useRef(0);
+
+  useEffect(() => {
+    getReference().then(setReference, () => setReference(null));
+  }, []);
 
   const load = useCallback(async () => {
     if (!query.start || !query.end) return;
@@ -107,6 +114,13 @@ export default function CashFlowPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- busca da tela quando o período muda
     void load();
   }, [load]);
+
+  // o quadro da outra empresa sai da tela até chegar o novo: o "Ver" usa a empresa do filtro
+  function changeCompany(company: string) {
+    if (company === query.company) return;
+    setData(null);
+    setQuery((current) => ({ ...current, company }));
+  }
 
   async function handleExport() {
     setExporting(true);
@@ -132,9 +146,10 @@ export default function CashFlowPage() {
           <>
             <SavedFilters
               screen="fluxo-de-caixa"
-              value={{ group: query.group }}
-              onApply={({ group }) => {
+              value={{ group: query.group, company: query.company }}
+              onApply={({ group, company }) => {
                 if (GROUPS.some((option) => option.id === group)) setQuery((current) => ({ ...current, group }));
+                changeCompany(company);
               }}
             />
             <Button variant="outline" onClick={handleExport} disabled={exporting || !data}>
@@ -177,6 +192,19 @@ export default function CashFlowPage() {
             </SelectContent>
           </Select>
         </Field>
+        <Field label="Empresa" id="fluxo-empresa">
+          <SearchSelect
+            id="fluxo-empresa"
+            className="w-[200px]"
+            value={query.company}
+            onChange={changeCompany}
+            placeholder="Todas"
+            options={[
+              { id: "", label: "Todas" },
+              ...(reference?.companies ?? []).map((c) => ({ id: c.id, label: c.name })),
+            ]}
+          />
+        </Field>
       </div>
 
       {error && <ErrorBox message={error} onRetry={load} />}
@@ -192,7 +220,11 @@ export default function CashFlowPage() {
             <Tile
               label={`Saldo em ${formatDate(data.start)}`}
               value={brl(data.opening)}
-              hint="Contas bancárias que entram no fluxo de caixa"
+              hint={
+                query.company
+                  ? "Contas bancárias da empresa que entram no fluxo de caixa"
+                  : "Contas bancárias que entram no fluxo de caixa"
+              }
             />
             <Tile
               label="Em atraso antes do período"
@@ -287,28 +319,38 @@ export default function CashFlowPage() {
               </Table>
             ) : (
               <p className="px-5 py-8 text-center text-sm text-muted-foreground">
-                Nenhuma conta bancária ativa entra no fluxo de caixa. Veja em Cadastros, Contas bancárias.
+                {query.company
+                  ? "Nenhuma conta bancária desta empresa entra no fluxo de caixa. Escolha Todas ou veja em Cadastros, Contas bancárias."
+                  : "Nenhuma conta bancária ativa entra no fluxo de caixa. Veja em Cadastros, Contas bancárias."}
               </p>
             )}
           </section>
         </>
       )}
 
-      {opened && <PeriodDetail period={opened} onClose={() => setOpened(null)} />}
+      {opened && <PeriodDetail period={opened} company={query.company} onClose={() => setOpened(null)} />}
     </main>
   );
 }
 
-function PeriodDetail({ period, onClose }: { period: CashFlowPeriod; onClose: () => void }) {
+function PeriodDetail({
+  period,
+  company,
+  onClose,
+}: {
+  period: CashFlowPeriod;
+  company: string;
+  onClose: () => void;
+}) {
   const [detail, setDetail] = useState<CashFlowDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
     setError(null);
-    getCashFlowDetail(period.start, period.end).then(setDetail, (err) =>
+    getCashFlowDetail(period.start, period.end, company).then(setDetail, (err) =>
       setError(err instanceof ApiError ? err.message : "Não foi possível carregar o período")
     );
-  }, [period]);
+  }, [period, company]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- busca do período ao abrir a janela

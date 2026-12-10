@@ -2,9 +2,11 @@
 
 import { CheckCheck, FileUp, Landmark } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ReasonDialog } from "@/components/ReasonDialog";
+import { useScreenSearchParams } from "@/components/ScreenTabs";
 import { SortHead } from "@/components/RecordParts";
 import { CARD, ErrorBox, Field, NUM, PageHeader, TD, Tag } from "@/components/finance";
 import { Button } from "@/components/ui/button";
@@ -56,7 +58,8 @@ import { LinePanel } from "./line-panel";
 import { MonthNav } from "./month-nav";
 import { PeriodBar } from "./period-bar";
 
-type View = "conciliacao" | "diferenca" | "saldo" | "fechamento";
+const VIEWS = ["conciliacao", "diferenca", "saldo", "fechamento"] as const;
+type View = (typeof VIEWS)[number];
 type HistoryColumn = "filename" | "periodStart" | "newLines" | "duplicateLines" | "importedBy" | "createdAt";
 
 function historyValue(row: StatementRow, column: HistoryColumn): string | number | null {
@@ -106,7 +109,17 @@ export default function BankReconciliationPage() {
   const [accepting, setAccepting] = useState<StrongSuggestion[] | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const [undoing, setUndoing] = useState<Transaction | null>(null);
-  const [view, setView] = useState<View>("conciliacao");
+  // A aba vem do endereço (?aba=): o "Extrato × despesas" do menu abre direto no Extrato × sistema (10/12)
+  const router = useRouter();
+  const params = useScreenSearchParams();
+  const view = VIEWS.find((option) => option === params.get("aba")) ?? "conciliacao";
+  function setView(next: View) {
+    const query = new URLSearchParams(params);
+    if (next === "conciliacao") query.delete("aba");
+    else query.set("aba", next);
+    const text = query.toString();
+    router.replace(text ? `/conferencia-bancaria?${text}` : "/conferencia-bancaria", { scroll: false });
+  }
   // Extrato × sistema, Saldo do mês e Fechamento abrem no mês do último extrato importado da conta (02/12:
   // abriam no mês de hoje, dezembro, e o extrato do Itaú ia até 30/11); sem extrato, no mês de hoje
   const [month, setMonth] = useState<string | null>(null);

@@ -24,6 +24,7 @@ export function screenOf(href: string): string | null {
   if (path === "/notas-e-rpa") return "notas-e-rpa";
   if (path === "/relatorios/fluxo-mensal") return "fluxo-mensal";
   if (path === "/relatorios/recebimentos-projetos") return "recebimentos-projetos";
+  if (path === "/relatorios/resultado-por-projeto") return "resultado-projeto";
   return SCREENS.find((screen) => path === `/${screen}`) ?? null;
 }
 
