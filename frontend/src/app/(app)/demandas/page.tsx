@@ -118,7 +118,7 @@ function DemandList() {
         </div>
       )}
 
-      <div className={CARD}>
+      <div data-tour="lista" className={CARD}>
         {!rows ? (
           !error && (
             <div className="flex justify-center p-8">

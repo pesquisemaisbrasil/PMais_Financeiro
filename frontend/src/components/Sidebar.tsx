@@ -20,7 +20,7 @@ import { DemoResetButton } from "@/components/Demo";
 import { useAuth } from "@/lib/auth-context";
 import { DEMO, DEV_EMAIL } from "@/lib/demo/client";
 import { publicAsset } from "@/lib/basePath";
-import { NAV, isActive } from "@/lib/nav";
+import { NAV, groupOpen, isActive } from "@/lib/nav";
 import { PAYABLES_CHANGED } from "@/lib/payables";
 import { cn } from "@/lib/utils";
 
@@ -209,8 +209,8 @@ export function Sidebar() {
             (!entry.adminOnly || (!DEMO && isAdmin(user.role))) &&
             (!entry.superOnly || (!DEMO && isSuperAdmin(user.role))) &&
             (!entry.href || screenAllowed(user, entry.href)) &&
-            // grupo com todas as telas bloqueadas some inteiro
-            (!entry.children || entry.children.some((leaf) => !leaf.href || screenAllowed(user, leaf.href)))
+            // grupo com todas as telas bloqueadas some inteiro, mesmo com itens "Em breve"
+            groupOpen(entry, (href) => screenAllowed(user, href))
         ).map((entry) => {
           const Icon = entry.icon;
           if (!entry.children) {
@@ -371,7 +371,7 @@ export function Sidebar() {
               "mt-1 w-full justify-start gap-3 rounded-xl px-3 text-brand-cinza-escuro/70 hover:text-brand-azul-deep",
               collapsed && "md:justify-center md:px-0"
             )}
-            onClick={() => void startTour(pathname)}
+            onClick={() => void startTour(pathname, { userId: user.id })}
           >
             <Compass size={16} />
             <span className={cn(collapsed && "md:hidden")}>Conhecer o sistema</span>

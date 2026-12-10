@@ -147,7 +147,6 @@ function ProjectList() {
                 />
               </div>
               <OriginFilter id="relatorio-origem" value={origin} onChange={setOrigin} />
-              <span className="text-xs text-muted-foreground">Cada projeto mostra tudo o que já foi lançado nele, de qualquer data.</span>
             </div>
           )}
           {projects.length && !shown.length ? (

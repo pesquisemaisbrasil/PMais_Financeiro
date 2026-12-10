@@ -375,6 +375,8 @@ Nenhuma delas é dado pessoal.
 
 **Acesso por empresa** (migration `d4b8f2c6a9e3`, 27/11, [ADR 0029](../architecture/adr/0029-acesso-por-empresa-com-filtro-central.md)): `users.companyAccess` (String(1000), nulo = todas as empresas; senão os ids separados por vírgula). Ninguém perde acesso na atualização.
 
+**Passeios já vistos** (migration `f2a4c6e8b0d3`, 09/12, [ADR 0014](../architecture/adr/0014-passeio-de-introducao-com-driver-js.md)): `users.toursSeen` (Text, padrão vazio): os passeios que a pessoa já viu, separados por vírgula (`geral` e o endereço de cada tela; `*` é todos). A migration marca `*` em quem já entrou alguma vez (`lastSignedInAt`); quem ainda não entrou e quem é cadastrado depois começa vazio. `POST /auth/me/tours` acrescenta um.
+
 **Baixa de incentivos pelos comprovantes** (migration `c9f2a7d4e1b6`, 27/11, [ADR 0028](../architecture/adr/0028-baixa-de-incentivos-pelos-comprovantes-casados-pela-chave.md)): `payable_items.pix_hash` (String(64), índice, o HMAC da chave normalizada), `payables.paidByReceipts` (Boolean, padrão falso: a baixa só sai pelos comprovantes), `payable_payments.item_id` e `payable_attachments.item_id` (FK para `payable_items`, SET NULL, índice: o Pix e o comprovante de cada pessoa).
 
 **Formas de pagamento do sistema antigo** (migration `b8e4f1a2c3d5`, 27/11, [cadastros-e-dimensoes](../specs/cadastros-e-dimensoes.md)): só dados, sem tabela nova. Cadastra em `payment_methods` as 16 formas da baixa do SGE4B (PIX, TED, Boleto, cartões e as outras), quando ainda não existem (sem diferença de maiúscula). O `downgrade` tira só a que nada usa.

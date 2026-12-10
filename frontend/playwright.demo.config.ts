@@ -25,13 +25,13 @@ export default defineConfig({
     timezoneId: "America/Sao_Paulo",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
-    // O passeio de introdução abre sozinho na primeira visita e cobriria a tela.
+    // O passeio abre sozinho para quem é novo e cobriria a tela: esta marca desliga só o abrir sozinho.
     storageState: {
       cookies: [],
       origins: [
         {
           origin: `http://localhost:${PORT}`,
-          localStorage: [{ name: "financeiro:passeio-visto", value: "1" }],
+          localStorage: [{ name: "financeiro:passeio-sem-abrir-sozinho", value: "1" }],
         },
       ],
     },

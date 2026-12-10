@@ -1,13 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  GENERAL_TOUR,
   SCREEN_TOURS,
-  TOUR_SEEN_KEY,
+  TOUR_AUTO_OFF_KEY,
   TOUR_STEPS,
+  autoTourOff,
   availableSteps,
-  markTourSeen,
   tourFor,
+  tourKey,
   tourSeen,
   tourSelector,
+  worthAutoOpening,
 } from "./tour";
 
 /** O armazenamento do navegador, de mentira (os testes de lib rodam em Node). */
@@ -54,18 +57,22 @@ describe("passeio de cada tela", () => {
 
   it("cobre as telas do menu, menos o Início, que tem o passeio geral", () => {
     expect(Object.keys(SCREEN_TOURS).sort()).toEqual([
+      "/acessos",
       "/cadastros",
       "/conferencia-bancaria",
       "/conferencia-connect",
       "/contas-a-pagar",
       "/contas-a-receber",
+      "/demandas",
       "/divergencias",
+      "/incentivos",
       "/notas-e-rpa",
       "/relatorios/dre",
       "/relatorios/fluxo-de-caixa",
       "/relatorios/fluxo-mensal",
       "/relatorios/projeto",
       "/relatorios/recebimentos-projetos",
+      "/solicitacoes",
     ]);
   });
 
@@ -89,6 +96,13 @@ describe("passeio de cada tela", () => {
     expect(tourFor("/relatorios/projeto/")).toBe(SCREEN_TOURS["/relatorios/projeto"]);
   });
 
+  it("o nome no já vi é o endereço da tela, ou o geral", () => {
+    expect(tourKey("/contas-a-pagar/")).toBe("/contas-a-pagar");
+    expect(tourKey("/")).toBe(GENERAL_TOUR);
+    expect(tourKey("/tela-que-nao-existe")).toBe(GENERAL_TOUR);
+    expect(tourKey(null)).toBe(GENERAL_TOUR);
+  });
+
   it("no Início, numa tela sem passeio próprio ou sem endereço, mostra o geral", () => {
     expect(tourFor("/")).toBe(TOUR_STEPS);
     expect(tourFor("/tela-que-nao-existe")).toBe(TOUR_STEPS);
@@ -104,12 +118,39 @@ describe("passeio de cada tela", () => {
 });
 
 describe("já visto", () => {
-  it("abre sozinho só enquanto este navegador não viu", () => {
-    const data = stubStorage();
-    expect(tourSeen()).toBe(false);
-    markTourSeen();
-    expect(data[TOUR_SEEN_KEY]).toBe("1");
-    expect(tourSeen()).toBe(true);
+  it("vem da pessoa, e cada passeio tem o seu", () => {
+    // quem é novo começa sem nenhum
+    expect(tourSeen([], GENERAL_TOUR)).toBe(false);
+    expect(tourSeen([GENERAL_TOUR], GENERAL_TOUR)).toBe(true);
+    expect(tourSeen([GENERAL_TOUR], "/contas-a-pagar")).toBe(false);
+  });
+
+  it("quem já usava o sistema já viu todos, e servidor sem a lista não abre nada", () => {
+    expect(tourSeen(["*"], GENERAL_TOUR)).toBe(true);
+    expect(tourSeen(["*"], "/contas-a-pagar")).toBe(true);
+    expect(tourSeen(undefined, GENERAL_TOUR)).toBe(true);
+  });
+
+  it("sozinho, só abre com algo além do cabeçalho (Tela não liberada, pedido de chave, lista carregando)", () => {
+    const screen = SCREEN_TOURS["/contas-a-pagar"];
+    expect(worthAutoOpening(screen.filter((step) => step.target === "tela"))).toBe(false);
+    expect(worthAutoOpening(screen)).toBe(true);
+    expect(worthAutoOpening(TOUR_STEPS)).toBe(true);
+  });
+
+  it("o nome de cada passeio cabe no que o servidor aceita (schemas/user.py: TourSeenIn)", () => {
+    // fora disso, o servidor recusa a marca e o passeio voltaria a abrir sozinho
+    for (const key of Object.keys(SCREEN_TOURS)) {
+      expect(key, key).toMatch(/^\/[a-z0-9-]+(\/[a-z0-9-]+)*$/);
+      expect(key.length, key).toBeLessThanOrEqual(60);
+    }
+  });
+
+  it("o navegador marcado não abre passeio sozinho", () => {
+    stubStorage();
+    expect(autoTourOff()).toBe(false);
+    stubStorage({ [TOUR_AUTO_OFF_KEY]: "1" });
+    expect(autoTourOff()).toBe(true);
   });
 
   it("sem armazenamento, não abre sozinho e não quebra", () => {
@@ -121,7 +162,6 @@ describe("já visto", () => {
         throw new Error("bloqueado");
       },
     });
-    expect(tourSeen()).toBe(true);
-    expect(() => markTourSeen()).not.toThrow();
+    expect(autoTourOff()).toBe(true);
   });
 });

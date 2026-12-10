@@ -523,7 +523,7 @@ Q4 decidida pelo PO em 01/12; quem pode desfazer é a Q71 (Vivi), com regra prov
 
 ## Pedidos da reunião de 04/12: rateio, Todas por página e impostos no a receber (08/12/2026)
 
-Pedidos da Bruna e da Camila na reunião de 04/12 ([registro](../transcricoes/2026-12-04-revisao-e-testes-do-financeiro.md)), a partir da fala sobre a tela de aprovação do Connect. A Conferência do Connect (R1) vem na próxima entrega.
+Pedidos da Bruna e da Camila na reunião de 04/12 ([registro](../transcricoes/2026-12-04-revisao-e-testes-do-financeiro.md)), a partir da fala sobre a tela de aprovação do Connect. A Conferência do Connect (R1) saiu na entrega seguinte ([08/12](#conferência-do-connect-08122026), PR #28).
 - **Rateio numa linha só** (R10): a conta com rateio tem a seta **Mostrar o rateio**, que abre a parte de cada projeto no valor líquido. Procurando um projeto (filtro Projeto ou busca pelo número), a linha mostra só a parte dele, com "de R$ X" embaixo, e os totais, os indicadores, a exportação e a impressão somam as partes. A baixa continua da conta inteira, e a janela de baixa avisa. O total do projeto é o do filtro Projeto (a busca também acha pelo valor e pelo texto). Contas lançadas separadas nunca se juntam ([contas-a-pagar](../specs/contas-a-pagar.md), Ajustes de 08/12);
 - **a parte do projeto fecha na linha:** pago + pendente = valor da parte, e o Relatório do projeto usa a mesma conta ([relatorios-e-analises](../specs/relatorios-e-analises.md), Ajuste de 08/12);
 - **12, 50, 100 ou Todas por página** em Contas a pagar e a receber (R8), lembrado no navegador para cada pessoa;
@@ -581,6 +581,22 @@ Dois pedidos do Bruno ([registro](../transcricoes/2026-12-09-atualizacao-12h30-e
 2. No **DRE**, uma conta lançada em IPVA aparece em Despesas administrativas, não em Impostos sobre vendas.
 3. No servidor: `make agendar`, e `make status` diz "Atualização automática: ligada, às 12h30 e 22h". `crontab -l` tem duas linhas do Financeiro, e as outras continuam. `make desagendar` tira as duas.
 4. Testes: `pytest tests/test_despesas_veiculos.py`. O fluxo `deploy.yml` confere o `make status` e o `make desagendar`.
+
+## Passeio para quem é novo, Acessos, menu e Relatório do projeto (09/12/2026)
+
+Quatro pedidos do Bruno ([registro](../transcricoes/2026-12-09-passeio-acessos-e-menu.md)):
+- **passeio:** abre sozinho só para quem é novo: o geral no primeiro acesso e o de cada tela na primeira vez que a pessoa abre a tela. O "já vi" fica no usuário, no servidor (`users.toursSeen`, migration `f2a4c6e8b0d3`). Quem já usava o sistema não vê nada abrir. Acessos, Demandas e Solicitações ganharam passeio ([ADR 0014](../architecture/adr/0014-passeio-de-introducao-com-driver-js.md), ajuste de 09/12);
+- **Acessos › Pessoas e telas:** a lista longa de telas bloqueadas quebra a linha, os botões ficam lado a lado e a tabela não passa da largura;
+- **menu:** módulo sem nenhuma tela liberada some, mesmo com itens "Em breve" (Relatórios de quem não abre o Relatório do projeto nem o DRE);
+- **Relatório do projeto:** sai o aviso "Cada projeto mostra tudo o que já foi lançado nele, de qualquer data.", e a Origem fica no canto.
+
+**Como testar:**
+
+1. No backend, `python -m alembic upgrade head`. Entre com quem já existia: nada abre sozinho, e o botão **Conhecer o sistema** continua mostrando o passeio da tela.
+2. Em **Acessos**, cadastre uma pessoa nova e entre com ela: o passeio geral abre no Início; ao abrir **Contas a pagar** pela primeira vez, abre o passeio da tela. Saia, entre em outro navegador: nada abre de novo.
+3. Em **Acessos › Pessoas e telas**, bloqueie várias telas de alguém: a lista quebra a linha e os botões Telas, Senha e Empresas ficam numa linha só.
+4. Bloqueie o Relatório do projeto e o DRE dessa pessoa e entre com ela: **Relatórios** não aparece no menu.
+5. Testes: `pytest tests/test_passeios_vistos.py`, `npx vitest run src/lib/tour.test.ts src/lib/nav.test.ts` e os E2E `passeio`, `niveis-de-acesso` e `login`.
 
 ## Como testar
 

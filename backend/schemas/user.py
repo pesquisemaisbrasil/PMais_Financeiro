@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class UserPublic(BaseModel):
@@ -14,6 +14,13 @@ class UserPublic(BaseModel):
     blockedScreens: list[str] = []
     # as empresas liberadas (core/company_scope); None é todas
     companyIds: list[int] | None = None
+    # passeios já vistos: o passeio abre sozinho só para quem ainda não viu ("*" é todos)
+    toursSeen: list[str] = []
+
+
+class TourSeenIn(BaseModel):
+    # "geral" ou o endereço da tela (ex.: /contas-a-pagar)
+    tour: str = Field(pattern=r"^(geral|/[a-z0-9-]+(/[a-z0-9-]+)*)$", max_length=60)
 
 
 def validate_password_strength(value: str) -> str:

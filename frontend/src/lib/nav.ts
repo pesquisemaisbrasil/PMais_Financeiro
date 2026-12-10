@@ -82,6 +82,11 @@ export function normalizePath(pathname: string): string {
   return pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
 }
 
+/** O grupo só aparece se a pessoa abre pelo menos uma tela dele: "Em breve" sozinho não conta (09/12). */
+export function groupOpen(entry: Entry, allowed: (href: string) => boolean): boolean {
+  return !entry.children || entry.children.some((leaf) => leaf.href !== undefined && allowed(leaf.href));
+}
+
 /** A aba do Cadastros vem do endereço (?aba=); sem ela, vale a primeira. */
 export function isActive(href: string | undefined, pathname: string, aba: string | null): boolean {
   if (!href) return false;

@@ -19,11 +19,12 @@ from schemas.token import (
     Token,
     TokenWithRecoveryCodes,
 )
-from schemas.user import UserPublic, validate_password_strength
+from schemas.user import TourSeenIn, UserPublic, validate_password_strength
 from services import browsers, mfa, sso
 from services.auth import (
     InitialPasswordDone,
     SameAsInitialPassword,
+    TooManyTours,
     change_initial_password,
     check_credentials,
     create_mfa_token,
@@ -31,6 +32,7 @@ from services.auth import (
     get_mfa_pending_user,
     get_password_pending_user,
     issue_tokens,
+    mark_tour_seen,
     normalize_email,
     request_password_reset,
     revoke_session,
@@ -417,3 +419,24 @@ def finish_sso(
 @router.get("/me", response_model=UserPublic)
 def read_me(current_user: Annotated[User, Depends(get_current_user)]) -> User:
     return current_user
+
+
+@router.post(
+    "/me/tours",
+    response_model=UserPublic,
+    description="Marca um passeio como visto pela pessoa: ele não abre mais sozinho para ela.",
+)
+@limiter.limit("60/minute")
+def mark_my_tour_seen(
+    request: Request,
+    body: TourSeenIn,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> User:
+    try:
+        return mark_tour_seen(db, current_user, body.tour)
+    except TooManyTours as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Não foi possível guardar o passeio como visto.",
+        ) from exc

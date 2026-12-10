@@ -377,3 +377,38 @@ def test_the_same_pix_in_two_payables_at_once_pays_only_once(
                 db.commit()
         except Exception:  # noqa: BLE001  shortcut: limpeza é cortesia, não regra do teste
             pass
+
+
+def test_two_tours_marked_at_once_both_stay(
+    postgres_users: Callable[[], User], per_request_db: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Duas abas marcam passeios diferentes ao mesmo tempo: sem a trava, as duas leem a lista
+    vazia, a última gravação apaga a outra e aquele passeio volta a abrir sozinho."""
+    user = postgres_users()
+    token = auth_service.create_access_token(user.id)
+    real_seen = User.toursSeen
+
+    def slow_seen(self: User) -> list[str]:
+        time.sleep(RACE_SLEEP)  # leu a lista e ainda não gravou
+        return real_seen.fget(self)  # type: ignore[attr-defined]
+
+    monkeypatch.setattr(User, "toursSeen", property(slow_seen))
+    tours = ["/contas-a-pagar", "geral"]
+
+    def send() -> int:
+        return (
+            TestClient(app)
+            .post(
+                "/auth/me/tours",
+                headers={"Authorization": f"Bearer {token}"},
+                json={"tour": tours.pop()},
+            )
+            .status_code
+        )
+
+    assert race(send) == [200, 200]
+    session_factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    with session_factory() as db:
+        saved = db.get(User, user.id)
+        assert saved is not None
+        assert sorted(saved.toursSeenText.split(",")) == ["/contas-a-pagar", "geral"]

@@ -37,15 +37,27 @@ test("níveis de acesso: o admin bloqueia telas, o usuário abre demanda e só o
   const screens = page.getByRole("dialog", { name: "Telas de niveis-usuario" });
   await screens.getByLabel("Contas a receber").uncheck();
   await screens.getByLabel("Cadastros").uncheck();
+  // sem o Relatório do projeto e o DRE, os relatórios que sobram são "Em breve"
+  await screens.getByLabel("Relatório do projeto").uncheck();
+  await screens.getByLabel("DRE", { exact: true }).uncheck();
   await screens.getByRole("button", { name: "Salvar telas" }).click();
   await expect(page.getByText(/Telas salvas\./)).toBeVisible();
-  await expect(person).toContainText("Contas a receber, Cadastros");
-
+  await expect(person).toContainText("Contas a receber, Relatório do projeto, DRE, Cadastros");
+  // a lista longa quebra a linha: a pessoa continua à vista e os botões ficam lado a lado (09/12)
+  await expect(person.getByText("niveis-usuario@e2e.invalid")).toBeInViewport();
+  const tops = await person
+    .getByRole("button")
+    .evaluateAll((buttons) => buttons.map((button) => Math.round(button.getBoundingClientRect().top)));
+  expect(new Set(tops).size).toBe(1);
+  const table = page.locator('[data-slot="table-container"]').filter({ has: person });
+  expect(await table.evaluate((box) => box.scrollWidth <= box.clientWidth)).toBe(true);
   // ---- Usuário: as telas bloqueadas somem do menu e não abrem pelo endereço
   const userContext = await browser.newContext(options);
   const user = await userContext.newPage();
   await signIn(user, "niveis-usuario@e2e.invalid");
   await expect(menu(user).getByRole("button", { name: "Cadastros" })).toHaveCount(0);
+  // módulo sem nenhuma tela liberada some, mesmo com itens "Em breve" (09/12)
+  await expect(menu(user).getByRole("button", { name: "Relatórios" })).toHaveCount(0);
   await expect(menu(user).getByRole("link", { name: "Acessos" })).toHaveCount(0);
   await expect(menu(user).getByRole("link", { name: "Demandas" })).toHaveCount(0);
   // o grupo Financeiro já começa aberto

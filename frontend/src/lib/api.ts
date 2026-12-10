@@ -183,6 +183,8 @@ export interface UserPublic {
   blockedScreens?: string[];
   /** As empresas liberadas pelo admin; nulo é todas. O servidor é quem filtra (27/11). */
   companyIds?: number[] | null;
+  /** Os passeios já vistos: só abre sozinho o que falta ("*" é todos). */
+  toursSeen?: string[];
 }
 
 export interface MfaChallenge {
@@ -280,6 +282,11 @@ export async function logout(): Promise<void> {
 
 export function getMe(): Promise<UserPublic> {
   return request<UserPublic>("/auth/me");
+}
+
+/** Marca o passeio como visto pela pessoa: ele não abre mais sozinho, em nenhum computador. */
+export function markTourSeen(tour: string): Promise<UserPublic> {
+  return send<UserPublic>("/auth/me/tours", "POST", { tour });
 }
 
 // ---- Contas a pagar ----

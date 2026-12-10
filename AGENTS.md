@@ -25,6 +25,7 @@ Entrada para pessoas e agentes de IA que trabalham no **Financeiro** da Pesquise
    - Mudou o que se guarda: atualize o [inventário de dados](docs/architecture/seguranca/README.md) e o ROPA **no mesmo PR**.
 10. **Mensagens ao usuário em pt-BR simples.** O público (equipe financeira) não é técnico: "comprovante", "baixa", "a pagar", nunca "batch" ou "reconcile".
 11. **Decisão de produto não se toma no código.** Pergunta aberta vai para [docs/planning/perguntas-abertas.md](docs/planning/perguntas-abertas.md); decisão técnica relevante vira ADR em [docs/architecture/adr/](docs/architecture/adr/README.md).
+12. **Transcrição em .docx vira .md.** Todo .docx que entra em `docs/transcricoes/` é convertido em `AAAA-MM-DD-assunto-bruta.md` por `backend/scripts/converter_transcricoes.py`. No Claude Code isso roda sozinho a cada pedido (hook em `.claude/settings.json`); fora dele, rode o script. O .docx e a bruta não são versionados (`.gitignore`), porque têm nomes e falas de terceiros. O que vai para o repositório é o registro escrito a partir da bruta (`AAAA-MM-DD-assunto.md`).
 
 ## Skills do projeto (`.claude/`)
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NAV, isActive, normalizePath, place } from "./nav";
+import { NAV, groupOpen, isActive, normalizePath, place } from "./nav";
 
 describe("a página atual do menu", () => {
   it("ignora a barra no fim do endereço: o site exportado da demonstração abre /contas-a-pagar/", () => {
@@ -47,5 +47,19 @@ describe("o título da tela vem do menu", () => {
 
   it("endereço que não está no menu é erro do código, não um título em branco", () => {
     expect(() => place("/nao-existe")).toThrow("não está no menu");
+  });
+});
+
+describe("grupo do menu", () => {
+  const reports = NAV.find((entry) => entry.id === "relatorios")!;
+
+  it("some quando a pessoa não abre nenhuma tela dele, mesmo com itens Em breve", () => {
+    expect(reports.children?.some((leaf) => !leaf.href)).toBe(true);
+    expect(groupOpen(reports, () => false)).toBe(false);
+  });
+
+  it("aparece com uma tela liberada, e a entrada sem grupo não muda", () => {
+    expect(groupOpen(reports, (href) => href === "/relatorios/dre")).toBe(true);
+    expect(groupOpen(NAV.find((entry) => entry.id === "inicio")!, () => false)).toBe(true);
   });
 });

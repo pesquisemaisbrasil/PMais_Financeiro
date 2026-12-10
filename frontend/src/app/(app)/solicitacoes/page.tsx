@@ -156,7 +156,7 @@ function FeedbackInbox() {
               </Tag>
             ))}
           </div>
-          <div className={cn(CARD, "overflow-hidden")}>
+          <div data-tour="lista" className={cn(CARD, "overflow-hidden")}>
             {items.length === 0 ? (
               <p className="p-6 text-sm text-muted-foreground">Nenhuma solicitação ainda.</p>
             ) : (

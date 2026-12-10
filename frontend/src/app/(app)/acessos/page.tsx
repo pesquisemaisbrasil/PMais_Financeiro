@@ -155,7 +155,7 @@ function BrowserAdmin({ myId, myRole }: { myId: number; myRole: string }) {
         </div>
       )}
 
-      <div className={cn(CARD, "overflow-hidden")}>
+      <div data-tour="lista" className={cn(CARD, "overflow-hidden")}>
         <div className="border-b border-border px-4 py-3">
           <Tabs value={tab} onValueChange={(value) => setTab(value as TabId)}>
             <TabsList className="h-auto flex-wrap justify-start">
