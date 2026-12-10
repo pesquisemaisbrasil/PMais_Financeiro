@@ -18,7 +18,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Spinner } from "@/components/ui/spinner";
+import { Loading } from "@/components/Loading";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
   ApiError,
@@ -86,7 +86,7 @@ export function PeopleAdmin({ myRole }: { myRole: string }) {
   if (!data) {
     return (
       <div className="flex justify-center p-8">
-        <Spinner aria-label="Carregando" className="size-6 text-brand-cinza-escuro/70" />
+        <Loading label="Carregando" />
       </div>
     );
   }

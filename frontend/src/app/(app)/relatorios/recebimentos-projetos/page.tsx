@@ -9,7 +9,7 @@ import { SavedFilters } from "@/components/SavedFilters";
 import { SearchSelect } from "@/components/SearchSelect";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Spinner } from "@/components/ui/spinner";
+import { Loading } from "@/components/Loading";
 import { Table, TableBody, TableCell, TableFooter, TableHeader, TableRow } from "@/components/ui/table";
 import { ApiError, getReference } from "@/lib/api";
 import { todayInSaoPaulo } from "@/lib/cashFlow";
@@ -151,7 +151,7 @@ export default function ProjectReceiptsPage() {
       {error && <ErrorBox message={error} onRetry={load} />}
       {!data && !error && (
         <div className="flex justify-center p-8">
-          <Spinner aria-label="Carregando os recebimentos" className="size-6 text-brand-cinza-escuro/70" />
+          <Loading label="Carregando os recebimentos" />
         </div>
       )}
 

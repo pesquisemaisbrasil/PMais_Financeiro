@@ -50,7 +50,7 @@ import { MoneyInput } from "@/components/MoneyInput";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Spinner } from "@/components/ui/spinner";
+import { Loading } from "@/components/Loading";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { AmountSummary } from "@/components/AmountSummary";
@@ -1583,7 +1583,7 @@ export function DetailDialog({
               <DialogDescription>Carregando…</DialogDescription>
             </DialogHeader>
             <div className="flex justify-center p-8">
-              <Spinner aria-label="Carregando" className="size-6" />
+              <Loading label="Carregando" />
             </div>
           </>
         ) : (

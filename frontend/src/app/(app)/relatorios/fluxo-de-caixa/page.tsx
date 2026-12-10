@@ -18,7 +18,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Spinner } from "@/components/ui/spinner";
+import { Loading } from "@/components/Loading";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ApiError, getReference } from "@/lib/api";
 import {
@@ -210,7 +210,7 @@ export default function CashFlowPage() {
       {error && <ErrorBox message={error} onRetry={load} />}
       {!data && !error && (
         <div className="flex justify-center p-8">
-          <Spinner aria-label="Carregando o fluxo de caixa" className="size-6 text-brand-cinza-escuro/70" />
+          <Loading label="Carregando o fluxo de caixa" />
         </div>
       )}
 
@@ -370,7 +370,7 @@ function PeriodDetail({
         {error && <ErrorBox message={error} onRetry={load} />}
         {!detail && !error && (
           <div className="flex justify-center p-6">
-            <Spinner aria-label="Carregando o período" className="size-6 text-brand-cinza-escuro/70" />
+            <Loading label="Carregando o período" />
           </div>
         )}
         {detail && (

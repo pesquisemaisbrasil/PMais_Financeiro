@@ -50,7 +50,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Spinner } from "@/components/ui/spinner";
+import { Loading } from "@/components/Loading";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ApiError, getReference, type ExportFormat } from "@/lib/api";
@@ -646,7 +646,7 @@ function ReceivablesContent({
         {!data ? (
           !error && (
             <div className="flex justify-center p-8">
-              <Spinner aria-label="Carregando" className="size-6 text-brand-cinza-escuro/70" />
+              <Loading label="Carregando" />
             </div>
           )
         ) : rows.length ? (

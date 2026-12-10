@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SortHead } from "@/components/RecordParts";
 import { CARD, ErrorBox, MONEY_COL, NUM, TD } from "@/components/finance";
-import { Spinner } from "@/components/ui/spinner";
+import { Loading } from "@/components/Loading";
 import { Table, TableBody, TableCell, TableFooter, TableHeader, TableRow } from "@/components/ui/table";
 import { ApiError } from "@/lib/api";
 import { accountTypeLabel } from "@/lib/bank";
@@ -64,7 +64,7 @@ export function BalanceView({ month }: { month: string }) {
   if (!data) {
     return (
       <div className="flex justify-center p-8">
-        <Spinner aria-label="Carregando o saldo" className="size-6 text-brand-cinza-escuro/70" />
+        <Loading label="Carregando o saldo" />
       </div>
     );
   }

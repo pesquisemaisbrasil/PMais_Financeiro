@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { CARD, ErrorBox, Field, FormError, PageHeader } from "@/components/finance";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Loading } from "@/components/Loading";
 import { Spinner } from "@/components/ui/spinner";
 import { ApiError, getTaxRates, saveTaxRates } from "@/lib/api";
 import { parsePercent, percentField } from "@/lib/adjustments";
@@ -87,7 +88,7 @@ export function TaxRatesTab() {
       {!rates ? (
         !loadError && (
           <div className="flex justify-center p-8">
-            <Spinner aria-label="Carregando" className="size-6 text-brand-cinza-escuro/70" />
+            <Loading label="Carregando" />
           </div>
         )
       ) : (

@@ -21,6 +21,7 @@ import { SortHead, useSort } from "@/components/RecordParts";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Loading } from "@/components/Loading";
 import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ApiError, getPayable, getReference } from "@/lib/api";
@@ -271,7 +272,7 @@ export default function IncentiveAgendaPage() {
         {!data ? (
           !error && (
             <div className="flex justify-center p-8">
-              <Spinner aria-label="Carregando" className="size-6 text-brand-cinza-escuro/70" />
+              <Loading label="Carregando" />
             </div>
           )
         ) : days.length ? (

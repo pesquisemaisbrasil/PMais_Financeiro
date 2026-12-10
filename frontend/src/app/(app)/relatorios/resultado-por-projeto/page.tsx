@@ -9,7 +9,7 @@ import { SortHead, useSort } from "@/components/RecordParts";
 import { SavedFilters } from "@/components/SavedFilters";
 import { SearchSelect } from "@/components/SearchSelect";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
+import { Loading } from "@/components/Loading";
 import { Table, TableBody, TableCell, TableFooter, TableHeader, TableRow } from "@/components/ui/table";
 import { ApiError, getReference } from "@/lib/api";
 import { todayInSaoPaulo } from "@/lib/cashFlow";
@@ -199,7 +199,7 @@ export default function ProjectResultPage() {
       {error && <ErrorBox message={error} onRetry={load} />}
       {!data && !error && (
         <div className="flex justify-center p-8">
-          <Spinner aria-label="Carregando o resultado por projeto" className="size-6 text-brand-cinza-escuro/70" />
+          <Loading label="Carregando o resultado por projeto" />
         </div>
       )}
 

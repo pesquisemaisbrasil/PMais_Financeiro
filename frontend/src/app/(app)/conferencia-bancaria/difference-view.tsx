@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { SortHead } from "@/components/RecordParts";
 import { CARD, ErrorBox, MONEY_COL, NUM, TD } from "@/components/finance";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
+import { Loading } from "@/components/Loading";
 import { Table, TableBody, TableCell, TableFooter, TableHeader, TableRow } from "@/components/ui/table";
 import { ApiError } from "@/lib/api";
 import {
@@ -126,7 +126,7 @@ export function DifferenceView({ accountId, month }: { accountId: number; month:
   if (!data) {
     return (
       <div className="flex justify-center p-8">
-        <Spinner aria-label="Carregando a diferença" className="size-6 text-brand-cinza-escuro/70" />
+        <Loading label="Carregando a diferença" />
       </div>
     );
   }

@@ -9,8 +9,8 @@ import { CARD, ErrorBox, Field, NUM, PageHeader, TD } from "@/components/finance
 import { SortHead, useSort } from "@/components/RecordParts";
 import { SavedFilters } from "@/components/SavedFilters";
 import { SearchSelect } from "@/components/SearchSelect";
+import { Loading } from "@/components/Loading";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
 import { ApiError, getReference } from "@/lib/api";
 import { todayInSaoPaulo } from "@/lib/cashFlow";
@@ -478,7 +478,7 @@ export function DreScreen({ basis }: { basis: DreBasis }) {
       {error && <ErrorBox message={error} onRetry={load} />}
       {!data && !error && (
         <div className="flex justify-center p-8">
-          <Spinner aria-label={`Carregando ${screen.name}`} className="size-6 text-brand-cinza-escuro/70" />
+          <Loading label={`Carregando ${screen.name}`} />
         </div>
       )}
 

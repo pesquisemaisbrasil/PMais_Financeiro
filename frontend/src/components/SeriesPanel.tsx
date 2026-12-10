@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ErrorBox, NUM, TD, TH, Tag } from "@/components/finance";
 import { SortHead, useSort } from "@/components/RecordParts";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
+import { Loading } from "@/components/Loading";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ApiError } from "@/lib/api";
 import {
@@ -90,7 +90,7 @@ export function SeriesPanel({
         />
       ) : !rows ? (
         <div className="flex justify-center p-6">
-          <Spinner aria-label="Carregando a série" className="size-5" />
+          <Loading label="Carregando a série" />
         </div>
       ) : (
         <Table>

@@ -8,7 +8,7 @@ import { SortHead, useSort } from "@/components/RecordParts";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Spinner } from "@/components/ui/spinner";
+import { Loading } from "@/components/Loading";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ApiError, getFeedbackImage, listFeedback } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
@@ -144,7 +144,7 @@ function FeedbackInbox() {
       )}
       {!items && !error && (
         <div className="flex justify-center p-8">
-          <Spinner aria-label="Carregando" className="size-6 text-brand-cinza-escuro/70" />
+          <Loading label="Carregando" />
         </div>
       )}
       {items && (
@@ -277,7 +277,7 @@ function ImageDialog({ item, feedbackKey, onClose }: { item: FeedbackItem; feedb
         {error && <FormError message={error} />}
         {!url && !error && (
           <div className="flex justify-center p-8">
-            <Spinner aria-label="Carregando a imagem" className="size-6 text-brand-cinza-escuro/70" />
+            <Loading label="Carregando a imagem" />
           </div>
         )}
         {url && (

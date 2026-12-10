@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
-import { Spinner } from "@/components/ui/spinner";
+import { Loading } from "@/components/Loading";
 import { useAuth } from "@/lib/auth-context";
 
 export function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -16,7 +16,7 @@ export function RequireAuth({ children }: { children: React.ReactNode }) {
   if (loading || !user) {
     return (
       <div className="flex items-center justify-center p-8">
-        <Spinner aria-label="Carregando" className="size-6 text-brand-cinza-escuro/70" />
+        <Loading label="Carregando" />
       </div>
     );
   }

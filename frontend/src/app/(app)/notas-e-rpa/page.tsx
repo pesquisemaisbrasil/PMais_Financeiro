@@ -18,7 +18,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Spinner } from "@/components/ui/spinner";
+import { Loading } from "@/components/Loading";
 import { Table, TableBody, TableCell, TableFooter, TableHeader, TableRow } from "@/components/ui/table";
 import { ApiError } from "@/lib/api";
 import { currentMonth, monthLabel, shiftMonth } from "@/lib/bank-month";
@@ -40,15 +40,7 @@ import { arrange } from "@/lib/sort";
 import { useFormAction } from "@/lib/use-form-action";
 import { cn } from "@/lib/utils";
 
-// Como no protótipo: os números no alto, a Lista de RPA e a NF pendente lado a lado, e a conferência embaixo.
-
-function Loading({ label }: { label: string }) {
-  return (
-    <div className="flex justify-center p-8">
-      <Spinner aria-label={label} className="size-6 text-brand-cinza-escuro/70" />
-    </div>
-  );
-}
+// Como no protótipo: os números no alto, e a Lista de RPA e a NF pendente lado a lado.
 
 type RpaColumn = "name" | "gross" | "inss" | "net";
 
@@ -237,7 +229,7 @@ export default function NotasERpaPage() {
               <ErrorBox message={rpaError} onRetry={loadRpa} />
             </div>
           )}
-          {!rpa && !rpaError && <Loading label="Carregando a lista de RPA" />}
+          {!rpa && !rpaError && <div className="p-8"><Loading label="Carregando a lista de RPA" /></div>}
           {rpa && !rpa.rows.length && (
             <p className="px-5 py-8 text-center text-sm text-muted-foreground">Nenhum RPA pago em {rpa.label}.</p>
           )}
@@ -294,7 +286,7 @@ export default function NotasERpaPage() {
               <ErrorBox message={pendingError} onRetry={loadPending} />
             </div>
           )}
-          {!pending && !pendingError && <Loading label="Carregando as NF pendentes" />}
+          {!pending && !pendingError && <div className="p-8"><Loading label="Carregando as NF pendentes" /></div>}
           {pending && (
             <ul aria-label="NF pendente" className="max-h-[520px] overflow-y-auto">
               {pending.rows.map((row) => (
