@@ -25,6 +25,17 @@ describe("a página atual do menu", () => {
     expect(isActive("/cadastros?aba=suppliers", "/cadastros", null)).toBe(false);
     expect(isActive("/cadastros?aba=suppliers", "/contas-a-pagar", "suppliers")).toBe(false);
   });
+
+  it("o Extrato × despesas é a aba Extrato × sistema da Conferência bancária, e só ele acende nela (10/12)", () => {
+    const bank = "/conferencia-bancaria";
+    const statement = "/conferencia-bancaria?aba=diferenca";
+    expect(isActive(statement, bank, "diferenca")).toBe(true);
+    expect(isActive(bank, bank, "diferenca")).toBe(false);
+    expect(isActive(statement, bank, null)).toBe(false);
+    expect(isActive(bank, bank, null)).toBe(true);
+    expect(isActive(bank, bank, "saldo")).toBe(true);
+    expect(place(statement)).toEqual({ section: "Relatórios", title: "Extrato × despesas" });
+  });
 });
 
 describe("o título da tela vem do menu", () => {
@@ -54,8 +65,21 @@ describe("grupo do menu", () => {
   const reports = NAV.find((entry) => entry.id === "relatorios")!;
 
   it("some quando a pessoa não abre nenhuma tela dele, mesmo com itens Em breve", () => {
-    expect(reports.children?.some((leaf) => !leaf.href)).toBe(true);
     expect(groupOpen(reports, () => false)).toBe(false);
+    const soon = { ...reports, children: [{ label: "Em breve" }, { href: "/relatorios/dre", label: "DRE" }] };
+    expect(groupOpen(soon, (href) => href !== "/relatorios/dre")).toBe(false);
+  });
+
+  it("os relatórios estão todos no menu, nenhum Em breve (10/12)", () => {
+    expect(reports.children?.map((leaf) => leaf.href)).toEqual([
+      "/relatorios/projeto",
+      "/relatorios/dre",
+      "/relatorios/fluxo-de-caixa",
+      "/relatorios/fluxo-mensal",
+      "/relatorios/recebimentos-projetos",
+      "/relatorios/resultado-por-projeto",
+      "/conferencia-bancaria?aba=diferenca",
+    ]);
   });
 
   it("aparece com uma tela liberada, e a entrada sem grupo não muda", () => {

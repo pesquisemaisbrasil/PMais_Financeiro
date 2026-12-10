@@ -44,9 +44,22 @@ test("menu lateral e título: a página e a seção em que a pessoa está ficam 
   // Relatórios
   await group("Relatórios").click();
   await expect(menu.getByRole("link", { name: "Incentivos", exact: true })).toHaveCount(0); // saiu do menu em 18/11
-  // o DRE voltou ao menu em 27/11; os outros relatórios novos seguem "Em breve"
+  // o DRE voltou ao menu em 27/11; os outros relatórios, em 10/12: nenhum fica "Em breve"
   await expect(menu.getByRole("link", { name: "DRE", exact: true })).toBeVisible();
-  await expect(menu.locator('[aria-disabled="true"]', { hasText: "Fluxo de caixa" })).toContainText("Em breve");
+  await expect(menu.locator('[aria-disabled="true"]')).toHaveCount(0);
+  await menu.getByRole("link", { name: "Fluxo de caixa", exact: true }).click();
+  await expect(title("Relatórios - Fluxo de caixa")).toBeVisible();
+  await menu.getByRole("link", { name: "Resultado por projeto", exact: true }).click();
+  await expect(title("Relatórios - Resultado por projeto")).toBeVisible();
+  // Extrato × despesas é a aba Extrato × sistema da Conferência bancária, e só ele fica marcado
+  await menu.getByRole("link", { name: "Extrato × despesas", exact: true }).click();
+  await expect(title("Financeiro - Conferência bancária")).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Extrato × sistema" })).toHaveAttribute("aria-selected", "true");
+  await expect(current).toHaveCount(1);
+  await expect(current).toHaveText("Extrato × despesas");
+  // trocar a aba dentro da tela troca o item marcado
+  await page.getByRole("tab", { name: "Saldo do mês" }).click();
+  await expect(current).toHaveText("Conferência bancária");
   await menu.getByRole("link", { name: "Relatório do projeto", exact: true }).click();
   await expect(title("Relatórios - Relatório do projeto")).toBeVisible();
   await expect(group("Relatórios")).toHaveAttribute("data-current", "true");

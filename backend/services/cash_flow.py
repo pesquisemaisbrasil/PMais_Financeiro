@@ -26,6 +26,7 @@ from models.receivable import Receivable, ReceivablePayment
 from models.reference import BankAccount
 from services import payable as payable_service
 from services import receivable as receivable_service
+from services.dre import Filters, filter_names
 from services.payable import PayableInvalid
 from services.period_lock import month_name
 
@@ -102,13 +103,15 @@ def periods(start: date, end: date, group: str) -> list[tuple[date, date, str]]:
     return result
 
 
-def _load(db: Session, end: date) -> _Data:
-    accounts = (
-        db.query(BankAccount)
-        .filter(BankAccount.active.is_(True), BankAccount.impactsCashFlow.is_(True))
-        .order_by(BankAccount.name)
-        .all()
+def _load(db: Session, end: date, company: int | None = None) -> _Data:
+    """Com `company`, só as contas bancárias e os títulos da empresa: o realizado segue a conta
+    em que o dinheiro entrou ou saiu, e o previsto, a empresa do título."""
+    accounts_query = db.query(BankAccount).filter(
+        BankAccount.active.is_(True), BankAccount.impactsCashFlow.is_(True)
     )
+    if company is not None:
+        accounts_query = accounts_query.filter(BankAccount.company_id == company)
+    accounts = accounts_query.order_by(BankAccount.name).all()
     data = _Data(accounts=accounts)
     names = {a.id: a.label for a in accounts}
 
@@ -186,6 +189,8 @@ def _load(db: Session, end: date) -> _Data:
             Payable.dueDate <= end,
         )
     )
+    if company is not None:
+        payables = payables.filter(Payable.company_id == company)
     for p in payables:
         pending = payable_service.pending_amount(p)
         if pending > 0:
@@ -213,6 +218,8 @@ def _load(db: Session, end: date) -> _Data:
             Receivable.dueDate <= end,
         )
     )
+    if company is not None:
+        receivables = receivables.filter(Receivable.company_id == company)
     for r in receivables:
         pending = receivable_service.pending_amount(r)
         if pending > 0:
@@ -260,9 +267,11 @@ def _split(values: Iterable[Decimal]) -> tuple[Decimal, Decimal]:
     return inflow, outflow
 
 
-def report(db: Session, start: date, end: date, group: str) -> dict[str, Any]:
+def report(
+    db: Session, start: date, end: date, group: str, company: int | None = None
+) -> dict[str, Any]:
     spans = periods(start, end, group)
-    data = _load(db, end)
+    data = _load(db, end, company)
     by_id = {a.id: a for a in data.accounts}
     valid = [m for m in data.movements if _counts(by_id[m.account_id], m)]
 
@@ -328,11 +337,11 @@ def report(db: Session, start: date, end: date, group: str) -> dict[str, Any]:
     }
 
 
-def detail(db: Session, start: date, end: date) -> dict[str, Any]:
+def detail(db: Session, start: date, end: date, company: int | None = None) -> dict[str, Any]:
     """O que compõe um período: os títulos em aberto que vencem nele e as baixas e os
     recebimentos feitos nele."""
     _check(start, end, "dia")
-    data = _load(db, end)
+    data = _load(db, end, company)
     by_id = {a.id: a for a in data.accounts}
     forecast = sorted(
         (t for t in data.open_titles if start <= t.on <= end), key=lambda t: (t.on, t.name)
@@ -380,13 +389,18 @@ SHEET_HEADERS = [
 ]
 
 
-def export_xlsx(db: Session, start: date, end: date, group: str) -> bytes:
-    data = report(db, start, end, group)
+def export_xlsx(
+    db: Session, start: date, end: date, group: str, company: int | None = None
+) -> bytes:
+    names = filter_names(db, Filters(company=company))
+    data = report(db, start, end, group, company)
     title = (
         f"Fluxo de caixa · {format_date_br(start)} a {format_date_br(end)} por "
         f"{GROUP_LABELS[group]} · saldo inicial {format_brl(data['opening'])} · em atraso antes "
         f"do período: a receber {format_brl(data['lateIn'])}, a pagar {format_brl(data['lateOut'])}"
     )
+    if names:
+        title += " · " + ", ".join(names)
     rows = [
         [
             row["label"],

@@ -44,12 +44,12 @@ export const NAV: Entry[] = [
     children: [
       { href: "/relatorios/projeto", label: "Relatório do projeto" },
       { href: "/relatorios/dre", label: "DRE" },
-      // Em breve no menu (pedido do Bruno, 26/11); as telas abrem pelo endereço
-      { label: "Fluxo de caixa" },
-      { label: "Fluxo mensal" },
-      { label: "Recebimentos × ano" },
-      { label: "Resultado por projeto" },
-      { label: "Extrato × despesas" },
+      { href: "/relatorios/fluxo-de-caixa", label: "Fluxo de caixa" },
+      { href: "/relatorios/fluxo-mensal", label: "Fluxo mensal" },
+      { href: "/relatorios/recebimentos-projetos", label: "Recebimentos × ano" },
+      { href: "/relatorios/resultado-por-projeto", label: "Resultado por projeto" },
+      // a aba Extrato × sistema da Conferência bancária (10/12)
+      { href: "/conferencia-bancaria?aba=diferenca", label: "Extrato × despesas" },
     ],
   },
   {
@@ -87,12 +87,19 @@ export function groupOpen(entry: Entry, allowed: (href: string) => boolean): boo
   return !entry.children || entry.children.some((leaf) => leaf.href !== undefined && allowed(leaf.href));
 }
 
-/** A aba do Cadastros vem do endereço (?aba=); sem ela, vale a primeira. */
+/** Os itens do menu que abrem uma aba de outra tela pelo endereço: "/conferencia-bancaria?aba=diferenca". */
+const TAB_LINKS = new Set(NAV.flatMap((entry) => entry.children ?? []).flatMap((leaf) => leaf.href?.split("?")[1] ? [leaf.href] : []));
+
+/**
+ * A aba do Cadastros vem do endereço (?aba=); sem ela, vale a primeira. A tela sem ?aba= no menu vale para as abas
+ * dela, menos a que tem item próprio (Conferência bancária, menos o Extrato × despesas).
+ */
 export function isActive(href: string | undefined, pathname: string, aba: string | null): boolean {
   if (!href) return false;
   const [path, query] = href.split("?");
   if (normalizePath(pathname) !== path) return false;
-  return !query || (aba ?? "companies") === new URLSearchParams(query).get("aba");
+  if (!query) return !aba || !TAB_LINKS.has(`${path}?aba=${aba}`);
+  return (aba ?? "companies") === new URLSearchParams(query).get("aba");
 }
 
 /** A seção e o nome da página como estão no menu, para o título da tela: "Cadastros - Fornecedores". */

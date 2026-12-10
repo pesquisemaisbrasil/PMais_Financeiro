@@ -14,14 +14,29 @@ test("fluxo de caixa: o previsto da semana lista os títulos em aberto, por mês
   page,
 }) => {
   await signIn(page, "fluxo@e2e.invalid");
-  // "Em breve" no menu (26/11): sem link, a tela abre pelo endereço
+  // no menu desde 10/12
   const menu = page.getByRole("navigation", { name: "Menu principal" });
   await menu.getByRole("button", { name: "Relatórios" }).click();
-  await expect(menu.getByText("Fluxo de caixa")).toBeVisible();
-  await expect(menu.getByRole("link", { name: "Fluxo de caixa" })).toHaveCount(0);
-  await page.goto("/relatorios/fluxo-de-caixa");
+  await menu.getByRole("link", { name: "Fluxo de caixa", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Relatórios - Fluxo de caixa" })).toBeVisible();
   await expect(page.getByText(/^Saldo em /)).toBeVisible();
+
+  // a empresa vai junto na busca do quadro; "Todas" volta ao de antes
+  const company = page.getByRole("combobox", { name: "Empresa" });
+  const filtered = page.waitForRequest((request) => new URL(request.url()).searchParams.has("company"));
+  await company.click();
+  await page.getByRole("option", { name: "PPlus" }).click();
+  await filtered;
+  await expect(page.getByText(/^Saldo em /)).toBeVisible();
+  // o "Ver" do período leva a empresa
+  const detail = page.waitForRequest(
+    (request) => new URL(request.url()).pathname === "/reports/cash-flow/detail" && new URL(request.url()).searchParams.has("company")
+  );
+  await page.getByRole("button", { name: /^Ver o que compõe/ }).first().click();
+  await detail;
+  await page.keyboard.press("Escape");
+  await company.click();
+  await page.getByRole("option", { name: "Todas" }).click();
 
   // A provisão de supervisão do seed vence daqui a 22 dias: a semana dela mostra o título em aberto
   const monday = defaultRange(addDays(todayInSaoPaulo(), 22)).start;

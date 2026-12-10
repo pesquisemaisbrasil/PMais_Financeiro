@@ -31,6 +31,7 @@ from api.payables import shared as payables_shared_router
 from api.period_closings import router as period_closings_router
 from api.project_receipts import router as project_receipts_router
 from api.project_reports import router as project_reports_router
+from api.project_result import router as project_result_router
 from api.receivables import router as receivables_router
 from api.records import router as records_router
 from api.search import router as search_router
@@ -157,6 +158,7 @@ app.include_router(cash_flow_router)
 app.include_router(dre_router)
 app.include_router(monthly_router)
 app.include_router(project_receipts_router)
+app.include_router(project_result_router)
 app.include_router(fiscal_documents_router)
 app.include_router(search_router)
 app.include_router(connect_events_router)

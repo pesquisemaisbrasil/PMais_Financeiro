@@ -37,12 +37,23 @@ test("níveis de acesso: o admin bloqueia telas, o usuário abre demanda e só o
   const screens = page.getByRole("dialog", { name: "Telas de niveis-usuario" });
   await screens.getByLabel("Contas a receber").uncheck();
   await screens.getByLabel("Cadastros").uncheck();
-  // sem o Relatório do projeto e o DRE, os relatórios que sobram são "Em breve"
-  await screens.getByLabel("Relatório do projeto").uncheck();
-  await screens.getByLabel("DRE", { exact: true }).uncheck();
+  // sem nenhum relatório (o Extrato × despesas é a Conferência bancária), o grupo some (10/12)
+  for (const name of [
+    "Conferência bancária",
+    "Relatório do projeto",
+    "Fluxo de caixa",
+    "DRE",
+    "Fluxo mensal",
+    "Recebimentos × ano",
+    "Resultado por projeto",
+  ]) {
+    await screens.getByLabel(name, { exact: true }).uncheck();
+  }
   await screens.getByRole("button", { name: "Salvar telas" }).click();
   await expect(page.getByText(/Telas salvas\./)).toBeVisible();
-  await expect(person).toContainText("Contas a receber, Relatório do projeto, DRE, Cadastros");
+  await expect(person).toContainText(
+    "Contas a receber, Conferência bancária, Relatório do projeto, Fluxo de caixa, DRE, Fluxo mensal, Recebimentos × ano, Resultado por projeto, Cadastros"
+  );
   // a lista longa quebra a linha: a pessoa continua à vista e os botões ficam lado a lado (09/12)
   await expect(person.getByText("niveis-usuario@e2e.invalid")).toBeInViewport();
   const tops = await person
@@ -56,7 +67,7 @@ test("níveis de acesso: o admin bloqueia telas, o usuário abre demanda e só o
   const user = await userContext.newPage();
   await signIn(user, "niveis-usuario@e2e.invalid");
   await expect(menu(user).getByRole("button", { name: "Cadastros" })).toHaveCount(0);
-  // módulo sem nenhuma tela liberada some, mesmo com itens "Em breve" (09/12)
+  // módulo sem nenhuma tela liberada some (09/12)
   await expect(menu(user).getByRole("button", { name: "Relatórios" })).toHaveCount(0);
   await expect(menu(user).getByRole("link", { name: "Acessos" })).toHaveCount(0);
   await expect(menu(user).getByRole("link", { name: "Demandas" })).toHaveCount(0);
@@ -66,6 +77,8 @@ test("níveis de acesso: o admin bloqueia telas, o usuário abre demanda e só o
   await user.goto("/contas-a-receber");
   await expect(user.getByRole("heading", { name: "Tela não liberada" })).toBeVisible();
   await expect(user.getByText("Esta tela não está liberada para você. Fale com o administrador.")).toBeVisible();
+  await user.goto("/relatorios/resultado-por-projeto");
+  await expect(user.getByRole("heading", { name: "Tela não liberada" })).toBeVisible();
 
   // Abrir demanda: tipo, descrição e anexo são obrigatórios
   await user.goto("/");

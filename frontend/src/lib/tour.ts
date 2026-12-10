@@ -41,7 +41,7 @@ export const TOUR_STEPS: TourStep[] = [
   {
     target: "menu-relatorios",
     title: "Relatórios",
-    text: "O Relatório do projeto mostra quanto cada projeto lançou, pagou e falta pagar, com os documentos de todos os lançamentos. Incentivos traz cada data de pagamento dos incentivos, com as pessoas, e é onde se importa a planilha deles. Os outros relatórios estão chegando.",
+    text: "O Relatório do projeto mostra quanto cada projeto lançou, pagou e falta pagar, com os documentos de todos os lançamentos. O DRE, o Fluxo de caixa, o Fluxo mensal, os Recebimentos × ano e o Resultado por projeto mostram o resultado e o dinheiro por mês; o Extrato × despesas abre a comparação do extrato com o sistema, na Conferência bancária.",
   },
   {
     target: "menu-cadastros",
@@ -276,7 +276,7 @@ export const SCREEN_TOURS: Record<string, TourStep[]> = {
     {
       target: "periodo",
       title: "O período",
-      text: "Escolha as datas e se quer ver por dia, por semana ou por mês. Exportar Excel leva a mesma tabela para a planilha.",
+      text: "Escolha as datas, se quer ver por dia, por semana ou por mês e, se quiser, a empresa. Exportar Excel leva a mesma tabela para a planilha.",
     },
     {
       target: "saldos",
@@ -360,6 +360,23 @@ export const SCREEN_TOURS: Record<string, TourStep[]> = {
       target: "quadro",
       title: "O quadro",
       text: "Uma linha por projeto e o total de cada mês embaixo. O título sem projeto aparece em Sem projeto, no fim. Exportar Excel leva a tabela, com a linha de total, para a planilha.",
+    },
+  ],
+  "/relatorios/resultado-por-projeto": [
+    {
+      target: "tela",
+      title: "Resultado por projeto",
+      text: "A receita, o custo, o resultado e a margem de cada projeto, por competência, pelo valor líquido das contas, o mesmo do Relatório do projeto.",
+    },
+    {
+      target: "filtros",
+      title: "Os filtros",
+      text: "Escolha o período e, se quiser, a empresa, a unidade e o cliente do projeto, ou só os projetos com lucro ou com prejuízo. Favoritos guarda os filtros com um nome.",
+    },
+    {
+      target: "quadro",
+      title: "O quadro",
+      text: "A conta dividida entre projetos entra em cada um com a parte dele. Provisões e contas canceladas não entram. Clique no nome da coluna para ordenar; Exportar Excel leva a tabela, com o total, para a planilha.",
     },
   ],
 };

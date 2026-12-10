@@ -72,6 +72,7 @@ describe("passeio de cada tela", () => {
       "/relatorios/fluxo-mensal",
       "/relatorios/projeto",
       "/relatorios/recebimentos-projetos",
+      "/relatorios/resultado-por-projeto",
       "/solicitacoes",
     ]);
   });

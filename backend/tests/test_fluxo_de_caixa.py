@@ -357,3 +357,66 @@ def test_export_has_the_periods_and_the_totals_without_summing_the_balance(
     assert total[0] == "Total"
     assert Decimal(str(total[2])) == Decimal("300.00")
     assert total[5] is None
+
+
+def test_company_filter_keeps_only_its_accounts_and_titles(
+    client: TestClient, auth: dict[str, str], world: dict[str, Any], db_session: Session
+) -> None:
+    """Filtro de empresa (Bruno, 10/12): o saldo e o realizado são das contas bancárias da empresa,
+    e o previsto, dos títulos dela."""
+    other = Company(name="IHEA")
+    db_session.add(other)
+    db_session.flush()
+    unit = BusinessUnit(company_id=other.id, name="Saúde")
+    account = BankAccount(
+        company_id=other.id,
+        name="Inter · IHEA",
+        openingBalance=Decimal("500.00"),
+        openingDate=MONDAY - timedelta(days=10),
+    )
+    db_session.add_all([unit, account])
+    db_session.commit()
+    payable(client, auth, world, NEXT_MONDAY, "300.00")
+    payable(client, auth, world, NEXT_MONDAY, "200.00", companyId=other.id, unitId=unit.id)
+    receivable(client, auth, world, NEXT_MONDAY, "700.00")
+    # a baixa de hoje sai da conta bancária da PPlus
+    pay(client, auth, world, payable(client, auth, world, today(), "100.00"))
+
+    def total(data: Any, key: str) -> Decimal:
+        return sum((money(p[key]) for p in data["periods"]), Decimal("0"))
+
+    everything = flow(client, auth)
+    assert money(everything["opening"]) == Decimal("1500.00")
+    assert total(everything, "forecastOut") == Decimal("500.00")
+    assert total(everything, "forecastIn") == Decimal("700.00")
+    assert total(everything, "actualOut") == Decimal("100.00")
+
+    mine = flow(client, auth, company=other.id)
+    assert money(mine["opening"]) == Decimal("500.00")
+    assert total(mine, "forecastOut") == Decimal("200.00")
+    assert total(mine, "forecastIn") == total(mine, "actualOut") == Decimal("0")
+    assert [a["name"] for a in mine["accounts"]] == [account.label]
+    week = client.get(
+        "/reports/cash-flow/detail",
+        params={
+            "start": NEXT_MONDAY.isoformat(),
+            "end": NEXT_SUNDAY.isoformat(),
+            "company": other.id,
+        },
+        headers=auth,
+    ).json()
+    assert [money(line["amount"]) for line in week["forecast"]] == [Decimal("200.00")]
+
+    sheet = client.get(
+        "/reports/cash-flow/export",
+        params={"start": MONDAY.isoformat(), "end": NEXT_SUNDAY.isoformat(), "company": other.id},
+        headers=auth,
+    )
+    assert "empresa=" in load_workbook(io.BytesIO(sheet.content)).active["A1"].value
+    gone = client.get(
+        "/reports/cash-flow/export",
+        params={"start": MONDAY.isoformat(), "end": NEXT_SUNDAY.isoformat(), "company": 9999},
+        headers=auth,
+    )
+    assert gone.status_code == 422
+    assert gone.json()["detail"] == "O filtro de empresa não existe mais. Limpe e escolha de novo"

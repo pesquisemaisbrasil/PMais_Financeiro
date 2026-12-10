@@ -58,6 +58,7 @@ const PAGES: Record<ScreenPath, ComponentType> = {
   "/notas-e-rpa": lazy(() => import("@/app/(app)/notas-e-rpa/page")),
   "/relatorios/fluxo-mensal": lazy(() => import("@/app/(app)/relatorios/fluxo-mensal/page")),
   "/relatorios/recebimentos-projetos": lazy(() => import("@/app/(app)/relatorios/recebimentos-projetos/page")),
+  "/relatorios/resultado-por-projeto": lazy(() => import("@/app/(app)/relatorios/resultado-por-projeto/page")),
   "/cadastros": lazy(() => import("@/app/(app)/cadastros/page")),
   "/incentivos": lazy(() => import("@/app/(app)/incentivos/page")),
   "/acessos": lazy(() => import("@/app/(app)/acessos/page")),
