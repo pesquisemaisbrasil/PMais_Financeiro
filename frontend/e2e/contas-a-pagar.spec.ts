@@ -481,10 +481,16 @@ test("Importar planilha, colunas, cadastros, projetos e menu lateral", async ({ 
   await expect(page.getByRole("cell", { name: "A pagar", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Esconder os itens" }).click();
 
-  // Colunas e densidade ficam lembradas depois de recarregar
+  // Colunas e densidade ficam lembradas depois de recarregar. A compacta encolhe as linhas de verdade:
+  // menos espaço e a descrição numa linha só (o Bruno não via diferença, 10/12).
+  const firstRow = page.locator("[data-tour=lista] tbody tr").first();
+  const rowHeight = async () => (await firstRow.boundingBox())?.height ?? 0;
+  const comfortable = await rowHeight();
   await page.getByRole("button", { name: "Colunas" }).click();
   await page.getByRole("radio", { name: "Compacta" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Aplicar" }).click();
+  await expect.poll(rowHeight).toBeLessThan(comfortable - 10);
+  await expect(firstRow.locator("span[title]").first()).toHaveCSS("-webkit-line-clamp", "1");
   await page.reload();
   await page.getByRole("button", { name: "Colunas" }).click();
   await expect(page.getByRole("radio", { name: "Compacta" })).toBeChecked();
