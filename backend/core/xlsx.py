@@ -5,7 +5,7 @@ texto sai como texto: uma descrição que começa com `=` não vira fórmula, me
 """
 
 import io
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date
 from decimal import Decimal
 from typing import Any
@@ -56,9 +56,11 @@ def build_xlsx(
     headers: Sequence[str],
     rows: Sequence[Sequence[Any]],
     total_columns: Sequence[int] = (),
+    total_values: Mapping[int, Any] | None = None,
 ) -> bytes:
     """Linha 1: o título com os filtros usados. Linha 2: os cabeçalhos. Depois, uma linha por
-    item e, se pedido, uma linha de total nas colunas de dinheiro indicadas (a partir do 0)."""
+    item e, se pedido, uma linha de total nas colunas de dinheiro indicadas (a partir do 0), com os
+    valores prontos de `total_values` nas outras (a margem do total, que não é soma)."""
     book = Workbook()
     ws = book.active
     ws.title = sheet[:31]
@@ -91,6 +93,10 @@ def build_xlsx(
             )
             cell = ws.cell(row=total_row, column=column + 1)
             _write(cell, total)
+            cell.font = Font(bold=True)
+        for column, value in (total_values or {}).items():
+            cell = ws.cell(row=total_row, column=column + 1)
+            _write(cell, value)
             cell.font = Font(bold=True)
     if rows:
         ws.auto_filter.ref = f"A2:{get_column_letter(len(headers))}{last}"

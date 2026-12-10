@@ -4,6 +4,7 @@ from typing import Annotated, Any, Literal, TypeVar
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 
+from api.dre import Id
 from api.payables import DbSession, FinanceUser
 from core import xlsx
 from core.limiter import limiter
@@ -31,7 +32,8 @@ def _handle(action: Callable[[], T]) -> T:
     response_model=CashFlowReport,
     description="Fluxo de caixa: previsto (títulos em aberto, pelo vencimento) × realizado "
     "(baixas e recebimentos, pela data do dinheiro) por dia, semana ou mês, com o saldo projetado "
-    "e o realizado de cada conta bancária. Não altera nada",
+    "e o realizado de cada conta bancária. Filtra pela empresa (as contas bancárias e os títulos "
+    "dela). Não altera nada",
 )
 @limiter.limit(READ_LIMIT)
 def get_cash_flow(
@@ -41,15 +43,16 @@ def get_cash_flow(
     start: Annotated[date, Query()],
     end: Annotated[date, Query()],
     group: Annotated[Group, Query()] = "semana",
+    company: Id = None,
 ) -> dict[str, Any]:
-    return _handle(lambda: cash_flow.report(db, start, end, group))
+    return _handle(lambda: cash_flow.report(db, start, end, group, company))
 
 
 @router.get(
     "/reports/cash-flow/detail",
     response_model=CashFlowDetail,
     description="O que compõe um período do fluxo de caixa: os títulos em aberto que vencem nele "
-    "e as baixas e os recebimentos feitos nele",
+    "e as baixas e os recebimentos feitos nele, da empresa filtrada",
 )
 @limiter.limit(READ_LIMIT)
 def get_cash_flow_detail(
@@ -58,15 +61,16 @@ def get_cash_flow_detail(
     _: FinanceUser,
     start: Annotated[date, Query()],
     end: Annotated[date, Query()],
+    company: Id = None,
 ) -> dict[str, Any]:
-    return _handle(lambda: cash_flow.detail(db, start, end))
+    return _handle(lambda: cash_flow.detail(db, start, end, company))
 
 
 @router.get(
     "/reports/cash-flow/export",
     response_class=Response,
-    description="O fluxo de caixa em Excel (.xlsx), com o período e o saldo inicial na "
-    "primeira linha",
+    description="O fluxo de caixa em Excel (.xlsx), com o período, a empresa e o saldo inicial na "
+    "primeira linha. Empresa que não existe mais é recusada (422)",
 )
 @limiter.limit(READ_LIMIT)
 def export_cash_flow(
@@ -76,8 +80,9 @@ def export_cash_flow(
     start: Annotated[date, Query()],
     end: Annotated[date, Query()],
     group: Annotated[Group, Query()] = "semana",
+    company: Id = None,
 ) -> Response:
-    content = _handle(lambda: cash_flow.export_xlsx(db, start, end, group))
+    content = _handle(lambda: cash_flow.export_xlsx(db, start, end, group, company))
     return Response(
         content,
         media_type=xlsx.MEDIA_TYPE,
