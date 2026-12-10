@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
+from sqlalchemy import event
 from sqlalchemy.orm import Session
 
 from models.reference import (
@@ -460,3 +461,44 @@ def test_home_shows_the_bank_balance_what_comes_in_and_the_forecast_balance(
         "200.00",
         None,
     )
+
+
+def test_home_reads_do_not_grow_with_the_titles(
+    client: TestClient, auth: dict[str, str], world: dict[str, Any], db_session: Session
+) -> None:
+    """Desempenho (10/12/2026): o Início lia o fornecedor e o cliente de cada título numa consulta
+    própria (231 consultas com os dados da empresa, quase 1 s). As consultas não crescem com os
+    títulos, cada um de um fornecedor e de um cliente diferente."""
+    on = today()
+
+    def add(count: int) -> None:
+        for index in range(count):
+            supplier = Supplier(nickname=f"F{index}-{count}", name=f"Fornecedor {index}-{count}")
+            customer = Customer(nickname=f"C{index}-{count}", name=f"Cliente {index}-{count}")
+            db_session.add_all([supplier, customer])
+            db_session.commit()
+            due = on + timedelta(days=index)
+            paid = payable(client, auth, world, due, "10.00", supplierId=supplier.id)
+            pay(client, auth, world, paid)
+            payable(client, auth, world, due, "20.00", supplierId=supplier.id)
+            receivable(client, auth, world, due, "30.00", customerId=customer.id)
+
+    def reads() -> int:
+        db_session.expire_all()
+        seen: list[str] = []
+
+        def count(*args: Any) -> None:
+            seen.append(args[2])
+
+        engine = db_session.get_bind()
+        event.listen(engine, "before_cursor_execute", count)
+        try:
+            assert client.get("/home", headers=auth).status_code == 200
+        finally:
+            event.remove(engine, "before_cursor_execute", count)
+        return len(seen)
+
+    add(2)
+    few = reads()
+    add(8)
+    assert reads() == few
