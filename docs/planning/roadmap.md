@@ -569,6 +569,20 @@ Migration `e3f5a7c9b1d4`: 4 colunas em `connect_payable_items` e o passo que apr
 5. Bloqueie a tela Conferência do Connect para alguém em Usuários: o menu e o aviso do Início somem para essa pessoa, e o endereço `/conferencia-connect` mostra "Tela não liberada".
 6. Testes: `pytest tests/test_conferencia_do_connect.py tests/test_connect_payroll.py`, `npx vitest run src/lib/connect-review.test.ts` e `npx playwright test e2e/conferencia-do-connect.spec.ts`.
 
+## Os outros relatórios no menu e o Resultado por projeto (10/12/2026)
+
+Pedido do Bruno: "Vamos terminar os outros relatorios" ([registro](../transcricoes/2026-12-10-relatorios-no-menu-e-resultado-por-projeto.md); [relatorios-e-analises](../specs/relatorios-e-analises.md), Ajustes de 10/12).
+
+**O que é novo:**
+- **menu:** Fluxo de caixa, Fluxo mensal, Recebimentos × ano, Resultado por projeto e Extrato × despesas são links em Relatórios, e nenhum fica mais "Em breve". O Extrato × despesas abre a Conferência bancária na aba Extrato × sistema;
+- **Fluxo de caixa:** filtro **Empresa** (contas bancárias e títulos da empresa), também no "Ver" do período, no Excel e no favorito;
+- **Resultado por projeto:** receita, custo (com a parte do projeto no rateio), resultado e margem de cada projeto, por competência e pelo valor líquido das contas, como no Relatório do projeto (Q39). O que o DRE deixa fora do resultado (ativo, adiantamento, empréstimo, aporte) não entra. Filtros por período, empresa, unidade e cliente do projeto e resultado (com lucro ou com prejuízo), colunas que ordenam, linha de total e Excel. O planejado e a causa esperam o orçamento do Connect (Q40). Tela bloqueável por pessoa (`resultado-projeto`).
+
+**Como testar:**
+1. Abra **Relatórios** no menu: os sete itens são links. Clique em **Extrato × despesas**: abre a Conferência bancária, com a aba **Extrato × sistema** marcada. Troque para **Saldo do mês**: o menu passa a marcar **Conferência bancária**.
+2. Em **Fluxo de caixa**, escolha uma **Empresa**: o saldo inicial e os valores mudam para os daquela empresa. Clique em **Ver** num período: só aparecem os títulos dela.
+3. Em **Resultado por projeto**, escolha o período: cada projeto mostra receita, custo, resultado e margem. Confira um projeto com rateio: o custo é só a parte dele, igual ao lançado no Relatório do projeto. Filtre **Com prejuízo** e clique em **Resultado** para ordenar. **Exportar Excel** leva a tabela com o total.
+
 ## Despesas Veículos e atualização também às 12h30 (09/12/2026)
 
 Dois pedidos do Bruno ([registro](../transcricoes/2026-12-09-atualizacao-12h30-e-despesas-veiculos.md)):
