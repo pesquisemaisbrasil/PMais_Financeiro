@@ -34,10 +34,11 @@ test("do Início ao Contas a pagar: abrir itens, dar baixa e lançar conta", asy
 
   await signIn(page, "contas@e2e.invalid");
 
-  // Início: resumo com o que vem do banco, sem inventar o que ainda não existe
+  // Início: resumo com o que vem do banco, inclusive o a receber e o saldo nos bancos
   await expect(page.getByText("R$ 389,90").first()).toBeVisible();
   await expect(page.getByText("Vence hoje: Passagens de ônibus · campo")).toBeVisible();
-  await expect(page.getByText("Chega com Contas a receber")).toBeVisible();
+  await expect(page.getByRole("group", { name: "A receber em aberto" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Saldo nos bancos" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Próximos vencimentos" })).toBeVisible();
   const badge = page.getByRole("link", { name: /Contas a pagar/ }).getByTitle(/pendências/);
   await expect(badge).toHaveText("6");

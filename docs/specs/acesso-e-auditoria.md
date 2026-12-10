@@ -18,6 +18,7 @@ Contrato de login, sessão, MFA, papéis, permissões finas e trilha de auditori
   - A pessoa nova começa com todas as telas e todas as empresas: o super admin ajusta em **Telas** e **Empresas** antes de passar a senha.
   - O **Nível** muda entre Usuário e Admin, com o código do autenticador, e vale no próximo clique da pessoa; as telas e as empresas dela continuam como estavam. A janela mostra o nível de hoje, e o botão diz para qual muda. Ninguém muda o próprio nível nem o de um super admin, e o último admin ativo não é rebaixado (Regra 5).
   - **Super admin não nasce nem é dado pela tela:** continua só pelo comando do servidor (`make definir-nivel`).
+  - **Remover** (10/12/2026, pedido do Bruno: "quero ter a opção de remover usuário também"): o botão **Remover** de cada linha, só do super admin, pede o código do autenticador e **desativa** a conta, sem apagar. A pessoa perde o acesso no próximo clique, as sessões abertas caem (Regra 4) e ela some da lista; o que fez continua no histórico, com o nome dela. Ninguém remove a própria conta nem a de um super admin, e o último admin ativo não sai (Regra 5): na linha dele o botão nem aparece. Um pedido de computador que a pessoa ainda esperava fica recusado. Fica em `record_events` (`userRemoved`: quem removeu e quem) e em `login_events` (`account_removed`). Para desfazer, `make reativar-conta EMAIL=...` no servidor devolve o acesso como estava: nível, telas, empresas e autenticador (`account_reactivated`).
   - Cada cadastro e cada troca ficam no histórico (`record_events`, `userCreated` e `userRole`: quem fez, quem, de qual para qual nível) e no registro de acesso da pessoa (`login_events`, `account_created` e `role_changed`, sem contar como erro de login).
 - **Senha inicial de primeiro acesso** (pedido do Bruno, 25/11/2026): a conta da equipe nasce com uma senha inicial (`create_user.py --primeiro-acesso`, ou `make conta` no servidor), que vale só para o primeiro login:
   - depois da senha inicial, a tela **"Crie a sua senha"** pede a senha nova duas vezes, com a mesma regra de força de sempre, e diz para anotá-la num lugar seguro;
@@ -62,7 +63,7 @@ Contrato de login, sessão, MFA, papéis, permissões finas e trilha de auditori
 - **Papéis** (três níveis desde 19/11/2026, [ADR 0023](../architecture/adr/0023-tres-niveis-de-acesso-e-telas-por-pessoa.md)):
   - `financeiro` (na tela, **Usuário**): usuário principal; não libera computador nem bloqueia tela;
   - `admin`: tudo, mais liberar computadores, **bloquear telas dos usuários** (Acessos > Pessoas e telas), usuários, contas de serviço e a tela "Auditoria";
-  - `superadmin` (**Super admin**): tudo do admin, mais bloquear telas de admin, **cadastrar pessoas e mudar o nível** (Usuário ou Admin, desde 07/12) e a tela **Demandas** ([demandas](demandas.md)). Provisório, até o fim do desenvolvimento.
+  - `superadmin` (**Super admin**): tudo do admin, mais bloquear telas de admin, **cadastrar pessoas e mudar o nível** (Usuário ou Admin, desde 07/12), **remover pessoas** (desde 10/12) e a tela **Demandas** ([demandas](demandas.md)). Provisório, até o fim do desenvolvimento.
 - **Telas bloqueadas por pessoa:** as de `SCREENS` em `backend/core/permissions.py`: Contas a pagar, Contas a receber, Conferência do Connect (desde 08/12), Notas e RPA, Conferência bancária, Divergências, os relatórios e Cadastros. A tela bloqueada some do menu, não abre pelo endereço ("Tela não liberada") e a API recusa (403). Início, busca, avisos e Abrir demanda ficam para todos; o Início só não traz os avisos que levam a uma tela bloqueada (Ajuste de 08/12).
 - **Permissões finas** por usuário, em `user_permissions`: `confirm_payment`, `download_payment_sheet` e `manage_service_clients`. Por padrão, `financeiro` tem as duas primeiras e `admin` tem todas.
 - **Tela "Auditoria"** (só admin): linha do tempo com filtro por usuário, lote, projeto, tipo e período, por cursor.
@@ -74,7 +75,7 @@ Contrato de login, sessão, MFA, papéis, permissões finas e trilha de auditori
 3. Recurso que a pessoa não deve saber que existe (lote de outro projeto, comprovante de outro lote) → **404**. **403** só quando ela sabe que existe, mas não pode agir.
 4. Desativar a conta revoga todos os refresh tokens dela.
 5. O último `admin` ativo não pode ser rebaixado nem desativado (pela tela, desde 07/12; super admin não conta, porque é provisório).
-6. Toda troca de papel ou de permissão grava quem fez, o antes e o depois. Hoje isso fica em `record_events` (`userRole`, `userScreens`, `userCompanies`, `userPassword`, `userCreated`), no lugar do `role_change_logs` do desenho inicial (Ajuste de 07/12).
+6. Toda troca de papel ou de permissão grava quem fez, o antes e o depois. Hoje isso fica em `record_events` (`userRole`, `userScreens`, `userCompanies`, `userPassword`, `userCreated`, `userRemoved`), no lugar do `role_change_logs` do desenho inicial (Ajuste de 07/12).
 7. **Auditoria append-only** (sem `UPDATE` nem `DELETE` pela aplicação; `REVOKE` na role do Postgres). O autor é FK com `RESTRICT`. As tabelas e o que cada uma grava:
 
 | Tabela | Grava |
@@ -107,13 +108,13 @@ O `integration_call_logs` (cada chamada da integração com o Connect, sem corpo
 | Redefinir a própria senha em Acessos | 409 | Para a sua senha, peça a outro administrador |
 | Admin redefine a senha de outro admin, ou alguém a de um super admin | 409 | Você não pode redefinir a senha desta pessoa |
 | Redefinir a senha com o código do autenticador errado | 422 | Código de verificação inválido |
-| Senha, Cadastrar pessoa ou Nível por quem não tem autenticador (entrou por Google ou Microsoft) | 403 | Para isso, cadastre o autenticador: ele pede o código de novo a cada vez |
+| Senha, Cadastrar pessoa, Nível ou Remover por quem não tem autenticador (entrou por Google ou Microsoft) | 403 | Para isso, cadastre o autenticador: ele pede o código de novo a cada vez |
 | Admin que vê só algumas empresas redefine a senha de quem vê outras | 409 | Essa pessoa vê empresas que você não vê: peça a quem vê todas |
 | Admin redefine a senha de quem ainda não tem autenticador | 409 | Essa pessoa ainda não tem autenticador: peça ao super admin para redefinir |
 | Quem não é admin pede para redefinir uma senha | 403 | (padrão das rotas de admin) |
-| Admin ou usuário cadastra pessoa ou muda um nível | 403 | Só o super admin cadastra pessoas e muda o nível |
+| Admin ou usuário cadastra, remove ou muda o nível de uma pessoa | 403 | Só o super admin cadastra, remove e muda o nível das pessoas |
 | Cadastrar com o e-mail de uma conta ativa (também em maiúsculas) | 409 | Já existe uma pessoa com este e-mail |
-| Cadastrar com o e-mail de uma conta desativada | 409 | Esse e-mail é de uma conta desativada. Para usar de novo, peça a reativação pelo comando do servidor |
+| Cadastrar com o e-mail de uma conta desativada (removida) | 409 | Esse e-mail é de uma conta removida. Para usar de novo, peça a reativação pelo comando do servidor |
 | Cadastrar sem nome | 422 | Informe o nome da pessoa |
 | Nome com mais de 120 caracteres | 422 | O nome pode ter até 120 caracteres |
 | E-mail sem @ ou sem domínio | 422 | E-mail inválido |
@@ -123,6 +124,11 @@ O `integration_call_logs` (cada chamada da integração com o Connect, sem corpo
 | Mudar o nível de um super admin | 409 | O nível de um super admin só muda pelo comando do servidor |
 | Mudar o nível de quem não existe ou está inativo | 404 | Pessoa não encontrada |
 | Rebaixar o último admin ativo para Usuário | 409 | Não é possível remover o último administrador |
+| Remover a própria conta | 409 | Peça a outro super admin para remover a sua conta |
+| Remover um super admin | 409 | Um super admin não é removido pela tela |
+| Remover o último admin ativo | 409 | Não é possível remover o último administrador |
+| Remover com o código do autenticador errado | 422 | Código de verificação inválido |
+| Remover quem não existe ou já foi removido | 404 | Pessoa não encontrada |
 | E-mail ou senha errados, ou conta desativada | 401 | E-mail ou senha incorretos |
 | Conta desativada com token de acesso ainda válido | 401 | (padrão do login) |
 | Código MFA errado ou token parcial vencido | 401 | Código de verificação inválido |
@@ -160,6 +166,7 @@ O `integration_call_logs` (cada chamada da integração com o Connect, sem corpo
 
 - [x] Só o super admin cadastra pessoa: a senha provisória sai uma vez, a pessoa entra com ela e o sistema pede a senha dela antes do autenticador; e-mail repetido, e-mail inválido, nome vazio, Super admin e código errado são recusados sem cadastrar nada (`test_add_people.py`, E2E `cadastrar-pessoas.spec.ts`).
 - [x] Só o super admin muda o nível, entre Usuário e Admin, e vale no próximo clique; o próprio e o de um super admin são recusados, e o admin não vê os botões (`test_add_people.py`, E2E `cadastrar-pessoas.spec.ts`).
+- [x] Só o super admin remove: a pessoa sai no próximo clique, as sessões caem, a senha não entra mais e o e-mail não serve para outro cadastro; a própria conta, a de um super admin, a do último admin e o código errado são recusados sem mudar nada, e o admin não vê o botão. `make reativar-conta` devolve o acesso (`test_remover_pessoa.py`, E2E `cadastrar-pessoas.spec.ts`).
 - [x] Esqueci minha senha avisa quem pode redefinir, sem dizer se o e-mail existe e sem repetir o aviso na mesma hora (`test_forgetting_the_password_warns_who_can_reset_it_and_says_nothing_else`).
 - [x] Em Acessos, a senha provisória sai uma vez, a esquecida deixa de valer e o próximo login pede a senha nova; código errado, a própria senha e a de quem o admin não pode mexer são recusados (`test_password_reset.py`, E2E `recuperar-senha.spec.ts`).
 - [x] O primeiro login de um usuário novo cai no cadastro do MFA e não chega a nenhuma outra tela antes disso.
@@ -168,7 +175,7 @@ O `integration_call_logs` (cada chamada da integração com o Connect, sem corpo
 - [ ] Gerar a planilha com chave completa pede o código MFA de novo.
 - [x] Desativar um usuário derruba a sessão dele no próximo refresh.
 - [x] Reapresentar um refresh já usado revoga a família inteira.
-- [x] Rebaixar o único admin é recusado com 409 (`test_the_last_admin_is_not_demoted`). Desativar ainda não tem tela.
+- [x] Rebaixar ou remover o único admin é recusado com 409 (`test_the_last_admin_is_not_demoted`, `test_the_last_admin_is_not_removed`).
 - [ ] A tela Auditoria mostra criação, confirmação e cancelamento de lote e cada download de planilha, com autor.
 - [x] Teste de schema: nenhuma coluna de CPF nem de chave Pix em claro no banco do Financeiro (exceção: `payable_items.pix_masked`, a chave do respondente de incentivo já mascarada; veja o ADR 0004).
 - [ ] Toda rota tem teste sem token, com token expirado, com papel sem permissão e com conta inativa.
@@ -228,3 +235,10 @@ O `integration_call_logs` (cada chamada da integração com o Connect, sem corpo
 - 2026-11-27 (**acesso por empresa**, Bruno; [registro](../transcricoes/2026-11-27-acesso-por-empresa.md), [ADR 0029](../architecture/adr/0029-acesso-por-empresa-com-filtro-central.md)): em **Acessos › Pessoas e telas**, cada pessoa ganha a coluna **Empresas** e o botão **Empresas**: **Todas as empresas (também as cadastradas depois)** ou **Só algumas**, com ao menos uma marcada. Rota `PUT /admin/pessoas/{id}/empresas` com `companyIds` (nulo = todas). Quem muda: as regras das telas (admin muda usuários, super admin também admins, ninguém muda as próprias), e só quem vê todas as empresas. Cada troca fica no histórico (`userCompanies`). Vale no próximo pedido da pessoa. **O que a pessoa restrita vê:** só as empresas liberadas em todas as telas, relatórios, planilhas, impressões e na busca; unidades, contas bancárias, extratos, fechamentos e os projetos dessas empresas (e os sem empresa). Acessar o que é de outra empresa responde 404 (ou 422 ao escolher num lançamento). Ela não usa os comprovantes e divergências do Connect (403), não recebe os avisos deles e não cadastra empresa nova. O super admin sempre vê todas.
 - 2026-12-08 (**avisos do Início de tela bloqueada**, achado da revisão da Conferência do Connect): o Início continua para todos, mas o servidor não manda os avisos que levam a uma tela bloqueada para a pessoa ("3 contas a pagar vencidas" para quem tem Contas a pagar bloqueada, "N lançamentos do Connect esperando aprovação" para quem tem a Conferência do Connect bloqueada). O aviso levaria a "Tela não liberada", e o valor dele é dado da tela que ela não vê. Antes, o Início mandava todos. A Conferência do Connect entrou na lista de telas bloqueáveis (`conferencia-connect`).
 - 2026-12-09 (**módulo sem tela liberada some do menu**, Bruno: "se o usuario não tiver acesso a nenhuma tela do modulo, ele não pode aparecer, exemplo se ele nao tiver acesso a nenhuma parte do relatorio não precisa mostrar o modulo"; [registro](../transcricoes/2026-12-09-passeio-acessos-e-menu.md)): o grupo do menu só aparece se a pessoa abre pelo menos uma tela dele; os itens "Em breve" não contam (`groupOpen` em `frontend/src/lib/nav.ts`). Em **Acessos › Pessoas e telas**, a lista longa de telas bloqueadas quebra a linha e os botões ficam lado a lado.
+- 2026-12-10 (**remover pessoa pela tela**, pedido do Bruno: "quero ter a opção de remover usuário também"; [registro](../transcricoes/2026-12-10-remover-pessoa.md)). Detalhes resolvidos do jeito mais seguro:
+  - **remover é desativar, não apagar:** o nome da pessoa está no histórico, nas baixas, nos lotes e na auditoria; apagar a conta quebraria esses registros. A conta removida fica com `status = inactive`, como a desativação que a Regra 4 já previa, e some da lista;
+  - **só o super admin**, como cadastrar e mudar o nível (07/12), com o código do autenticador e as recusas antes do código;
+  - o botão segue a regra do **Nível**: não a própria conta, não a de um super admin; o último admin ativo é recusado ao confirmar (Regra 5);
+  - **desfazer só pelo servidor**, com `make reativar-conta`. A mensagem do cadastro com e-mail de conta removida já prometia "a reativação pelo comando do servidor", mas o comando não existia;
+  - os dados da conta removida seguem a retenção da conta ("enquanto a conta existir", no inventário); o prazo para apagar é a Q91, do DPO. Quem remove (hoje só o super admin) está na Q61, da Vivi;
+  - na revisão: uma remoção ou troca de nível por vez (trava `ultimo-admin`), para duas ao mesmo tempo não tirarem os dois últimos admins; o pedido de computador pendente da pessoa removida é recusado, para não ser liberado depois; a reativação fica só em `login_events` (`account_reactivated`), porque `record_events` pede quem fez, e o comando do servidor não tem.

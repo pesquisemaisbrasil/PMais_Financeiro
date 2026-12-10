@@ -7,14 +7,17 @@ kinds `userScreens` e `userCompanies`).
 
 Cadastrar pessoas e mudar o nível (07/12/2026, Bruno): só o super admin, e só para Usuário ou
 Admin; o super admin continua no comando do servidor (`make definir-nivel`). Kinds `userCreated` e
-`userRole`.
+`userRole`. Remover (10/12/2026, Bruno): também só o super admin; a conta fica desativada, com o
+histórico, e volta pelo `make reativar-conta`. Kind `userRemoved`.
 
-As rotas chamam primeiro as conferências (`check_new`, `check_role`, `check_reset`) e só depois
-pedem o código do autenticador: o código não é gasto à toa num dado errado (revisão de 07/12).
+As rotas chamam primeiro as conferências (`check_new`, `check_role`, `check_reset`,
+`check_remove`) e só depois pedem o código do autenticador: o código não é gasto à toa num dado
+errado (revisão de 07/12).
 """
 
 import re
 import secrets
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy.exc import IntegrityError
@@ -23,11 +26,14 @@ from sqlalchemy.orm import Session
 from core.permissions import ROLE_LABELS, SCREENS, SUPERADMIN
 from core.security import hash_password
 from models.reference import Company, RecordEvent
+from models.refresh_token import RefreshToken
+from models.trusted_browser import TrustedBrowser
 from models.user import User
 from schemas.user import validate_password_strength
 from services import auth
+from services.browsers import PENDING, REFUSED
 from services.login_events import record_login_event
-from services.payable import PayableConflict, PayableInvalid, PayableNotFound
+from services.payable import PayableConflict, PayableInvalid, PayableNotFound, lock_transaction_id
 
 KIND = "userScreens"
 COMPANIES_KIND = "userCompanies"
@@ -47,7 +53,7 @@ SEES_MORE = "Essa pessoa vê empresas que você não vê: peça a quem vê todas
 NO_AUTHENTICATOR_YET = "Essa pessoa ainda não tem autenticador: peça ao super admin para redefinir"
 CREATED_KIND = "userCreated"
 ROLE_KIND = "userRole"
-ONLY_SUPERADMIN = "Só o super admin cadastra pessoas e muda o nível"
+ONLY_SUPERADMIN = "Só o super admin cadastra, remove e muda o nível das pessoas"
 # o super admin é provisório (19/11) e não nasce pela tela: make definir-nivel
 SCREEN_ROLES = ("financeiro", "admin")
 BAD_ROLE = "Escolha o nível: Usuário ou Admin"
@@ -56,12 +62,15 @@ LONG_NAME = "O nome pode ter até 120 caracteres"
 BAD_EMAIL = "E-mail inválido"
 EMAIL_TAKEN = "Já existe uma pessoa com este e-mail"
 EMAIL_INACTIVE = (
-    "Esse e-mail é de uma conta desativada. Para usar de novo, peça a reativação pelo comando do "
+    "Esse e-mail é de uma conta removida. Para usar de novo, peça a reativação pelo comando do "
     "servidor"
 )
 LAST_ADMIN = "Não é possível remover o último administrador"
 OWN_ROLE = "Peça a outro super admin para mudar o seu nível"
 NOT_YOUR_ROLE = "O nível de um super admin só muda pelo comando do servidor"
+REMOVED_KIND = "userRemoved"
+OWN_REMOVAL = "Peça a outro super admin para remover a sua conta"
+NOT_YOUR_REMOVAL = "Um super admin não é removido pela tela"
 _EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 # sem 0/O, 1/l/I: a senha provisória é ditada ou digitada por quem a recebe
 _LOWER, _UPPER, _DIGITS, _SPECIAL = (
@@ -97,7 +106,7 @@ def can_reset(editor: User, person: User) -> bool:
     )
 
 
-def _row(person: User, editor: User) -> dict[str, Any]:
+def _row(person: User, editor: User, last_admin: bool = False) -> dict[str, Any]:
     return {
         "id": person.id,
         "name": person.name,
@@ -110,6 +119,8 @@ def _row(person: User, editor: User) -> dict[str, Any]:
         "canEditCompanies": editor.companyIds is None and can_edit(editor, person),
         "canChangeRole": can_change_role(editor, person),
         "canResetPassword": can_reset(editor, person),
+        # remover segue a regra do nível, e o último admin não sai (check_remove confere de novo)
+        "canRemove": can_change_role(editor, person) and not last_admin,
     }
 
 
@@ -120,12 +131,13 @@ def listing(db: Session, editor: User) -> dict[str, Any]:
         .order_by(User.name, User.id)
         .all()
     )
+    alone = sum(person.role == "admin" for person in people) == 1
     # o admin que vê só algumas empresas enxerga o nome só das dele (a lista já vem filtrada)
     companies = db.query(Company).filter(Company.active.is_(True)).order_by(Company.name)
     return {
         "screens": [{"id": key, "label": label} for key, label in SCREENS.items()],
         "companies": [{"id": c.id, "name": c.label} for c in companies],
-        "people": [_row(person, editor) for person in people],
+        "people": [_row(person, editor, alone and person.role == "admin") for person in people],
         "canAddPeople": editor.role == SUPERADMIN,
     }
 
@@ -285,18 +297,31 @@ def check_role(db: Session, person_id: int, role: str, editor: User, lock: bool 
     super admin é provisório (Q61) e, sem ele, ninguém mais liberaria computadores."""
     if role not in SCREEN_ROLES:
         raise PayableInvalid(BAD_ROLE)
+    if lock:
+        _lock_admins(db)
     person = _person(db, person_id, lock)
     if person.id == editor.id:
         raise PayableConflict(OWN_ROLE)
     if not can_change_role(editor, person):
         raise PayableConflict(NOT_YOUR_ROLE)
-    if person.role == "admin" and role != "admin":
-        others = db.query(User.id).filter(
-            User.role == "admin", User.status == "active", User.id != person.id
-        )
-        if others.first() is None:
-            raise PayableConflict(LAST_ADMIN)
+    if role != "admin" and _last_admin(db, person):
+        raise PayableConflict(LAST_ADMIN)
     return person
+
+
+def _lock_admins(db: Session) -> None:
+    """Uma troca de nível ou remoção por vez: sem a trava, duas ao mesmo tempo (uma em cada um dos
+    dois últimos admins) veem a outra pessoa ainda admin e deixam o sistema sem nenhum."""
+    lock_transaction_id(db, "ultimo-admin")
+
+
+def _last_admin(db: Session, person: User) -> bool:
+    if person.role != "admin":
+        return False
+    others = db.query(User.id).filter(
+        User.role == "admin", User.status == "active", User.id != person.id
+    )
+    return others.first() is None
 
 
 def set_role(db: Session, person_id: int, role: str, editor: User) -> dict[str, Any]:
@@ -314,3 +339,44 @@ def set_role(db: Session, person_id: int, role: str, editor: User) -> dict[str, 
     # como o comando do servidor (role_changed_server): no registro de acesso, sem contar como erro
     record_login_event(db, user_id=person.id, success=False, reason="role_changed")
     return _row(person, editor)
+
+
+def check_remove(db: Session, person_id: int, editor: User, lock: bool = False) -> User:
+    """O que recusa a remoção: a própria conta, a de um super admin e a do último admin ativo
+    (Regra 5 do spec)."""
+    if lock:
+        _lock_admins(db)
+    person = _person(db, person_id, lock)
+    if person.id == editor.id:
+        raise PayableConflict(OWN_REMOVAL)
+    if not can_change_role(editor, person):
+        raise PayableConflict(NOT_YOUR_REMOVAL)
+    if _last_admin(db, person):
+        raise PayableConflict(LAST_ADMIN)
+    return person
+
+
+def remove_person(db: Session, person_id: int, editor: User) -> None:
+    """Remover pela tela (10/12/2026, pedido do Bruno): desativa a conta, sem apagar. O status é
+    lido a cada pedido, então a pessoa sai no próximo clique; as sessões abertas caem (Regra 4).
+    O nome continua no histórico do que ela fez."""
+    person = check_remove(db, person_id, editor, lock=True)
+    person.status = "inactive"
+    db.query(RefreshToken).filter(
+        RefreshToken.user_id == person.id, RefreshToken.revoked.is_(False)
+    ).update({RefreshToken.revoked: True}, synchronize_session=False)
+    # o pedido de computador que ainda esperava não pode ser liberado com a conta removida
+    db.query(TrustedBrowser).filter(
+        TrustedBrowser.user_id == person.id, TrustedBrowser.status == PENDING
+    ).update(
+        {
+            TrustedBrowser.status: REFUSED,
+            TrustedBrowser.decidedAt: datetime.now(UTC),
+            TrustedBrowser.decided_by_user_id: editor.id,
+        },
+        synchronize_session=False,
+    )
+    text = f"Conta de {person.name} removida"
+    db.add(RecordEvent(kind=REMOVED_KIND, record_id=person.id, user_id=editor.id, text=text[:500]))
+    db.commit()
+    record_login_event(db, user_id=person.id, success=False, reason="account_removed")

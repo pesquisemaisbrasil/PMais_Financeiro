@@ -30,6 +30,7 @@ from schemas.access import (
     PersonCreatedOut,
     PersonIn,
     PersonOut,
+    RemoveIn,
     RoleIn,
     ScreensIn,
 )
@@ -62,7 +63,7 @@ def superadmin_user(user: Annotated[User, Depends(get_current_user)]) -> User:
 
 
 def people_superadmin(user: Annotated[User, Depends(get_current_user)]) -> User:
-    """Cadastrar pessoa e mudar o nível: só o super admin (Bruno, 07/12/2026)."""
+    """Cadastrar, remover e mudar o nível: só o super admin (Bruno, 07/12/2026 e 10/12/2026)."""
     if user.role != SUPERADMIN:
         raise HTTPException(status.HTTP_403_FORBIDDEN, people.ONLY_SUPERADMIN)
     return user
@@ -178,6 +179,24 @@ def set_person_role(
     db.rollback()
     require_code(db, user, body.code)
     return _on_person(db, lambda: people.set_role(db, person_id, body.role, user))
+
+
+@router.post(
+    "/admin/pessoas/{person_id}/remover",
+    status_code=status.HTTP_204_NO_CONTENT,
+    description="Remove a pessoa (só o super admin, não a própria conta nem a de um super admin, "
+    "nem o último admin): a conta fica desativada, sai no próximo clique e o histórico continua. "
+    "Pede o código do autenticador (sem ele, 403), conferido depois das recusas",
+)
+@limiter.limit("10/minute")
+def remove_person(
+    request: Request, person_id: int, body: RemoveIn, db: DbSession, user: PeopleSuperAdmin
+) -> None:
+    require_authenticator(user)
+    _on_person(db, lambda: people.check_remove(db, person_id, user))
+    db.rollback()
+    require_code(db, user, body.code)
+    _on_person(db, lambda: people.remove_person(db, person_id, user))
 
 
 @router.post(

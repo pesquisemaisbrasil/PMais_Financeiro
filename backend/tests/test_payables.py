@@ -1141,7 +1141,13 @@ def test_home_summarizes_what_needs_attention(
     kinds = [item["kind"] for item in data["attention"]]
     assert kinds == ["vencidas", "hoje", "provisoes"]
     assert data["attention"][1]["link"] == f"/contas-a-pagar?conta={today_one['id']}"
-    assert data["cashflow"][0] == {"label": "Atrasadas", "outflow": "100.00", "provision": "0"}
+    assert data["cashflow"][0] == {
+        "label": "Atrasadas",
+        "inflow": "0",
+        "outflow": "100.00",
+        "provision": "0",
+        "balance": "-100.00",
+    }
     first_week = data["cashflow"][1]
     assert first_week["outflow"] == "1400.00"
     assert first_week["provision"] == "800.00"

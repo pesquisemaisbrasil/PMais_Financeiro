@@ -2063,7 +2063,8 @@ def _screen_of(link: str) -> str:
 
 def home_summary(db: Session, blocked: frozenset[str] = frozenset()) -> dict[str, Any]:
     """O resumo do Início. `blocked`: as telas bloqueadas para a pessoa, cujos avisos não vêm
-    (o aviso levaria a "Tela não liberada"; o servidor barra, não só a tela)."""
+    (o aviso levaria a "Tela não liberada"; o servidor barra, não só a tela). O caixa das
+    próximas semanas vem do Fluxo de caixa (`cash_flow.home_outlook`)."""
     on = today()
     # shortcut: lê todos os títulos não cancelados; limitar por data quando o histórico crescer.
     payables = (
@@ -2166,23 +2167,6 @@ def home_summary(db: Session, blocked: frozenset[str] = frozenset()) -> dict[str
             }
         )
 
-    def week(label: str, start: date | None, end: date) -> dict[str, Any]:
-        inside = [
-            p for p in open_payables if (start is None or p.dueDate >= start) and p.dueDate <= end
-        ]
-        return {
-            "label": label,
-            "outflow": sum((pending_amount(p) for p in inside), ZERO),
-            "provision": sum((pending_amount(p) for p in inside if p.type == "provisao"), ZERO),
-        }
-
-    cashflow = [week("Atrasadas", None, on - timedelta(days=1))]
-    for index in range(4):
-        start = on + timedelta(days=index * 7)
-        end = start + timedelta(days=6)
-        label = f"{start.strftime('%d/%m')} a {end.strftime('%d/%m')}"
-        cashflow.append(week(label, start, end))
-
     upcoming = sorted(open_payables, key=lambda p: p.dueDate)[:8]
     return {
         "today": on,
@@ -2196,7 +2180,6 @@ def home_summary(db: Session, blocked: frozenset[str] = frozenset()) -> dict[str
         },
         "payablesBadge": sum(len(by_situation.get(s, [])) for s in BADGE_SITUATIONS),
         "attention": [item for item in attention if _screen_of(item["link"]) not in blocked],
-        "cashflow": cashflow,
         "upcoming": [
             {
                 "id": p.id,

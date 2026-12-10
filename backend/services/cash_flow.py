@@ -267,6 +267,49 @@ def _split(values: Iterable[Decimal]) -> tuple[Decimal, Decimal]:
     return inflow, outflow
 
 
+def home_outlook(db: Session, on: date, blocked: frozenset[str] = frozenset()) -> dict[str, Any]:
+    """O caixa do Início (10/12/2026), com as regras deste relatório: o saldo nos bancos no fim de
+    hoje, o total a receber em aberto e, nos atrasados e nas 4 semanas seguintes, o que entra e o
+    que sai pelo vencimento, com o saldo previsto. Os atrasados contam como se acertassem hoje.
+    O total a receber é de quem abre Contas a receber; o saldo e as entradas, de quem abre o Fluxo
+    de caixa (como os avisos, Ajuste de 08/12 do spec de acesso)."""
+    data = _load(db, date.max)
+    bank = sum((_balance(a, data.movements, on + timedelta(days=1)) for a in data.accounts), ZERO)
+    spans: list[tuple[str, date | None, date]] = [("Atrasadas", None, on - timedelta(days=1))]
+    for index in range(4):
+        first = on + timedelta(days=index * 7)
+        last = first + timedelta(days=6)
+        spans.append((f"{first.strftime('%d/%m')} a {last.strftime('%d/%m')}", first, last))
+    cash = "fluxo-de-caixa" not in blocked
+    running = bank
+    weeks = []
+    for label, first_day, last_day in spans:
+        inside = [
+            t
+            for t in data.open_titles
+            if (first_day is None or t.on >= first_day) and t.on <= last_day
+        ]
+        inflow, outflow = _split(t.amount for t in inside)
+        running += inflow - outflow
+        weeks.append(
+            {
+                "label": label,
+                "inflow": inflow if cash else None,
+                "outflow": outflow,
+                "provision": sum((-t.amount for t in inside if t.provision), ZERO),
+                "balance": running if cash else None,
+            }
+        )
+    incoming = [t.amount for t in data.open_titles if t.kind == "receber"]
+    return {
+        "receivablesOpen": None
+        if "contas-a-receber" in blocked
+        else {"value": sum(incoming, ZERO), "count": len(incoming)},
+        "bankBalance": {"value": bank, "count": len(data.accounts)} if cash else None,
+        "cashflow": weeks,
+    }
+
+
 def report(
     db: Session, start: date, end: date, group: str, company: int | None = None
 ) -> dict[str, Any]:

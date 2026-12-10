@@ -622,6 +622,8 @@ export interface PersonRow {
   /** Senha (revisão de 07/12): quem redefine vê todas as empresas da pessoa; a de quem ainda não tem autenticador, só
    * o super admin. */
   canResetPassword: boolean;
+  /** Remover (10/12): só o super admin, não a própria conta nem a de um super admin. */
+  canRemove: boolean;
 }
 
 export interface PeopleList {
@@ -677,6 +679,11 @@ export function addPerson(person: {
 /** Mudar o nível entre Usuário e Admin (só o super admin, 07/12). */
 export function setPersonRole(id: number, role: ScreenRole, code: string): Promise<PersonRow> {
   return send<PersonRow>(`/admin/pessoas/${id}/nivel`, "PUT", { role, code });
+}
+
+/** Remove a pessoa (só o super admin, 10/12): a conta fica desativada e o histórico continua. */
+export function removePerson(id: number, code: string): Promise<void> {
+  return postJsonNoContent(`/admin/pessoas/${id}/remover`, { code });
 }
 
 /** As empresas que a pessoa vê (nulo = todas). */

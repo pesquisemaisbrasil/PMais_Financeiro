@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpRight, ChevronLeft, ChevronRight, Download, FileClock, FileSearch, ReceiptText } from "lucide-react";
+import { ArrowUpRight, ChevronLeft, ChevronRight, Download, FileClock, ReceiptText } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -179,7 +179,7 @@ export default function NotasERpaPage() {
       <PageHeader
         {...place("/notas-e-rpa")}
         icon={ReceiptText}
-        subtitle="NF pendente, lista de RPA para a contabilidade e conferência das notas do portal. Para pagar folha, incentivos ou provisões, use Contas a pagar."
+        subtitle="NF pendente e lista de RPA para a contabilidade. Para pagar folha, incentivos ou provisões, use Contas a pagar."
         actions={
           <Button variant="outline" asChild>
             <Link href="/contas-a-pagar">
@@ -190,7 +190,7 @@ export default function NotasERpaPage() {
         }
       />
 
-      <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Kpi
           label="NF pendente"
           value={pending ? String(pending.rows.length) : "—"}
@@ -205,7 +205,6 @@ export default function NotasERpaPage() {
           icon={ReceiptText}
           color="azul"
         />
-        <Kpi label="Notas do portal" value="—" detail="em breve: importar o arquivo do portal" icon={FileSearch} color="roxo" />
       </div>
 
       <div className="mb-4 grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
@@ -320,17 +319,6 @@ export default function NotasERpaPage() {
           )}
         </section>
       </div>
-
-      <section data-tour="conferencia" className={cn(CARD, "overflow-hidden")}>
-        <CardTitle
-          title="Conferência de notas recebidas"
-          subtitle="Notas emitidas contra os CNPJs do Grupo × notas lançadas nas contas"
-        />
-        <p className="px-5 py-8 text-center text-sm text-muted-foreground">
-          Em breve: importar o arquivo exportado do portal da prefeitura ou do Emissor Nacional para cruzar com as contas e
-          mostrar as notas que faltam lançar e as canceladas.
-        </p>
-      </section>
 
       {registering && (
         <RegisterDialog

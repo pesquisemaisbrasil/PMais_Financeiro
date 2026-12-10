@@ -349,6 +349,7 @@ Se a rede não existir, todo comando do `make` avisa "a rede ... do P+ Connect n
 | `make liberar-navegador EMAIL=...` | Libera o computador que a pessoa pediu por último, quando não há outro administrador para liberar na tela Acessos |
 | `make conferir-connect` | Lê o P+ Connect do `deploy/.env`, só leitura e sem dado pessoal, e confere o contrato (seção 11) |
 | `make chamadas-connect` (ou `HORAS=1`) | Resume as chamadas entre o Financeiro e o Connect das últimas horas: rota, resposta, quantas e tempos, sem dado pessoal ([virada do Connect](docs/operations/virada-do-connect.md)) |
+| `make reativar-conta EMAIL=...` | Devolve o acesso a uma conta removida em **Acessos → Pessoas e telas**, como estava (nível, telas, empresas e autenticador). A pessoa entra com a senha e o código dela |
 | `make redefinir-senha EMAIL=...` | Para quem esqueceu a senha: pede no terminal uma senha provisória (passe à pessoa por um canal seguro). No próximo login, ela cria uma senha só dela antes do código do autenticador, que continua o mesmo. As sessões abertas caem. Ver a senha de alguém não dá: o banco só guarda o hash |
 
 Os containers voltam sozinhos quando o servidor reinicia (`restart: unless-stopped`), desde que o Docker suba com a máquina. Os logs têm tamanho limitado (5 arquivos de 10 MB por parte), então não enchem o disco.
