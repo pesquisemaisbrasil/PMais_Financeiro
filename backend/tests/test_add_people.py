@@ -73,6 +73,7 @@ def test_the_superadmin_adds_a_person_who_gets_a_temporary_password_once(
         "canChangeRole": True,
         # ainda sem autenticador: só o super admin redefine a senha dela
         "canResetPassword": True,
+        "canRemove": True,
     }
     saved = db_session.get(User, body["person"]["id"])
     assert saved is not None
