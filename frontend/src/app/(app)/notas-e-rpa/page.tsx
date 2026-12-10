@@ -175,7 +175,7 @@ export default function NotasERpaPage() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-[1280px] px-6 pb-16 pt-8">
+    <main className="mx-auto w-full max-w-[1920px] px-6 pb-16 pt-8 lg:px-8">
       <PageHeader
         {...place("/notas-e-rpa")}
         icon={ReceiptText}

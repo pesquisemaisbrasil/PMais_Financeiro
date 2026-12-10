@@ -66,7 +66,7 @@ export default function DivergencesPage() {
       : "Nenhuma divergência resolvida ainda.";
 
   return (
-    <main className="p-6">
+    <main className="mx-auto w-full max-w-[1920px] px-6 pb-16 pt-8 lg:px-8">
       <PageHeader
         section="Financeiro"
         title="Divergências"

@@ -315,7 +315,11 @@ function PayeeCell({
           {seriesLabel(row.series)}
         </Tag>
       )}
-      <span className="block whitespace-pre-line text-xs font-normal text-muted-foreground">
+      {/* na densidade compacta a descrição fica numa linha só; o texto inteiro aparece ao passar o mouse */}
+      <span
+        title={row.description}
+        className="block whitespace-pre-line text-xs font-normal text-muted-foreground in-data-[density=compact]:line-clamp-1"
+      >
         {row.description}
         {row.documentNumber && ` · ${row.documentNumber}`}
         {row.itemCount > 0 && ` · ${plural(row.itemCount, "pessoa", "pessoas")}`}

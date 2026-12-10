@@ -237,7 +237,7 @@ export default function BankReconciliationPage() {
   const pages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
 
   return (
-    <main className="mx-auto w-full max-w-[1600px] px-6 pb-16 pt-8">
+    <main className="mx-auto w-full max-w-[1920px] px-6 pb-16 pt-8 lg:px-8">
       <PageHeader
         section="Financeiro"
         title="Conferência bancária"

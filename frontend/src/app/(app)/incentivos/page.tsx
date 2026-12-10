@@ -184,7 +184,7 @@ export default function IncentiveAgendaPage() {
     : "";
 
   return (
-    <main className="mx-auto w-full max-w-[1280px] px-6 pb-16 pt-8">
+    <main className="mx-auto w-full max-w-[1920px] px-6 pb-16 pt-8 lg:px-8">
       {/* Fora do menu desde 18/11 (engavetada): o título não vem do menu. */}
       <PageHeader
         section="Relatórios"

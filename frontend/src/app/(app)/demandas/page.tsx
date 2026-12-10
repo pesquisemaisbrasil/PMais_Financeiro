@@ -45,7 +45,7 @@ export default function DemandsPage() {
   const { user } = useAuth();
   if (!isSuperAdmin(user?.role)) {
     return (
-      <main className="mx-auto w-full max-w-[1280px] px-6 pb-16 pt-8">
+      <main className="mx-auto w-full max-w-[1920px] px-6 pb-16 pt-8 lg:px-8">
         <PageHeader title="Demandas" icon={ClipboardList} />
         <p className="text-sm text-muted-foreground">Esta tela é só do super admin.</p>
       </main>
@@ -99,7 +99,7 @@ function DemandList() {
   }
 
   return (
-    <main className="mx-auto w-full max-w-[1280px] px-6 pb-16 pt-8">
+    <main className="mx-auto w-full max-w-[1920px] px-6 pb-16 pt-8 lg:px-8">
       <PageHeader
         title="Demandas"
         icon={ClipboardList}

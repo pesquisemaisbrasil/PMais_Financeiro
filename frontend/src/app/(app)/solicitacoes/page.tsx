@@ -43,7 +43,7 @@ export default function FeedbackPage() {
   const { user } = useAuth();
   if (!DEMO || user?.email !== DEV_EMAIL) {
     return (
-      <main className="mx-auto w-full max-w-[1280px] px-6 pb-16 pt-8">
+      <main className="mx-auto w-full max-w-[1920px] px-6 pb-16 pt-8 lg:px-8">
         <PageHeader title="Solicitações" icon={Inbox} />
         <p className="text-sm text-muted-foreground">
           Esta tela é do acesso do desenvolvimento, na versão de demonstração.
@@ -99,7 +99,7 @@ function FeedbackInbox() {
 
   if (!key) {
     return (
-      <main className="mx-auto w-full max-w-[1280px] px-6 pb-16 pt-8">
+      <main className="mx-auto w-full max-w-[1920px] px-6 pb-16 pt-8 lg:px-8">
         <PageHeader title="Solicitações" icon={Inbox} />
         <KeyForm
           notice={notice}
@@ -119,7 +119,7 @@ function FeedbackInbox() {
   }));
 
   return (
-    <main className="mx-auto w-full max-w-[1280px] px-6 pb-16 pt-8">
+    <main className="mx-auto w-full max-w-[1920px] px-6 pb-16 pt-8 lg:px-8">
       <PageHeader
         title="Solicitações"
         icon={Inbox}

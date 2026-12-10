@@ -248,7 +248,7 @@ export default function HomePage() {
   }, [load]);
 
   return (
-    <main className="mx-auto w-full max-w-[1280px] px-6 pb-16 pt-8">
+    <main className="mx-auto w-full max-w-[1920px] px-6 pb-16 pt-8 lg:px-8">
       {error ? (
         <ErrorBox message={error} onRetry={load} />
       ) : home ? (
