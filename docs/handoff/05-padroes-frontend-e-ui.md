@@ -309,7 +309,7 @@ Os dados reais têm descrições longas ("PC 004010 NF 1568 Bruto 25.500,00 Liq 
 
 - **Coluna de texto longo** (descrição, quem, nome, cliente, empresa): use `whitespace-normal` e, se a coluna ficar estreita demais, um `min-w-[...]`. Dinheiro, data e situação continuam sem quebrar.
 - **Janela (`DialogContent`):** ela é uma grade, e o componente já traz `[&>*]:min-w-0`. Com isso, a tabela larga rola dentro da janela em vez de esticá-la, e não precisa de nada em cada tela.
-- **Tela:** toda página fica dentro de `<main className="mx-auto w-full max-w-[1280px] px-6 pb-16 pt-8">`. Use `max-w-[1920px]` e `lg:px-8` nas listas e nos relatórios largos. Sem o `<main>`, a tela perde a margem e a tabela empurra os botões para fora.
+- **Tela:** toda página fica dentro de `<main className="mx-auto w-full max-w-[1280px] px-6 pb-16 pt-8">`. Toda tela com lista ou tabela usa `max-w-[1920px]` e `lg:px-8`, como Contas a pagar e a receber: o Início, as telas de Financeiro, Incentivos, os relatórios, Demandas e Solicitações (pedido do Bruno, 09/12 e 10/12: "deixar padrão"). O `max-w-[1280px]` fica só em Cadastros e Acessos. Sem o `<main>`, a tela perde a margem e a tabela empurra os botões para fora.
 - **Abas e campos no celular:** `TabsList` com muitas abas leva `h-auto flex-wrap justify-start`. O `Field` já não passa da largura da linha.
 - **Campo escondido:** com `sr-only` num `Input`, ponha também `h-px w-px`, senão o `w-full` do `Input` vence e o campo invisível estica a janela (foi o caso do `FilePicker`).
 
