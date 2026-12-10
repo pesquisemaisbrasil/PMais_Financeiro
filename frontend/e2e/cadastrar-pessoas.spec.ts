@@ -9,13 +9,14 @@ async function nextAuthenticatorCode(): Promise<string> {
 }
 
 // Cadastrar pessoas e definir o nível pela tela (07/12/2026, pedido do Bruno): só o super admin cadastra, o sistema gera
-// uma senha provisória mostrada uma vez, e o nível (Usuário ou Admin) também muda pela tela.
-test("o super admin cadastra uma pessoa, passa a senha provisória e muda o nível dela", async ({
+// uma senha provisória mostrada uma vez, e o nível (Usuário ou Admin) também muda pela tela. Remover (10/12): a conta fica
+// desativada e a pessoa não entra mais.
+test("o super admin cadastra uma pessoa, passa a senha provisória, muda o nível dela e a remove", async ({
   page,
   browser,
   baseURL,
 }, testInfo) => {
-  test.setTimeout(150_000);
+  test.setTimeout(180_000);
   await signIn(page, "cadastro-super@e2e.invalid");
   await page.getByRole("navigation", { name: "Menu principal" }).getByRole("link", { name: "Acessos" }).click();
   await page.getByRole("tab", { name: "Pessoas e telas" }).click();
@@ -65,6 +66,17 @@ test("o super admin cadastra uma pessoa, passa a senha provisória e muda o nív
   const own = await context.newPage();
   await submitPassword(own, "pessoa-nova@e2e.invalid", temporary);
   await expect(own.getByRole("heading", { name: "Crie a sua senha" })).toBeVisible();
+
+  // removida, sai da lista e a senha não entra mais
+  await row.getByRole("button", { name: "Remover Pessoa Nova" }).click();
+  const removal = page.getByRole("dialog", { name: "Remover Pessoa Nova?" });
+  await expect(removal.getByText(/perde o acesso no próximo clique/)).toBeVisible();
+  await removal.getByLabel("Seu código do autenticador *").fill(await nextAuthenticatorCode());
+  await removal.getByRole("button", { name: "Remover", exact: true }).click();
+  await expect(removal).toBeHidden();
+  await expect(row).toHaveCount(0);
+  await submitPassword(own, "pessoa-nova@e2e.invalid", temporary);
+  await expect(own.getByText("E-mail ou senha incorretos")).toBeVisible();
   await context.close();
 });
 
@@ -74,6 +86,7 @@ test("o admin vê as pessoas, mas não cadastra nem muda o nível", async ({ pag
   await page.getByRole("tab", { name: "Pessoas e telas" }).click();
   await expect(page.getByRole("row", { name: /ana@e2e\.invalid/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Cadastrar pessoa" })).toHaveCount(0);
-  await expect(page.getByText("Só o super admin cadastra pessoas e muda o nível.")).toBeVisible();
+  await expect(page.getByText("Só o super admin cadastra, remove e muda o nível das pessoas.")).toBeVisible();
   await expect(page.getByRole("button", { name: /^Nível de / })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Remover / })).toHaveCount(0);
 });
