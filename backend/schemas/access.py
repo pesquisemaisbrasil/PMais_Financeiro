@@ -25,6 +25,8 @@ class PersonOut(BaseModel):
     # Senha (revisão de 07/12): quem redefine vê todas as empresas da pessoa; a de quem ainda não
     # tem autenticador, só o super admin
     canResetPassword: bool = False
+    # Remover (10/12): a mesma regra do nível; o último admin é conferido ao remover
+    canRemove: bool = False
 
 
 class CompanyChoice(BaseModel):
@@ -65,6 +67,11 @@ class RoleIn(BaseModel):
 
 class PasswordResetIn(BaseModel):
     # código do autenticador de quem redefine: obrigatório (sem autenticador, a rota recusa)
+    code: str | None = None
+
+
+class RemoveIn(BaseModel):
+    # código do autenticador de quem remove: obrigatório (sem autenticador, a rota recusa)
     code: str | None = None
 
 

@@ -38,7 +38,7 @@ ENDERECO_VARS = IP="$(IP)" PORTA_TELAS="$(PORTA_TELAS)" PORTA_API="$(PORTA_API)"
 .PHONY: ajuda verificar configurar banco infra backend frontend proxy subir conferir parar status logs \
 	atualizar voltar backup restaurar-banco restaurar-arquivos restaurar-local conferir-pacote subir-projeto \
 	agendar desagendar admin conta \
-	definir-nivel liberar-navegador redefinir-senha certificado nginx trocar-endereco conferir-connect chamadas-connect
+	definir-nivel liberar-navegador redefinir-senha reativar-conta certificado nginx trocar-endereco conferir-connect chamadas-connect
 
 ajuda: ## Lista os comandos
 	@echo "Financeiro no servidor local (branch $(BRANCH)). Guia: DEPLOY.md"
@@ -383,3 +383,7 @@ chamadas-connect: $(ENV_FILE) ## Resume as chamadas da integração com o P+ Con
 redefinir-senha: $(ENV_FILE) ## Esqueceu a senha: pede uma senha provisória no terminal, que a pessoa troca no próximo login (EMAIL=...)
 	@test -n "$(EMAIL)" || { echo 'Use: make redefinir-senha EMAIL=pessoa@pesquisemais.com.br'; exit 1; }
 	$(COMPOSE) exec api python scripts/redefinir_senha.py --email "$(EMAIL)"
+
+reativar-conta: $(ENV_FILE) ## Devolve o acesso a uma conta removida em Acessos, como estava (EMAIL=...)
+	@test -n "$(EMAIL)" || { echo 'Use: make reativar-conta EMAIL=pessoa@pesquisemais.com.br'; exit 1; }
+	$(COMPOSE) exec api python scripts/reativar_conta.py --email "$(EMAIL)"
