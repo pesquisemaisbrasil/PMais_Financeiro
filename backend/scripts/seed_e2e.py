@@ -145,6 +145,8 @@ WITH_MFA = [
     "fluxo-mensal@e2e.invalid",
     "recebimentos@e2e.invalid",
     "favoritos@e2e.invalid",
+    # resultado por projeto (frontend/e2e/relatorios-fase-2.spec.ts, 10/12)
+    "resultado@e2e.invalid",
     # Notas e RPA (frontend/e2e/notas-e-rpa.spec.ts, PF-60)
     "notas@e2e.invalid",
     # empresa preferida e o F5 que não volta para hoje (frontend/e2e/reuniao-26-11.spec.ts)
