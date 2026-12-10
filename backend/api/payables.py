@@ -72,6 +72,7 @@ from schemas.payable import (
 )
 from services import (
     attachments,
+    cash_flow,
     incentive_receipts,
     incentive_template,
     payable_import,
@@ -135,7 +136,9 @@ def _in_transaction(db: Session, action: Callable[[], T]) -> T:
 @shared.get("/home", response_model=HomeSummary, description="Resumo da tela Início")
 @limiter.limit(READ_LIMIT)
 def home(request: Request, db: DbSession, user: FinanceUser) -> dict[str, Any]:
-    return payable_service.home_summary(db, frozenset(user.blockedScreens))
+    blocked = frozenset(user.blockedScreens)
+    summary = payable_service.home_summary(db, blocked)
+    return {**summary, **cash_flow.home_outlook(db, summary["today"], blocked)}
 
 
 @shared.get("/reference", response_model=Reference, description="Cadastros ativos")

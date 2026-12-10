@@ -481,8 +481,11 @@ class AttentionItem(BaseModel):
 
 class CashflowWeek(BaseModel):
     label: str
+    # entradas e saldo: nulos para quem não abre o Fluxo de caixa
+    inflow: Decimal | None
     outflow: Decimal
     provision: Decimal
+    balance: Decimal | None
 
 
 class UpcomingEntry(BaseModel):
@@ -501,6 +504,9 @@ class HomeSummary(BaseModel):
     nextSevenDays: ValueCount
     payablesBadge: int
     attention: list[AttentionItem]
+    # nulos para quem não abre Contas a receber e o Fluxo de caixa
+    receivablesOpen: ValueCount | None
+    bankBalance: ValueCount | None
     cashflow: list[CashflowWeek]
     upcoming: list[UpcomingEntry]
 
