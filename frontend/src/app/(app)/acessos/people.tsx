@@ -24,6 +24,7 @@ import {
   ApiError,
   addPerson,
   listPeople,
+  removePerson,
   resetPersonPassword,
   setPersonCompanies,
   setPersonRole,
@@ -54,7 +55,7 @@ const ROLE_CHOICES: { value: ScreenRole; label: string; hint: string }[] = [
 /**
  * Aba "Pessoas e telas" do Acessos (Bruno, 19/11/2026): o nível de cada pessoa, as telas que ela não vê e as empresas
  * que ela vê (27/11/2026). Admin muda os usuários; o super admin, também os admins. As empresas, só quem vê todas muda.
- * Cadastrar pessoa e mudar o nível (07/12/2026): só o super admin.
+ * Cadastrar pessoa e mudar o nível (07/12/2026) e remover (10/12/2026): só o super admin.
  */
 export function PeopleAdmin({ myRole }: { myRole: string }) {
   const [data, setData] = useState<PeopleList | null>(null);
@@ -63,6 +64,7 @@ export function PeopleAdmin({ myRole }: { myRole: string }) {
   const [choosing, setChoosing] = useState<PersonRow | null>(null);
   const [resetting, setResetting] = useState<PersonRow | null>(null);
   const [leveling, setLeveling] = useState<PersonRow | null>(null);
+  const [removing, setRemoving] = useState<PersonRow | null>(null);
   const [adding, setAdding] = useState(false);
   const [sort, changeSort] = useSort<Column>();
 
@@ -119,7 +121,7 @@ export function PeopleAdmin({ myRole }: { myRole: string }) {
             Cadastrar pessoa
           </Button>
         ) : (
-          <p className="text-xs text-muted-foreground">Só o super admin cadastra pessoas e muda o nível.</p>
+          <p className="text-xs text-muted-foreground">Só o super admin cadastra, remove e muda o nível das pessoas.</p>
         )}
       </div>
       <Table>
@@ -183,6 +185,16 @@ export function PeopleAdmin({ myRole }: { myRole: string }) {
                         Empresas
                       </Button>
                     )}
+                    {row.canRemove && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        aria-label={`Remover ${row.name}`}
+                        onClick={() => setRemoving(row)}
+                      >
+                        Remover
+                      </Button>
+                    )}
                   </div>
                 ) : (
                   <span className="inline-block max-w-40 text-xs whitespace-normal text-muted-foreground">{why(row)}</span>
@@ -219,6 +231,16 @@ export function PeopleAdmin({ myRole }: { myRole: string }) {
           onClose={() => setLeveling(null)}
           onDone={async () => {
             setLeveling(null);
+            await load();
+          }}
+        />
+      )}
+      {removing && (
+        <RemoveDialog
+          person={removing}
+          onClose={() => setRemoving(null)}
+          onDone={async () => {
+            setRemoving(null);
             await load();
           }}
         />
@@ -497,7 +519,7 @@ function RoleChoice({ id, value, onChange }: { id: string; value: ScreenRole; on
 }
 
 /**
- * O código do autenticador de quem redefine a senha, cadastra ou muda o nível. Sempre pedido (revisão de 07/12): quem
+ * O código do autenticador de quem redefine a senha, cadastra, muda o nível ou remove. Sempre pedido (revisão de 07/12): quem
  * entrou sem autenticador vê o porquê, e o botão fica desligado.
  */
 function CodeField({
@@ -686,6 +708,70 @@ function RoleDialog({
           </Button>
           <Button type="submit" form="nivel-pessoa" disabled={submitting || role === current || !code.trim()}>
             {submitting ? "Salvando…" : role === current ? "Salvar nível" : `Mudar para ${labelOf(role)}`}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * Remover (10/12/2026, pedido do Bruno): a conta fica desativada, sem apagar. A pessoa sai no próximo clique, e o nome
+ * dela continua no histórico do que fez. Volta só pelo comando do servidor.
+ */
+function RemoveDialog({
+  person,
+  onClose,
+  onDone,
+}: {
+  person: PersonRow;
+  onClose: () => void;
+  onDone: () => Promise<void>;
+}) {
+  const { user } = useAuth();
+  const { error, submitting, run } = useFormAction();
+  const [code, setCode] = useState("");
+  const canConfirm = Boolean(user?.mfaEnabled);
+
+  function confirm(event: FormEvent) {
+    event.preventDefault();
+    run(async () => {
+      try {
+        await removePerson(person.id, code.trim());
+        toast.success(`Conta de ${person.name} removida.`);
+      } catch (err) {
+        // removida em outra aba, ou a resposta se perdeu depois de remover: só atualiza a lista
+        if (!(err instanceof ApiError && err.status === 404)) {
+          setCode("");
+          throw err;
+        }
+        toast.info(`A conta de ${person.name} já tinha sido removida.`);
+      }
+      await onDone();
+    });
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && !submitting && onClose()}>
+      <DialogContent className="sm:max-w-[480px]">
+        <DialogHeader>
+          <DialogTitle>Remover {person.name}?</DialogTitle>
+          <DialogDescription>
+            {person.email} perde o acesso no próximo clique e sai desta lista. O que a pessoa fez continua no histórico,
+            com o nome dela. O e-mail não serve para um cadastro novo: para desfazer, peça a quem cuida do servidor, e a
+            conta volta como estava.
+          </DialogDescription>
+        </DialogHeader>
+        <form id="remover-pessoa" onSubmit={confirm} className="grid gap-4">
+          <CodeField id="remover-code" value={code} onChange={setCode} canConfirm={canConfirm} />
+          <FormError message={error} />
+        </form>
+        <DialogFooter>
+          <Button type="button" variant="outline" disabled={submitting} onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button type="submit" form="remover-pessoa" variant="destructive" disabled={submitting || !code.trim()}>
+            {submitting ? "Removendo…" : "Remover"}
           </Button>
         </DialogFooter>
       </DialogContent>

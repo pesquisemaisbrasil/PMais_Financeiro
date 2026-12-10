@@ -96,7 +96,7 @@ export const SCREEN_TOURS: Record<string, TourStep[]> = {
     {
       target: "lista",
       title: "Computadores e pessoas",
-      text: "Pedidos, Liberados e Recusados e revogados mostram os computadores, com Liberar, Recusar e Revogar. Em Pessoas e telas ficam o nível de cada pessoa, as telas bloqueadas, as empresas que ela vê, a senha provisória; o super admin também cadastra pessoas.",
+      text: "Pedidos, Liberados e Recusados e revogados mostram os computadores, com Liberar, Recusar e Revogar. Em Pessoas e telas ficam o nível de cada pessoa, as telas bloqueadas, as empresas que ela vê, a senha provisória; o super admin também cadastra e remove pessoas.",
     },
   ],
   "/demandas": [
