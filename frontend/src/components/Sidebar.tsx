@@ -14,7 +14,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { ROLE_LABELS, isAdmin, isSuperAdmin, screenAllowed } from "@/lib/access";
+import { ROLE_LABELS, initialsOf, isAdmin, isSuperAdmin, screenAllowed } from "@/lib/access";
 import { getHome } from "@/lib/api";
 import { DemoResetButton } from "@/components/Demo";
 import { useAuth } from "@/lib/auth-context";
@@ -145,12 +145,12 @@ export function Sidebar() {
 
   if (!user) return null;
 
-  const initials = user.name
-    .split(" ")
-    .slice(0, 2)
-    .map((p) => p[0])
-    .join("")
-    .toUpperCase();
+  const initials = initialsOf(user.name);
+  const avatar = (
+    <Avatar className="size-[34px]">
+      <AvatarFallback className="bg-brand-azul-deep/10 text-xs font-bold text-brand-azul-deep">{initials}</AvatarFallback>
+    </Avatar>
+  );
   const toggleLabel = collapsed ? "Expandir menu" : "Recolher menu";
   // As solicitações só existem na demonstração (vão para a função do Netlify do site).
   const isDev = DEMO && user.email === DEV_EMAIL;
@@ -331,19 +331,14 @@ export function Sidebar() {
       <div className={cn("border-t border-border p-3", collapsed && "md:px-2")}>
         <DemoResetButton compact={collapsed} />
         <div className={cn("flex items-center gap-2.5 p-1", collapsed && "md:justify-center md:px-0")}>
-          <Hint show={collapsed} label={user.name}>
-            <Avatar className="size-[34px]">
-              <AvatarFallback className="bg-brand-azul-deep/10 text-xs font-bold text-brand-azul-deep">
-                {initials}
-              </AvatarFallback>
-            </Avatar>
-          </Hint>
+          {/* menu recolhido: a bolinha do perfil vira o botão dos avisos (abaixo), sem o sino ao lado */}
+          <span className={cn(collapsed && "md:hidden")}>{avatar}</span>
           <div className={cn("min-w-0 flex-1", collapsed && "md:hidden")}>
             <p className="truncate text-[13px] font-semibold text-brand-cinza-escuro">{user.name}</p>
             <p className="truncate text-xs text-muted-foreground">{ROLE_LABELS[user.role] ?? user.role}</p>
           </div>
           <span data-tour="avisos">
-            <NotificationsBell />
+            <NotificationsBell avatar={collapsed ? avatar : undefined} label={collapsed ? user.name : undefined} />
           </span>
         </div>
         {DEMO && (

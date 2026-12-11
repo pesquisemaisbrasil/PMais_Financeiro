@@ -80,3 +80,18 @@ export function pastedDemandImage(data: Pick<DataTransfer, "files"> | null): Fil
   const file = [...(data?.files ?? [])].find((item) => item.type in IMAGE_TYPES);
   return file ? new File([file], `print-colado.${IMAGE_TYPES[file.type]}`, { type: file.type }) : null;
 }
+
+/** Iniciais da bolinha do perfil: o que está entre parênteses não conta ("Bruno (super admin)" vira "B"). */
+export function initialsOf(name: string): string {
+  const words = name
+    .replace(/\(.*?\)/g, " ")
+    .split(/\s+/)
+    .filter((word) => /^\p{L}/u.test(word));
+  return (
+    words
+      .slice(0, 2)
+      .map((word) => word[0])
+      .join("")
+      .toUpperCase() || "?"
+  );
+}
