@@ -226,6 +226,8 @@ Props: `role?: AppRole | AppRole[]` (`"admin" | "supervisor" | "financeiro" | "u
 
 **`PageHeader`** — o título da tela. Para as telas do menu, use `<PageHeader {...place("/contas-a-pagar")} />` (de `src/lib/nav.ts`): ele escreve "Seção - Página" ("Financeiro - Contas a pagar", "Cadastros - Fornecedores") com o nome que está no menu, então título e menu não divergem. O Início e o detalhe do relatório de um projeto têm título próprio, sem seção.
 
+A explicação da tela (`subtitle`) não fica mais num texto embaixo do título: o `PageHeader` mostra um **"?"** ao lado do título, e a explicação aparece ao passar o mouse ou ao chegar nele pelo teclado (pedido do Bruno, 10/12). Escreva o `subtitle` como antes; o leitor de tela continua lendo.
+
 **`ConfirmModal`** — toda ação irreversível.
 
 | Prop | Tipo | Padrão |
@@ -310,7 +312,7 @@ Os dados reais têm descrições longas ("PC 004010 NF 1568 Bruto 25.500,00 Liq 
 - **Coluna de texto longo** (descrição, quem, nome, cliente, empresa): use `whitespace-normal` e, se a coluna ficar estreita demais, um `min-w-[...]`. Dinheiro, data e situação continuam sem quebrar.
 - **Janela (`DialogContent`):** ela é uma grade, e o componente já traz `[&>*]:min-w-0`. Com isso, a tabela larga rola dentro da janela em vez de esticá-la, e não precisa de nada em cada tela.
 - **Tela:** toda página fica dentro de `<main className="mx-auto w-full max-w-[1280px] px-6 pb-16 pt-8">`. Toda tela com lista ou tabela usa `max-w-[1920px]` e `lg:px-8`, como Contas a pagar e a receber: o Início, as telas de Financeiro, Incentivos, os relatórios, Demandas e Solicitações (pedido do Bruno, 09/12 e 10/12: "deixar padrão"). O `max-w-[1280px]` fica só em Cadastros e Acessos. Sem o `<main>`, a tela perde a margem e a tabela empurra os botões para fora.
-- **Carregando** (pedido do Bruno, 10/12): tela, seção ou janela que espera o servidor mostra `<Loading label="Carregando o …" />` (`src/components/Loading.tsx`): três círculos azuis que respiram e giram, com "CARREGANDO" embaixo. Ele só aparece depois de 300 ms, então o carregamento rápido não pisca, e fica parado para quem desliga as animações no computador. O `label` é o que o leitor de tela diz. O `Spinner` pequeno fica só dentro do botão ocupado.
+- **Carregando** (pedido do Bruno, 10/12): tela, seção ou janela que espera o servidor mostra `<Loading label="Carregando o …" />` (`src/components/Loading.tsx`): três círculos azuis que se afastam e se juntam enquanto giram, com "CARREGANDO" acendendo e apagando embaixo, no modelo do vídeo que o Bruno mandou (bolinhas de 10 px). Ele só aparece depois de 300 ms, então o carregamento rápido não pisca. Para quem desliga as animações no computador, o movimento continua, mais devagar (o Bruno pediu que fosse sempre animado). O `label` é o que o leitor de tela diz. O `Spinner` pequeno fica só dentro do botão ocupado.
 - **Abas e campos no celular:** `TabsList` com muitas abas leva `h-auto flex-wrap justify-start`. O `Field` já não passa da largura da linha.
 - **Campo escondido:** com `sr-only` num `Input`, ponha também `h-px w-px`, senão o `w-full` do `Input` vence e o campo invisível estica a janela (foi o caso do `FilePicker`).
 
