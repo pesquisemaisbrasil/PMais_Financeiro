@@ -6,6 +6,7 @@ import {
   CalendarClock,
   CircleCheck,
   CircleDot,
+  CircleHelp,
   Clock,
   Link2,
   PiggyBank,
@@ -18,6 +19,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { Situation } from "@/lib/payables";
 import { cn } from "@/lib/utils";
 
@@ -116,13 +118,32 @@ export function PageHeader({
         {overline && (
           <div className="mb-1 text-xs font-semibold uppercase tracking-[.05em] text-brand-azul-deep">{overline}</div>
         )}
-        <h1 className="mb-1 flex items-center gap-2.5 text-xl font-semibold text-brand-cinza-escuro">
-          <span className="grid size-8 place-items-center rounded-lg bg-brand-azul-deep/10 text-brand-azul-deep">
-            <Icon size={18} />
-          </span>
-          {section ? `${section} - ${title}` : title}
-        </h1>
-        {subtitle && <p className="max-w-[720px] text-sm text-muted-foreground">{subtitle}</p>}
+        <div className="flex items-center gap-1.5">
+          <h1 className="flex items-center gap-2.5 text-xl font-semibold text-brand-cinza-escuro">
+            <span className="grid size-8 place-items-center rounded-lg bg-brand-azul-deep/10 text-brand-azul-deep">
+              <Icon size={18} />
+            </span>
+            {section ? `${section} - ${title}` : title}
+          </h1>
+          {/* a explicação da tela fica no "?" ao lado do título, não num texto embaixo (pedido do Bruno, 10/12) */}
+          {subtitle && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Sobre esta tela"
+                  className="size-7 rounded-full text-brand-cinza-escuro/50 hover:text-brand-azul-deep"
+                >
+                  <CircleHelp size={17} />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom" align="start" className="max-w-[380px] text-[13px] leading-relaxed">
+                {subtitle}
+              </TooltipContent>
+            </Tooltip>
+          )}
+        </div>
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>

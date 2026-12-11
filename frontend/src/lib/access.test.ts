@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { demandFileProblem, isAdmin, isSuperAdmin, pastedDemandImage, screenAllowed, screenOf } from "./access";
+import { demandFileProblem, initialsOf, isAdmin, isSuperAdmin, pastedDemandImage, screenAllowed, screenOf } from "./access";
 
 describe("níveis de acesso", () => {
   it("super admin também é admin; usuário não é nenhum dos dois", () => {
@@ -52,5 +52,14 @@ describe("anexo da demanda", () => {
     expect(pasted?.name).toBe("print-colado.png");
     expect(pastedDemandImage({ files: [file("text/plain")] as unknown as FileList })).toBeNull();
     expect(pastedDemandImage(null)).toBeNull();
+  });
+});
+
+describe("initialsOf", () => {
+  it("usa as duas primeiras palavras e ignora o que está entre parênteses", () => {
+    expect(initialsOf("Ana Souza")).toBe("AS");
+    expect(initialsOf("Bruno (super admin)")).toBe("B");
+    expect(initialsOf("  vivi  ")).toBe("V");
+    expect(initialsOf("(teste)")).toBe("?");
   });
 });

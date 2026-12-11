@@ -72,4 +72,34 @@ test("menu lateral e título: a página e a seção em que a pessoa está ficam 
   await expect(title("Financeiro - Divergências")).toBeVisible();
   await menu.getByRole("link", { name: "Conferência bancária", exact: true }).click();
   await expect(title("Financeiro - Conferência bancária")).toBeVisible();
+
+  // A explicação da tela não fica embaixo do título: aparece no "?" ao lado (pedido do Bruno, 10/12)
+  await menu.getByRole("link", { name: "Divergências", exact: true }).click();
+  await expect(title("Financeiro - Divergências")).toBeVisible();
+  await expect(page.getByText(/Baixas que o P\+ Connect recusou/)).toHaveCount(0);
+  await page.getByRole("button", { name: "Sobre esta tela" }).hover();
+  await expect(page.getByRole("tooltip")).toContainText("Baixas que o P+ Connect recusou");
+
+  // Menu recolhido: a bolinha do perfil fica alinhada com os outros botões, mostra o aviso não lido
+  // no lugar do sino e abre os avisos (pedido do Bruno, 10/12)
+  await page.route("**/notifications", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify([
+        { id: 1, type: "teste", title: "Aviso de teste", body: null, link: null, readAt: null, createdAt: "2026-12-10T12:00:00Z" },
+      ]),
+    })
+  );
+  await page.reload();
+  await page.getByRole("button", { name: "Recolher menu" }).click();
+  const profile = page.getByRole("button", { name: /Avisos, 1 não lidos$/ });
+  await expect(profile).toContainText("M");
+  await expect(profile.locator("svg")).toBeHidden();
+  const center = async (target: typeof profile) => {
+    const at = await target.boundingBox();
+    return (at?.x ?? 0) + (at?.width ?? 0) / 2;
+  };
+  expect(Math.abs((await center(profile)) - (await center(page.getByRole("button", { name: "Sair" }))))).toBeLessThan(2);
+  await profile.click();
+  await expect(page.getByText("Aviso de teste")).toBeVisible();
 });

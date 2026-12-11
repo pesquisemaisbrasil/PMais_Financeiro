@@ -569,6 +569,20 @@ Migration `e3f5a7c9b1d4`: 4 colunas em `connect_payable_items` e o passo que apr
 5. Bloqueie a tela Conferência do Connect para alguém em Usuários: o menu e o aviso do Início somem para essa pessoa, e o endereço `/conferencia-connect` mostra "Tela não liberada".
 6. Testes: `pytest tests/test_conferencia_do_connect.py tests/test_connect_payroll.py`, `npx vitest run src/lib/connect-review.test.ts` e `npx playwright test e2e/conferencia-do-connect.spec.ts`.
 
+## Explicação da tela no "?" e perfil no menu recolhido (10/12/2026)
+
+Pedidos do Bruno, com prints da Conferência do Connect e do menu recolhido.
+
+**O que é novo:**
+- **Explicação da tela:** o texto que ficava embaixo do título de cada tela foi para um **"?"** ao lado do título; passe o mouse para ler.
+- **Menu recolhido:** a bolinha do perfil fica centralizada e abre os avisos, sem o sino espremido ao lado. Com aviso não lido, ela ganha um anel laranja e o número.
+- **Iniciais do perfil:** o que está entre parênteses no nome não conta mais ("Bruno (super admin)" mostra "B", não "B(").
+
+**Como testar:**
+1. Abra qualquer tela do menu, como **Conferência do Connect**: o título aparece sem o texto embaixo; passe o mouse no **"?"** para ver a explicação.
+2. Recolha o menu (botão ao lado do logo ou Ctrl+B): embaixo fica só a bolinha do perfil, centralizada; com aviso não lido, ela fica com o anel laranja, e o clique abre os avisos.
+3. Testes: `npx vitest run src/lib/access.test.ts`.
+
 ## Telas mais rápidas e animação de Carregando (10/12/2026)
 
 Pedidos do Bruno: "melhore a fluidez da página e os carregamentos para deixar com o maior desempenho possível" e, para o que demora, uma animação de "Carregando" no modelo de três círculos, no azul do sistema. Regra no [padrão de interface](../handoff/05-padroes-frontend-e-ui.md), seção 4.3.
@@ -576,7 +590,7 @@ Pedidos do Bruno: "melhore a fluidez da página e os carregamentos para deixar c
 **O que é novo:**
 - **Início mais rápido:** a resposta caiu de cerca de 1,2 s para 0,4 s com os dados atuais. O nome do fornecedor e do cliente de cada título era lido numa consulta própria (231 consultas), e o resumo carregava 9 relações de cada conta quando usa 3. O relatório Fluxo de caixa usa a mesma leitura e também ficou mais rápido.
 - **Telas mais leves:** o leitor de PDF dos comprovantes (400 KB) era baixado em todas as telas, porque o sino de avisos usa o mesmo arquivo. Agora ele só é baixado na hora de enviar um PDF de comprovantes.
-- **Carregando:** toda tela, seção ou janela que espera o servidor mostra três círculos azuis que respiram e giram, com "CARREGANDO" embaixo. A animação só aparece se a espera passar de 300 ms. O ícone pequeno girando ficou só dentro dos botões ("Salvando…").
+- **Carregando:** toda tela, seção ou janela que espera o servidor mostra três círculos azuis que se afastam e se juntam enquanto giram, com "CARREGANDO" acendendo e apagando embaixo, no modelo do vídeo que o Bruno mandou. A animação só aparece se a espera passar de 300 ms e continua, mais devagar, para quem desliga as animações no computador. O ícone pequeno girando ficou só dentro dos botões ("Salvando…").
 
 **Como testar:**
 1. Abra o **Início**: ele aparece bem mais rápido que antes.
