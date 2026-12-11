@@ -91,7 +91,9 @@ test("Divergências: a diferença da conferência diária aparece e é marcada c
   );
 
   await page.goto("/divergencias");
-  await expect(page.getByText("diferenças que a conferência diária achou")).toBeVisible();
+  // a explicação da tela fica no "?" ao lado do título (10/12)
+  await page.getByRole("button", { name: "Sobre esta tela" }).hover();
+  await expect(page.getByRole("tooltip")).toContainText("diferenças que a conferência diária achou");
   const line = page.getByRole("row", { name: /conferencia-7/ });
   await expect(line).toContainText("entrevistas pagas: aqui 1 (R$ 40,00), no Connect 0");
   await page.getByRole("button", { name: "Marcar como resolvida a conferencia-7" }).click();
